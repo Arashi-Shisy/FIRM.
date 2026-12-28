@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+﻿import { chromium } from "playwright";
 import { createServer, preview } from "vite";
 import assert from "node:assert/strict";
 const b = await chromium.launch({
@@ -103,6 +103,32 @@ try {
     await click(name);
   await sel("chainProduct", 23);
   assert.equal(await p.locator(".worker").count(), 8);
+  await click("人事・採用");
+  await click("人事");
+  await click("評価");
+  await click("昇給");
+  await click("×");
+  for (const [name, division, offset] of [
+    ["第一部署", false, 0],
+    ["第二部署", false, 0],
+    ["販売事業部", true, 0],
+  ]) {
+    await click("組織新設");
+    await p.fill("dialog input[name=name]", name);
+    if (division) await sel("level", 1);
+    for (let i = offset; i < offset + 2; i++)
+      await p.locator("dialog input[type=checkbox]").nth(i).check();
+    await click("保存");
+    await p.getByText(name, { exact: true }).first().waitFor();
+  }
+  await click("企業・IPO");
+  await p.getByText("上場条件").first().waitFor();
+  await click("北辰商事");
+  await p
+    .getByText(/北辰商事.*取引履歴/)
+    .first()
+    .waitFor();
+  await click("サプライチェーン");
   await p.setViewportSize({ width: 390, height: 844 });
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   assert.deepEqual(errors, []);

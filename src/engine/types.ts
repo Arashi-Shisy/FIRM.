@@ -1,3 +1,4 @@
+﻿import type { Economy } from "./economy";
 export interface Item {
   name: string;
   price: number;
@@ -47,6 +48,7 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  economy: Economy;
   id: string;
   name: string;
   rev?: number;

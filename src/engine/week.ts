@@ -1,3 +1,5 @@
+﻿import { markets } from "./economy";
+import { careers } from "./careers";
 import type { Game, Task, Unit } from "./types";
 import { skill, random } from "./catalog";
 import { execute } from "./operations";
@@ -22,7 +24,9 @@ function phase(t: Task) {
   }
 }
 function schedule(g: Game) {
-  const active = g.units.filter((u): u is Unit & { task: Task } => !!u.task);
+  const active = g.units.filter(
+    (u): u is Unit & { task: Task } => !!u.task && !!u.ids.length,
+  );
   const own = (t: Task) => Number(t.item != null && !!g.items[t.item]?.own);
   return active.sort(
     (a, b) => phase(a.task) - phase(b.task) || own(a.task) - own(b.task),
@@ -38,13 +42,17 @@ function settleMarkets(g: Game, net: number) {
 export function advance(g: Game) {
   const before = g.cash,
     wages = g.people.reduce((v, p) => v + (p.hired ? p.salary : 0), 0),
-    interest = Math.ceil(g.debt * 0.002);
+    interest = Math.ceil(
+      (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
+    );
   g.cash -= wages + interest;
   const active = schedule(g),
     ledger = { sales: 0 };
   for (const u of active) u.status = execute(g, u.task, skill(g, u), ledger);
   const net = g.cash - before;
   settleMarkets(g, net);
+  markets(g, g.week);
+  const events = careers(g);
   g.history.push({
     week: g.week++,
     cash: g.cash,
@@ -53,7 +61,7 @@ export function advance(g: Game) {
     interest,
     net,
     stock: g.stock,
-    log: active.map((u) => u.name + "　" + u.status),
+    log: active.map((u) => u.name + "　" + u.status).concat(events),
   });
 }
 export function nextWeek(state: Game): Game {

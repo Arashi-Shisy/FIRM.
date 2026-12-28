@@ -1,3 +1,5 @@
+﻿import { join, personnel, organize, type Action } from "./careers";
+import { managerOf, initialize, ipo, type Group } from "./economy";
 import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
 import { handles } from "./partners";
@@ -26,20 +28,40 @@ export function assign(g: Game, u: Unit, t: Task) {
   u.status = "次週から稼働";
 }
 export type Command =
-  | { type: "hire"; id: number }
+  | { type: "hire"; id: number; salary?: number; job?: number }
+  | { type: "ipo" }
+  | { type: "lender"; id: number }
+  | { type: "person"; id: number; action: Action; value?: number }
+  | { type: "group"; index: number; group: Group }
   | { type: "bank"; amount: number }
   | { type: "team"; index?: number; name: string; role: Role; ids: number[] }
   | { type: "assign"; index: number; task: Task }
   | { type: "release"; index: number };
 export function apply(state: Game, c: Command): Game {
-  const g = {
-    ...state,
-    people: state.people.map((p) => ({ ...p })),
-    units: state.units.map((u) => ({ ...u })),
+  const g: Game = {
+    ...structuredClone({ ...state, history: [] }),
+    history: state.history,
   };
   switch (c.type) {
     case "hire":
-      g.people[c.id].hired = true;
+      join(
+        g,
+        c.id,
+        c.salary ?? g.people[c.id].salary,
+        c.job ?? g.economy.profiles[c.id].preference,
+      );
+      break;
+    case "ipo":
+      ipo(g);
+      break;
+    case "person":
+      personnel(g, c.id, c.action, c.value ?? -1);
+      break;
+    case "group":
+      organize(g, c.index, c.group);
+      break;
+    case "lender":
+      if (!g.debt) g.economy.bank = c.id;
       break;
     case "bank":
       if (
@@ -66,7 +88,9 @@ export function apply(state: Game, c: Command): Game {
         new Set(c.ids).size !== c.ids.length ||
         c.ids.some(
           (id) =>
-            !g.people[id]?.hired || (g.people[id].unit && !u?.ids.includes(id)),
+            !g.people[id]?.hired ||
+            managerOf(g, id) ||
+            (g.people[id].unit && !u?.ids.includes(id)),
         )
       )
         throw Error("未配属の従業員を選択してください");
@@ -83,7 +107,13 @@ export function apply(state: Game, c: Command): Game {
         u.name = name;
         u.ids = c.ids;
       } else g.units.push({ role: c.role, name, ids: c.ids });
-      c.ids.forEach((id) => (g.people[id].unit = name));
+      c.ids.forEach((id) => {
+        if (g.people[id].unit !== name)
+          g.economy.profiles[id].career.push(
+            "第" + g.week + "週 " + name + " 配属",
+          );
+        g.people[id].unit = name;
+      });
     }
   }
   return g;
@@ -99,5 +129,5 @@ export function restore(value: unknown): Game {
     throw Error("セーブデータを読み込めません");
   g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;
   for (const u of g.units) if (u.task) u.task.role = u.role;
-  return g;
+  return g.economy ? g : initialize(g);
 }

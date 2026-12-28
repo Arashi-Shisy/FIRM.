@@ -1,3 +1,5 @@
+﻿import { Personnel } from "./Personnel";
+import { banks } from "../engine/economy";
 import {
   Activity,
   Building2,
@@ -171,59 +173,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
       );
     }
     case 1:
-      return (
-        <>
-          <Panel
-            title={
-              "従業員　" +
-              staff.length +
-              " 名　／　未配属 " +
-              staff.filter((p) => !p.unit).length +
-              " 名"
-            }
-            action={
-              <button
-                className="primary"
-                onClick={() => open({ kind: "team" })}
-              >
-                <Plus />
-                ユニット新設
-              </button>
-            }
-          >
-            <Table
-              titles={"氏名 所属 週給 " + roles.join(" ")}
-              rows={staff.map((p) => [
-                p.name,
-                p.unit || "未配属",
-                money(p.salary),
-                ...p.skills.map((value) => <Rating value={value} />),
-              ])}
-            />
-          </Panel>
-          <Panel title="労働市場　｜　採用ユニットで候補者の能力を調査できます">
-            <Table
-              titles={"氏名 週給 " + roles.join(" ") + " 操作"}
-              rows={g.people.flatMap((p, id) =>
-                p.hired
-                  ? []
-                  : [
-                      [
-                        p.name,
-                        money(p.salary),
-                        ...p.skills.map((value) => (
-                          <Rating value={p.known ? value : undefined} />
-                        )),
-                        <button onClick={() => dispatch({ type: "hire", id })}>
-                          雇用
-                        </button>,
-                      ],
-                    ],
-              )}
-            />
-          </Panel>
-        </>
-      );
+      return <Personnel />;
     case 2:
       return (
         <>
@@ -326,7 +276,24 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
           <Panel title="銀行">
             <article>
               現預金　{money(g.cash)}　借入残高　{money(g.debt)}　週利
-              0.2%（万円単位で切り上げ）<p>借入限度額 5,000 万円</p>
+              {((g.economy.rate - 3 * g.economy.bank) / 100).toFixed(2)}
+              %（万円単位で切り上げ）<p>借入限度額 5,000 万円</p>
+              <label>
+                借入先（完済後に変更可）
+                <select
+                  disabled={g.debt > 0}
+                  value={g.economy.bank}
+                  onChange={(e) =>
+                    dispatch({ type: "lender", id: +e.target.value })
+                  }
+                >
+                  {banks.map((b, i) => (
+                    <option key={b} value={i}>
+                      {b}　週利 {((g.economy.rate - 3 * i) / 100).toFixed(2)}%
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
                 className="primary"
                 onClick={() => open({ kind: "loan" })}

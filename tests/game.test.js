@@ -1,4 +1,4 @@
-import { apply, restore, nextWeek } from "../src/engine/index.ts";
+﻿import { apply, restore, nextWeek } from "../src/engine/index.ts";
 import {
   world,
   assign,
@@ -9,9 +9,10 @@ import {
 import test from "node:test";
 import assert from "node:assert/strict";
 function setup() {
-  const g = world();
+  const g = world("テスト", 42);
   function add(role, t) {
     let id = g.units.length;
+    Object.assign(g.economy.profiles[id], { employer: null, experience: 0 });
     Object.assign(g.people[id], {
       skills: Array(6).fill(84),
       hired: true,
@@ -26,6 +27,8 @@ function setup() {
 }
 test("素材生産 → 売却、二重割当を拒否", () => {
   let { g, add } = setup();
+  g.economy.prices[0] = 100;
+  g.companies[0].rate = 100;
   let u = add(1, { item: 0 });
   assert.throws(() => assign(g, u, { item: 1 }));
   add(2, { item: 0, company: 0, count: 8 });
@@ -44,6 +47,7 @@ test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", 
   // 生産と卸売の収支を基準相場で比較する。
   g.companies[0].rate = 100;
   g.companies[1].rate = 100;
+  g.economy.prices.fill(100);
   add(2, { item: 0, company: 0, count: 10, buy: true });
   add(1, { item: 4 });
   add(1, { item });

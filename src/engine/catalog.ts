@@ -1,3 +1,4 @@
+﻿import { initialize, leadership } from "./economy";
 import type { Item, Game, Unit } from "./types";
 export const roles = ["開発", "生産", "営業", "小売", "採用", "広報"];
 export const groups = {
@@ -74,7 +75,7 @@ export function world(
     skills: roles.map(() => 30 + rand(70)),
     salary: 3 + rand(4),
   }));
-  return {
+  return initialize({
     id,
     name,
     week: 1,
@@ -95,13 +96,21 @@ export function world(
       "京浜商会",
     ].map((name) => ({ name, rate: 95 + rand(11) })),
     seed: rng.seed,
-  };
+  });
 }
 export function skill(g: Game, u: Unit) {
-  return Math.round(
-    u.ids.reduce((s, id) => s + g.people[id].skills[u.role], 0) /
-      Math.sqrt(u.ids.length),
-  );
+  if (!u.ids.length) return 0;
+  const score = u.ids.reduce((sum, id) => {
+    const p = g.economy.profiles[id];
+    const bonus = p.experience
+      ? (p.diligence + p.motivation + p.sense + p.knowledge - 240) / 1500 +
+        (p.preference === u.role ? 0.05 : 0)
+      : 0;
+    return (
+      sum + g.people[id].skills[u.role] * (1 + bonus + 0.03 * (p.rank - 1))
+    );
+  }, 0);
+  return Math.round((score * leadership(g, u)) / Math.sqrt(u.ids.length));
 }
 
 export function random(state: { seed: number }, max: number) {

@@ -1,4 +1,4 @@
-import type { Game, Task } from "./types";
+﻿import type { Game, Task } from "./types";
 import { capacity, materials } from "./catalog";
 export function quote(
   g: Game,
@@ -6,7 +6,13 @@ export function quote(
 ) {
   let p = g.items[t.item];
   return Math.round(
-    ((p.price * g.companies[t.company].rate) / 100) *
+    ((p.price *
+      g.companies[t.company].rate *
+      (g.economy.prices[
+        p.own ? g.items.findIndex((x) => x.name === p.category) : t.item
+      ] ?? 100)) /
+      100 /
+      100) *
       (t.buy ? 1 : 0.92 + (p.q - 60) / 200 + (p.ad || 0) / 200 + g.brand / 500),
   );
 }
@@ -94,6 +100,16 @@ function trade(
     g.cash += sum;
     ledger.sales += sum;
   }
+  const partner = g.companies[t.company].name;
+  g.economy.trades.push({
+    week: g.week,
+    from: t.buy ? partner : g.name,
+    to: t.buy ? g.name : partner,
+    item: t.item,
+    qty: n,
+    amount: sum,
+  });
+
   return (t.buy ? "仕入 " : "売却 ") + n + " 個 / " + sum + "万円";
 }
 function retail(
@@ -117,7 +133,8 @@ function retail(
               (a.ad || 0) +
               a.q / 20 +
               (a.batch || 0) / 50) *
-              (1.65 - t.rate / 100),
+              (1.65 - t.rate / 100) *
+              (g.economy.demand / 100),
           ),
         ),
       );
@@ -135,7 +152,13 @@ function recruit(
   ledger: Ledger,
 ) {
   let a = g.people
-    .filter((x) => !x.hired && !x.known)
+    .filter(
+      (x, i) =>
+        !x.hired &&
+        !x.known &&
+        !g.economy.profiles[i].retired &&
+        !g.economy.profiles[i].founder,
+    )
     .slice(0, 1 + Math.floor(s / 30));
   a.forEach((x) => (x.known = true));
   return a.length + " 名を調査";

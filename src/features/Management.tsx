@@ -1,3 +1,4 @@
+﻿import { visible, managerOf } from "../engine/economy";
 import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import { groups, quote, roles, skill, type Task, type Role } from "../engine";
@@ -140,14 +141,14 @@ export function Management({ popup }: { popup: Popup }) {
   }
   if (kind === "team") {
     const u = index == null ? undefined : g.units[index];
-    const list = g.people.map((p) =>
-      p.hired && (!p.unit || p.unit === u?.name) ? (
+    const list = g.people.map((p, id) =>
+      p.hired && !managerOf(g, id) && (!p.unit || p.unit === u?.name) ? (
         <>
           {p.name}　
-          {p.skills.map((value, i) => (
+          {p.skills.map((_, i) => (
             <span key={i}>
               {i > 0 && " / "}
-              <Rating value={value} />
+              <Rating value={visible(g, id, i)} />
             </span>
           ))}
         </>

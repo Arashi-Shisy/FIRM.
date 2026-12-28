@@ -1,3 +1,5 @@
+﻿import { World } from "./features/World";
+import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import { createRoot } from "react-dom/client";
 import { useState, lazy, Suspense } from "react";
@@ -42,6 +44,7 @@ const titles = [
   "財務・銀行",
   "週次報告",
   "サプライチェーン",
+  "企業・IPO",
 ];
 const icons = [
   LayoutDashboard,
@@ -52,6 +55,7 @@ const icons = [
   Landmark,
   Newspaper,
   Workflow,
+  ChartNoAxesCombined,
 ];
 const logo = (
   <strong className="logo">
@@ -215,7 +219,9 @@ function App() {
               {logo}
               <b>{g.name}</b>
               <aside />
-              <CalendarDays /> 第 {g.week} 週 <strong>{money(g.cash)}</strong>
+              <CalendarDays />
+              <small>{calendar(g.week)}</small> 第 {g.week} 週{" "}
+              <strong>{money(g.cash)}</strong>
               <button className="primary" disabled={busy} onClick={next}>
                 <Play />
                 {busy ? "計算中…" : "次週へ"}
@@ -262,7 +268,9 @@ function App() {
                     資金不足です。財務・銀行から借り入れできます。
                   </p>
                 )}
-                {page === 7 ? (
+                {page === 8 ? (
+                  <World />
+                ) : page === 7 ? (
                   <Supply selection={selection} set={setSelection} />
                 ) : (
                   <Screens page={page} next={next} />
