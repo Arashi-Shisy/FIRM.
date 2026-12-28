@@ -1,12 +1,46 @@
 import {
   useRef,
+  useId,
   useEffect,
   useState,
   createContext,
   useContext,
   type ReactNode,
 } from "react";
-import { type Game, type Command, type Role, type Task } from "../engine";
+import {
+  roles,
+  type Game,
+  type Command,
+  type Role,
+  type Task,
+} from "../engine";
+const grades = [
+  { min: 90, label: "非常に高い", tone: "excellent" },
+  { min: 75, label: "高い", tone: "high" },
+  { min: 60, label: "標準", tone: "normal" },
+  { min: 45, label: "やや低い", tone: "fair" },
+  { min: 0, label: "低い", tone: "low" },
+];
+export function Rating({ value }: { value?: number }) {
+  if (value == null) return <>—</>;
+  const grade = grades.find((g) => value >= g.min) ?? grades[grades.length - 1];
+  return (
+    <span
+      className="rating"
+      data-grade={grade.tone}
+      title={grade.label + "（" + grade.min + "以上）"}
+    >
+      {value}
+    </span>
+  );
+}
+export function RoleBadge({ role }: { role: number }) {
+  return (
+    <span className="role-badge" data-role={role}>
+      {roles[role]}
+    </span>
+  );
+}
 export type Step = {
   label: string;
   role: Role;
@@ -104,21 +138,46 @@ export function Chart({
 }) {
   const min = Math.min(...data),
     range = Math.max(...data) - min || 1;
-  const pts = data
-    .map((n, i) =>
-      [(i * 560) / (data.length - 1), 158 - ((n - min) / range) * 140].join(
-        ",",
-      ),
+  const id = useId();
+  const dx = 560 / Math.max(1, data.length - 1);
+  const y = data.map((n) => 158 - ((n - min) / range) * 140);
+  // Horizontal tangents keep each segment within its two observed values.
+  const line = y
+    .map((v, i) =>
+      i === 0
+        ? `M0 ${v}`
+        : `C${(i - 0.6) * dx} ${y[i - 1]} ${(i - 0.4) * dx} ${v} ${i * dx} ${v}`,
     )
     .join(" ");
   return (
     <div className="graph">
       <svg viewBox="0 0 560 180" preserveAspectRatio="none">
-        <polygon points={"0,180 " + pts + " 560,180"} fill="#5186ed18" />
-        <polyline
-          points={pts}
+        <defs>
+          <linearGradient
+            id={id + "-area"}
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            x2="0"
+            y1="0"
+            y2="180"
+          >
+            <stop stopColor="var(--chart)" stopOpacity=".44" />
+            <stop offset="1" stopColor="var(--chart)" stopOpacity=".015" />
+          </linearGradient>
+          <linearGradient
+            id={id + "-line"}
+            gradientUnits="userSpaceOnUse"
+            x2="560"
+          >
+            <stop stopColor="var(--chart)" />
+            <stop offset="1" stopColor="var(--chart-tip)" />
+          </linearGradient>
+        </defs>
+        <path d={line + " L560 180 H0 Z"} fill={`url(#${id}-area)`} />
+        <path
+          d={line}
           fill="none"
-          stroke="#5186ed"
+          stroke={`url(#${id}-line)`}
           strokeWidth="2"
           vectorEffect="non-scaling-stroke"
         />
@@ -233,7 +292,7 @@ export function Checks({
   options,
   chosen = [],
 }: {
-  options: (string | null)[];
+  options: ReactNode[];
   chosen?: number[];
 }) {
   return (

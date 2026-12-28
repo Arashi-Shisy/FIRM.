@@ -12,6 +12,14 @@
   --text: #e5edf5;
   --sub: #9caebf;
   --blue: #3979e9;
+  --chart: #5186ed;
+  --chart-tip: #70dcff;
+  --development: #65b4ff;
+  --production: #62d9a2;
+  --sales: #bd9aff;
+  --retail: #52d5df;
+  --recruiting: #f2c574;
+  --publicity: #f59ec9;
   --link: #80afff;
   --s: 8px;
   --r: 4px;
@@ -480,6 +488,55 @@ footer {
   border-left: 2px solid var(--blue);
   padding-left: 8px;
 }
+[data-role="0"] {
+  --role: var(--development);
+}
+[data-role="1"] {
+  --role: var(--production);
+}
+[data-role="2"] {
+  --role: var(--sales);
+}
+[data-role="3"] {
+  --role: var(--retail);
+}
+[data-role="4"] {
+  --role: var(--recruiting);
+}
+[data-role="5"] {
+  --role: var(--publicity);
+}
+.role-badge,
+.pick > span:first-child {
+  color: color-mix(in srgb, var(--role) 56%, var(--text));
+}
+.role-badge {
+  position: relative;
+  isolation: isolate;
+}
+.role-badge::before {
+  content: "";
+  position: absolute;
+  inset: -2px -7px;
+  z-index: -1;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--role) 14%, transparent);
+}
+.rating[data-grade="excellent"] {
+  color: var(--positive);
+}
+.rating[data-grade="high"] {
+  color: var(--link);
+}
+.rating[data-grade="normal"] {
+  color: var(--text);
+}
+.rating[data-grade="fair"] {
+  color: #efb653;
+}
+.rating[data-grade="low"] {
+  color: var(--negative);
+}
 .worker small {
   display: block;
 }
@@ -633,4 +690,11 @@ nav button:not(.on) svg,
 }
 .flow section {
   overflow: hidden;
+}
+.partner-list .scroll {
+  max-height: 42vh;
+}
+.partner-list th {
+  position: sticky;
+  top: 0;
 }

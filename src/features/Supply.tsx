@@ -13,7 +13,9 @@ import { useGame, Select, type Step } from "../components/ui";
 
 function Links() {
   const ref = useRef<SVGSVGElement>(null);
-  const [lines, setLines] = useState<string[]>([]);
+  const [lines, setLines] = useState<
+    { d: string; start: number; end: number; role: number }[]
+  >([]);
   useLayoutEffect(() => {
     const chain = ref.current!.parentElement!;
     const observer = new ResizeObserver(() => {
@@ -22,14 +24,22 @@ function Links() {
         chain.querySelectorAll(".flow"),
         (f) => Array.from(f.children, (c) => c.getBoundingClientRect()),
       );
-      function path(a: DOMRect, b: DOMRect) {
+      function path(a: DOMRect, b: DOMRect, role: number) {
         const x = a.right - box.left,
           end = b.left - box.left;
-        return `M${x} ${a.top - box.top + a.height / 2} H${(x + end) / 2} V${b.top - box.top + b.height / 2} H${end - 2}`;
+        const y1 = a.top - box.top + a.height / 2;
+        const y2 = b.top - box.top + b.height / 2;
+        const bend = (end - x) * 0.58;
+        return {
+          start: x,
+          end,
+          role,
+          d: `M${x} ${y1} C${x + bend} ${y1} ${end - bend} ${y2} ${end - 4} ${y2}`,
+        };
       }
       setLines([
-        ...left.map((a) => path(a, middle[0])),
-        ...right.map((b) => path(middle[0], b)),
+        ...left.map((a) => path(a, middle[0], 1)),
+        ...right.map((b, i) => path(middle[0], b, [2, 3, 5][i])),
       ]);
     });
     observer.observe(chain);
@@ -39,6 +49,19 @@ function Links() {
   return (
     <svg ref={ref} aria-hidden="true">
       <defs>
+        {lines.map(({ start, end, role }, i) => (
+          <linearGradient
+            key={i}
+            id={"flow-" + i}
+            data-role={role}
+            gradientUnits="userSpaceOnUse"
+            x1={start}
+            x2={end}
+          >
+            <stop stopColor="var(--chart)" />
+            <stop offset="1" stopColor="var(--role)" />
+          </linearGradient>
+        ))}
         <marker
           id="arrow"
           markerWidth="6"
@@ -50,9 +73,12 @@ function Links() {
           <path d="M0 0 L6 3 L0 6Z" fill="currentColor" />
         </marker>
       </defs>
-      <g fill="none" stroke="currentColor" strokeWidth="2">
-        {lines.map((d, i) => (
-          <path key={i} d={d} markerEnd="url(#arrow)" />
+      <g fill="none">
+        {lines.map(({ d }, i) => (
+          <g key={i} stroke={`url(#flow-${i})`}>
+            <path d={d} strokeWidth="14" opacity=".2" />
+            <path d={d} strokeWidth="2" markerEnd="url(#arrow)" />
+          </g>
         ))}
       </g>
     </svg>
@@ -95,6 +121,7 @@ export function Supply({
     return (
       <button
         className="crew pick"
+        data-role={role}
         onClick={() => open({ kind: "pick", step })}
       >
         <span>{label}</span>

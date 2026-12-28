@@ -1,10 +1,16 @@
 import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
+import { handles } from "./partners";
 export function assign(g: Game, u: Unit, t: Task) {
   if (u.task) throw Error("先に割当を解除してください");
   if (t.role !== u.role) throw Error("部門が異なります");
   if (t.role === 2 && t.buy && g.items[t.item].own)
     throw Error("自社製品は仕入れできません");
+  if (
+    t.role === 2 &&
+    !handles(g.companies[t.company]?.name, g.items[t.item], !!t.buy)
+  )
+    throw Error("この取引先は指定された品目を取り扱っていません");
   if (
     t.role === 0 &&
     !g.items[t.item].own &&

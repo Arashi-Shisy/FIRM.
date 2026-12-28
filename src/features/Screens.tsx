@@ -9,7 +9,16 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { roles, materials, skill, type Item } from "../engine";
-import { useGame, Panel, Table, Chart, money } from "../components/ui";
+import {
+  useGame,
+  Panel,
+  Table,
+  Chart,
+  money,
+  RoleBadge,
+  Rating,
+} from "../components/ui";
+import { offers } from "../engine/partners";
 export const bill = (p: Item) =>
   materials(p)
     .map((x) => x.name + " × " + x.count)
@@ -30,9 +39,9 @@ function Units() {
         titles="ユニット 部門 人数 能力 割当 直近の結果 操作"
         rows={g.units.map((u, index) => [
           u.name,
-          roles[u.role],
+          <RoleBadge role={u.role} />,
           u.ids.length,
-          skill(g, u),
+          <Rating value={skill(g, u)} />,
           u.task?.label || "未割当",
           u.status || "待機中",
           <>
@@ -69,7 +78,9 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
         money(last?.sales || 0),
         money(last?.net || 0),
         staff.length + " 名",
-        g.brand + " / 100",
+        <>
+          <Rating value={g.brand} /> / 100
+        </>,
       ];
       return (
         <>
@@ -186,7 +197,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                 p.name,
                 p.unit || "未配属",
                 money(p.salary),
-                ...p.skills,
+                ...p.skills.map((value) => <Rating value={value} />),
               ])}
             />
           </Panel>
@@ -200,7 +211,9 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                       [
                         p.name,
                         money(p.salary),
-                        ...p.skills.map((v) => (p.known ? v : "—")),
+                        ...p.skills.map((value) => (
+                          <Rating value={p.known ? value : undefined} />
+                        )),
                         <button onClick={() => dispatch({ type: "hire", id })}>
                           雇用
                         </button>,
@@ -221,8 +234,8 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
           >
             <Table
               titles="部門 担当範囲"
-              rows={roles.map((r, i) => [
-                r,
+              rows={roles.map((_, i) => [
+                <RoleBadge role={i} />,
                 [
                   "自社製品の開発・改良",
                   "素材・製品の生産",
@@ -250,8 +263,8 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                   : "他社製品",
               p.qty || 0,
               money(p.price),
-              p.q,
-              p.batch || "—",
+              <Rating value={p.q} />,
+              <Rating value={p.batch} />,
               p.ad || 0,
               p.mat ? "2 万円" : p.own ? bill(p) : "仕入のみ",
             ])}
@@ -261,6 +274,25 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     case 4:
       return (
         <>
+          <Panel title="品目別の取引先　｜　今週の単価（万円 / 個）">
+            <div className="partner-list">
+              <Table
+                titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"
+                rows={g.items.map((p, i) => [
+                  p.name,
+                  ...[true, false].map((buy) =>
+                    p.own && buy
+                      ? "自社生産"
+                      : offers(g, i, buy).map((c) => (
+                          <div key={c.company}>
+                            {c.name}　<b>{c.price}</b>
+                          </div>
+                        )),
+                  ),
+                ])}
+              />
+            </div>
+          </Panel>
           <Panel title="取引先　｜　基準価格に対する今週の相場">
             <Table
               titles="企業名 価格倍率"

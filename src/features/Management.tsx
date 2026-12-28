@@ -6,12 +6,14 @@ import {
   Modal,
   Select,
   Checks,
+  Rating,
   Field,
   money,
   type Popup,
   type Step,
 } from "../components/ui";
 import { bill } from "./Screens";
+import { offers } from "../engine/partners";
 function ids(f: FormData) {
   return f.getAll("ids").map(Number);
 }
@@ -55,6 +57,17 @@ function Pick({ step }: { step: Step }) {
         </>
       ) : (
         <>
+          {step.role === 2 && (
+            <div>
+              <b>{step.buy ? "仕入先（生産企業）" : "売却先（買取企業）"}</b>
+              {offers(g, step.target, !!step.buy).map((c) => (
+                <div className="crew" key={c.company}>
+                  {c.name}
+                  <span>{money(c.price)} / 個</span>
+                </div>
+              ))}
+            </div>
+          )}
           <p>{roles[step.role]}ユニットを選択</p>
           {idle.length ? (
             idle.map(({ u, i }) => (
@@ -66,7 +79,7 @@ function Pick({ step }: { step: Step }) {
               >
                 <b>{u.name}</b>
                 <small>
-                  能力 {skill(g, u)}　{u.ids.length} 名
+                  能力 <Rating value={skill(g, u)} />　{u.ids.length} 名
                 </small>
                 <ChevronRight />
               </button>
@@ -128,9 +141,17 @@ export function Management({ popup }: { popup: Popup }) {
   if (kind === "team") {
     const u = index == null ? undefined : g.units[index];
     const list = g.people.map((p) =>
-      p.hired && (!p.unit || p.unit === u?.name)
-        ? p.name + "　" + p.skills.join(" / ")
-        : null,
+      p.hired && (!p.unit || p.unit === u?.name) ? (
+        <>
+          {p.name}　
+          {p.skills.map((value, i) => (
+            <span key={i}>
+              {i > 0 && " / "}
+              <Rating value={value} />
+            </span>
+          ))}
+        </>
+      ) : null,
     );
     if (!list.some(Boolean))
       return (
@@ -221,7 +242,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         : 0,
   );
   const [buy, setBuy] = useState(Number(step?.buy ?? false)),
-    [company, setCompany] = useState(0),
+    [chosenCompany, setCompany] = useState<number>(),
     [mode, setMode] = useState(step?.shared ? 1 : 0);
   const [selected, setSelected] = useState<number>();
   const matches = (i: number) =>
@@ -252,6 +273,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       ? selected
       : options.findIndex(Boolean);
   const p = items[item];
+  const candidates = role === 2 ? offers(g, item, !!buy) : [];
+  const company =
+    candidates.find((c) => c.company === chosenCompany)?.company ??
+    candidates[0]?.company;
   const modes = ["製品広告", "企業広告", "IR発信"];
   function build(f: FormData): Task {
     const name = String(f.get("name") || "").trim();
@@ -304,7 +329,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       label={label}
       options={options}
       value={item}
-      onChange={setSelected}
+      onChange={(id) => {
+        setSelected(id);
+        setCompany(undefined);
+      }}
     />
   );
   return (
@@ -344,22 +372,34 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       {role === 2 && (
         <>
           <Select
-            name="company"
-            label="取引先"
-            options={companies.map((c) => c.name)}
-            value={company}
-            onChange={setCompany}
-          />
-          <Select
             name="buy"
             label="取引"
             options={["売却", "仕入"].map((s, i) =>
               !step || i === buy ? s : null,
             )}
             value={buy}
-            onChange={setBuy}
+            onChange={(v) => {
+              setBuy(v);
+              setCompany(undefined);
+            }}
           />
           {itemSelect("品目")}
+          <label>
+            {buy ? "仕入先（生産企業）" : "売却先（買取企業）"}　
+            {candidates.length}社
+            <select
+              required
+              name="company"
+              value={company}
+              onChange={(e) => setCompany(+e.target.value)}
+            >
+              {candidates.map((c) => (
+                <option key={c.company} value={c.company}>
+                  {c.name}　{money(c.price)} / 個
+                </option>
+              ))}
+            </select>
+          </label>
           <Field
             name="count"
             label="週あたりの上限（個）"

@@ -41,6 +41,9 @@ test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", 
   let item = g.items.length - 1,
     p = g.items[item];
   assert.equal(p.name, "phone");
+  // 生産と卸売の収支を基準相場で比較する。
+  g.companies[0].rate = 100;
+  g.companies[1].rate = 100;
   add(2, { item: 0, company: 0, count: 10, buy: true });
   add(1, { item: 4 });
   add(1, { item });
@@ -147,4 +150,29 @@ test("編成・割当・改名・借入は前の状態に影響しない", () =>
   assert.equal(renamed.units[0].task.item, 0);
   assert.throws(() => apply(g, { type: "bank", amount: 5001 }));
   assert.equal(apply(g, { type: "bank", amount: 100 }).cash, 1100);
+});
+import { offers } from "../src/engine/partners.ts";
+test("全品目の取引候補と自社製品の販路", () => {
+  const g = world();
+  for (const [i, p] of [...g.items].entries()) {
+    const suppliers = offers(g, i, true);
+    const buyers = offers(g, i, false);
+    assert.ok(suppliers.length >= 2 && buyers.length >= 2);
+    assert.ok(suppliers[0].price <= suppliers.at(-1).price);
+    assert.ok(buyers[0].price >= buyers.at(-1).price);
+    if (p.mat) continue;
+    const own =
+      g.items.push({
+        ...p,
+        name: "自社" + p.name,
+        category: p.name,
+        own: true,
+      }) - 1;
+    assert.deepEqual(offers(g, own, true), []);
+    assert.deepEqual(offers(g, own, false), buyers);
+  }
+  assert.throws(
+    () => assign(g, { role: 2 }, { role: 2, item: 4, company: 0, buy: true }),
+    /取り扱っていません/,
+  );
 });
