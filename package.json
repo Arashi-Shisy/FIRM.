@@ -1,0 +1,22 @@
+{
+  "name": "firm",
+  "version": "1.0.0",
+  "description": "従業員を雇い、ユニットを編成し、仕入れから製造、販売までを組み立てるブラウザ経営シミュレーションゲーム。",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build --base=./"
+  },
+  "keywords": [],
+  "author": "",
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@supabase/supabase-js": "2.121.0",
+    "lucide": "1.96.0",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "supabase": "3.8.0",
+    "vite": "7.3.8"
+  },
+  "type": "module"
+}

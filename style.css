@@ -1,0 +1,407 @@
+﻿* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0a141e;
+  --panel: #101e2a;
+  --head: #12212e;
+  --hover: #1c3448;
+  --sel: #173864;
+  --line: #233645;
+  --text: #e5edf5;
+  --sub: #9caebf;
+  --blue: #3979e9;
+  --link: #80afff;
+  --s: 8px;
+  --r: 4px;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    13px/1.5 Arial,
+    "Yu Gothic UI",
+    Meiryo,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+header,
+nav,
+button,
+h3,
+.hint,
+footer,
+.tabs,
+.logo {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+}
+header {
+  height: 48px;
+  padding: 0 16px;
+  background: #0c1823;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+header strong {
+  margin: 0 12px;
+}
+aside {
+  flex: 1;
+}
+.logo {
+  font: bold 20px Arial;
+  letter-spacing: -1px;
+  gap: 0;
+}
+.logo span,
+.eyebrow {
+  color: var(--link);
+}
+.logo b {
+  width: 1em;
+  height: 0.87em;
+  margin-right: 0.32em;
+  background: var(--blue);
+  clip-path: polygon(
+    0 100%,
+    0 55%,
+    25% 55%,
+    25% 100%,
+    37% 100%,
+    37% 28%,
+    62% 28%,
+    62% 100%,
+    74% 100%,
+    74% 0,
+    99% 0,
+    99% 100%
+  );
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--head);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 5px 10px;
+}
+button {
+  cursor: pointer;
+  white-space: nowrap;
+  justify-content: center;
+}
+button:hover,
+tr:hover {
+  background: var(--hover);
+}
+button:focus-visible,
+input:focus,
+select:focus {
+  outline: 2px solid var(--link);
+}
+button.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+  font-weight: bold;
+}
+button.primary:hover {
+  background: #3477e0;
+}
+button.on {
+  background: var(--sel);
+  color: var(--link);
+}
+button svg,
+header svg,
+h3 svg,
+.hint svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.welcome {
+  max-width: 1040px;
+  margin: auto;
+  min-height: calc(100dvh - 48px);
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  align-items: center;
+  gap: 9%;
+  padding: 32px;
+}
+.launch .logo {
+  font-size: 48px;
+  letter-spacing: -2px;
+  margin-top: 12px;
+}
+.launch p {
+  margin: 12px 0 32px;
+}
+.eyebrow {
+  font: bold 11px Arial;
+  letter-spacing: 2px;
+}
+.launch button {
+  width: 100%;
+  height: 44px;
+  margin-top: 10px;
+  justify-content: start;
+  padding: 0 16px;
+}
+.launch button svg:last-child {
+  margin-left: auto;
+}
+section,
+dialog,
+.hint {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  min-width: 0;
+}
+article,
+.hint {
+  padding: 16px;
+}
+h3 {
+  margin: 0;
+  background: var(--head);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+  font-size: 13px;
+  min-height: 38px;
+}
+h3 button {
+  margin-left: auto;
+  padding: 3px 8px;
+}
+h1 {
+  font-size: 20px;
+  margin: 0 0 12px;
+}
+h2 {
+  font-size: 24px;
+  margin: 4px 0;
+}
+small,
+p,
+label,
+th {
+  color: var(--sub);
+}
+small,
+th {
+  font-size: 11px;
+}
+em {
+  color: #58cb91;
+  font: 12px Arial;
+}
+.warn,
+#error {
+  color: #ff7f87;
+}
+.tabs {
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.tabs button {
+  font-size: 12px;
+  border: none;
+}
+.graph {
+  padding: 12px;
+}
+.graph svg {
+  height: 180px;
+  width: 100%;
+  background-size: 10% 25%;
+  background-image:
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(var(--line) 1px, transparent 1px);
+}
+.graph div {
+  display: flex;
+  justify-content: space-between;
+}
+.shell {
+  display: grid;
+  grid-template-columns: 174px minmax(0, 1fr);
+}
+nav {
+  height: calc(100dvh - 48px);
+  position: sticky;
+  top: 48px;
+  flex-direction: column;
+  align-items: stretch;
+  background: #0d1924;
+  border-right: 1px solid var(--line);
+  padding: 12px 8px;
+  gap: 4px;
+  overflow: auto;
+}
+nav button {
+  justify-content: start;
+  background: none;
+  border: none;
+  padding: 9px;
+}
+.content {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.metrics,
+.grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.metrics section {
+  padding: 12px;
+}
+.grid {
+  grid-template-columns: 3fr 2fr;
+}
+.grid p {
+  margin: 4px 0 12px;
+}
+.hint {
+  background: var(--sel);
+  padding: 8px 12px;
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 12px;
+}
+td,
+th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  font-weight: 400;
+  background: var(--head);
+}
+td:first-child,
+th:first-child {
+  text-align: left;
+}
+td button {
+  display: inline-flex;
+  font-size: 12px;
+  margin-left: 4px;
+  padding: 4px 10px;
+}
+dialog {
+  color: inherit;
+  padding: 0;
+  width: 420px;
+  max-width: 94vw;
+}
+dialog::backdrop {
+  background: #030a12ba;
+}
+dialog article > button {
+  width: 100%;
+  margin: 8px 0;
+}
+label {
+  display: block;
+  margin-bottom: 12px;
+}
+input:not([type="checkbox"]),
+select {
+  display: block;
+  margin-top: 4px;
+  padding: 8px;
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+}
+footer {
+  justify-content: end;
+  border-top: 1px solid var(--line);
+  padding: 12px;
+}
+.checks {
+  max-height: 230px;
+  overflow: auto;
+}
+.checks label {
+  margin: 0;
+  padding: 6px;
+}
+.checks label:hover {
+  background: var(--hover);
+}
+@media (max-width: 850px) {
+  .welcome,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .welcome {
+    max-width: 580px;
+    gap: 24px;
+    padding: 20px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .shell {
+    display: block;
+  }
+  nav {
+    height: auto;
+    flex-direction: row;
+    z-index: 2;
+    padding: 4px;
+  }
+  nav small,
+  header small,
+  header b:not(.logo b) {
+    display: none;
+  }
+  header {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  header strong {
+    margin: 0 4px;
+    font-size: 12px;
+  }
+  .content {
+    padding: 8px;
+  }
+  .tabs button {
+    padding: 5px;
+  }
+  .metrics h2 {
+    font-size: 19px;
+  }
+  .graph svg {
+    height: 130px;
+  }
+  .hint {
+    font-size: 12px;
+  }
+  .launch .logo {
+    font-size: 36px;
+  }
+}
