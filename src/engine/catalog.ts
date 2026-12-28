@@ -1,0 +1,110 @@
+import type { Item, Game, Unit } from "./types";
+export const roles = ["開発", "生産", "営業", "小売", "採用", "広報"];
+export const groups = {
+  情報機器: "スマートフォン ノートPC デスクトップPC",
+  家電: "冷蔵庫 洗濯機 TV 掃除機",
+  アパレル: "アウター トップス ボトムス 靴",
+  化学: "食器用洗剤 洗濯洗剤 コスメ",
+  自動車: "コンパクトカー SUV セダン スーパーカー",
+};
+export const mats = ["電子部品", "鋼材", "繊維", "化学原料", "合金"];
+const recipes: Record<string, Record<string, number>> = {
+  スマートフォン: { 電子部品: 1, 合金: 1 },
+  ノートPC: { 電子部品: 2, 合金: 1 },
+  デスクトップPC: { 電子部品: 3, 鋼材: 1 },
+  冷蔵庫: { 鋼材: 2, 電子部品: 1 },
+  洗濯機: { 鋼材: 1, 電子部品: 1, 化学原料: 1 },
+  TV: { 電子部品: 2, 化学原料: 1 },
+  掃除機: { 電子部品: 1, 化学原料: 2 },
+  アウター: { 繊維: 2, 化学原料: 1 },
+  トップス: { 繊維: 1 },
+  ボトムス: { 繊維: 2 },
+  靴: { 繊維: 1, 化学原料: 1 },
+  食器用洗剤: { 化学原料: 1 },
+  洗濯洗剤: { 化学原料: 2 },
+  コスメ: { 化学原料: 2, 繊維: 1 },
+  コンパクトカー: { 鋼材: 4, 電子部品: 2, 合金: 1 },
+  SUV: { 鋼材: 5, 電子部品: 2, 合金: 2 },
+  セダン: { 鋼材: 4, 電子部品: 3, 合金: 2 },
+  スーパーカー: { 鋼材: 2, 電子部品: 4, 合金: 4 },
+};
+export function materials(p: Item) {
+  if (p.mat) return [];
+  return Object.entries(recipes[p.category ?? p.name]).map(([name, count]) => ({
+    name,
+    count,
+    id: mats.indexOf(name),
+  }));
+}
+export function capacity(g: Game, p: Item) {
+  return Math.min(
+    ...materials(p).map(({ id, count }) =>
+      Math.floor((g.items[id].qty || 0) / count),
+    ),
+  );
+}
+
+export function world(
+  name = "",
+  seed = crypto.getRandomValues(new Uint32Array(1))[0],
+  id: string = crypto.randomUUID(),
+): Game {
+  const rng = { seed };
+  const rand = (max: number) => random(rng, max);
+  let items: Item[] = mats.map((name, i) => ({
+    name,
+    price: 4 + i,
+    mat: true,
+    q: 60,
+  }));
+  Object.values(groups).forEach((list, i) =>
+    list.split(" ").forEach((name, j) =>
+      items.push({
+        name,
+        price: (i === 4 ? 70 : 18) + j * 3 + i,
+        q: 60,
+      }),
+    ),
+  );
+  let people = Array.from({ length: 48 }, (_, i) => ({
+    name:
+      "佐藤 鈴木 高橋 吉田 清水 林 山本 森".split(" ")[i % 8] +
+      " " +
+      "葵 智也 玲奈 陽太 凛 結衣".split(" ")[Math.floor(i / 8)],
+    skills: roles.map(() => 30 + rand(70)),
+    salary: 3 + rand(4),
+  }));
+  return {
+    id,
+    name,
+    week: 1,
+    cash: 1000,
+    debt: 0,
+    brand: 0,
+    stock: 100,
+    people,
+    items,
+    units: [],
+    history: [],
+    companies: [
+      "東都物産",
+      "北辰商事",
+      "青葉産業",
+      "大和流通",
+      "中央貿易",
+      "京浜商会",
+    ].map((name) => ({ name, rate: 95 + rand(11) })),
+    seed: rng.seed,
+  };
+}
+export function skill(g: Game, u: Unit) {
+  return Math.round(
+    u.ids.reduce((s, id) => s + g.people[id].skills[u.role], 0) /
+      Math.sqrt(u.ids.length),
+  );
+}
+
+export function random(state: { seed: number }, max: number) {
+  state.seed = (Math.imul(state.seed, 1664525) + 1013904223) >>> 0;
+  return Math.floor((state.seed / 4294967296) * max);
+}

@@ -1,4 +1,4 @@
-﻿* {
+* {
   box-sizing: border-box;
 }
 :root {
@@ -404,4 +404,233 @@ footer {
   .launch .logo {
     font-size: 36px;
   }
+}
+.filters,
+.chain,
+.crew {
+  display: flex;
+  gap: 12px;
+}
+.filters {
+  align-items: end;
+  padding: 12px;
+  flex-wrap: wrap;
+}
+.filters label {
+  margin: 0;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.chain {
+  gap: 40px;
+}
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.stage > h3 {
+  color: var(--link);
+  background: transparent;
+}
+.flow {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  position: relative;
+}
+.flow section {
+  position: relative;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.chain {
+  position: relative;
+}
+.chain > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--blue);
+}
+@media (max-width: 950px) {
+  .chain > svg {
+    display: none;
+  }
+}
+.focus {
+  border-color: var(--blue);
+}
+.focus h3 {
+  background: var(--sel);
+}
+.crew {
+  padding: 10px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.worker {
+  flex-basis: 100%;
+  border-left: 2px solid var(--blue);
+  padding-left: 8px;
+}
+.worker small {
+  display: block;
+}
+.enough {
+  color: #58cb91;
+}
+@media (max-width: 950px) {
+  .chain {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .chain section:before,
+  .chain section:after {
+    display: none;
+  }
+  .stage + .stage > h3:before {
+    content: "↓";
+  }
+}
+:root {
+  --positive: #58cb91;
+  --negative: #ff7f87;
+}
+h1,
+.metrics small,
+.pickAction,
+.busy,
+.candidate {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+}
+h1 svg {
+  width: 20px;
+  color: var(--link);
+}
+nav button.on {
+  border-left: 3px solid var(--link);
+  padding-left: 6px;
+  font-weight: bold;
+}
+nav button:not(.on) svg,
+.metrics svg,
+.flow h3 svg {
+  color: var(--link);
+}
+.metrics svg {
+  width: 16px;
+  height: 16px;
+}
+.metrics section:first-child,
+.filters {
+  border-top: 2px solid var(--blue);
+}
+.metrics h2 {
+  margin-top: 8px;
+}
+.hint {
+  border-left: 3px solid var(--blue);
+  background: var(--head);
+}
+.stage > h3 {
+  padding-left: 0;
+  border: none;
+  margin-bottom: 4px;
+}
+.stageNumber {
+  font: bold 11px Arial;
+  letter-spacing: 1px;
+  padding: 4px 6px;
+  color: var(--link);
+  background: var(--sel);
+  border-radius: var(--r);
+}
+.flow h3 span {
+  font-size: 12px;
+}
+.pick {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  white-space: normal;
+  text-align: left;
+  gap: 6px;
+}
+.pick:hover,
+.pick:focus-visible,
+.candidate:hover {
+  background: var(--hover);
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+.pickAction {
+  font-size: 11px;
+  color: var(--link);
+  background: var(--sel);
+  border-radius: var(--r);
+  padding: 3px 6px;
+  gap: 4px;
+}
+.pickAction svg {
+  height: 12px;
+  width: 12px;
+}
+.worker {
+  border-color: var(--positive);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.worker small:last-child {
+  grid-column: 1/-1;
+}
+.worker.blocked {
+  border-color: var(--negative);
+}
+.worker.blocked small:last-child {
+  color: var(--negative);
+}
+.candidate,
+.busy {
+  padding: 10px;
+  justify-content: space-between;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.candidate small {
+  margin-left: auto;
+}
+.candidate svg {
+  color: var(--link);
+}
+.busy {
+  border-top: 1px solid var(--line);
+}
+.busy small {
+  display: block;
+}
+.busy > small {
+  white-space: nowrap;
+}
+.focus article {
+  background: var(--bg);
+  padding: 12px;
+}
+.focus article h2 {
+  color: var(--link);
+}
+.flow section {
+  overflow: hidden;
 }

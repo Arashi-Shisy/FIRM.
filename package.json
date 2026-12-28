@@ -3,20 +3,30 @@
   "version": "1.0.0",
   "description": "従業員を雇い、ユニットを編成し、仕入れから製造、販売までを組み立てるブラウザ経営シミュレーションゲーム。",
   "scripts": {
-    "test": "node --test",
+    "test": "node --import tsx --test",
     "dev": "vite",
-    "build": "vite build --base=./"
+    "build": "tsc --noEmit && vite build --base=./",
+    "test:browser": "node tests/supply.browser.js"
   },
   "keywords": [],
   "author": "",
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",
-    "@supabase/supabase-js": "2.121.0",
-    "lucide": "1.96.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
     "supabase": "3.8.0",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
     "vite": "7.3.8"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@supabase/supabase-js": "2.121.0",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
 }

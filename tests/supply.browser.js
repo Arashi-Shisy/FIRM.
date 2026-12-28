@@ -1,0 +1,112 @@
+import { chromium } from "playwright";
+import { createServer, preview } from "vite";
+import assert from "node:assert/strict";
+const b = await chromium.launch({
+  channel: process.platform === "win32" ? "msedge" : undefined,
+});
+const built = process.env.BUILT === "1";
+const server = built
+  ? await preview({
+      base: "/FIRM/",
+      preview: { host: "127.0.0.1", port: 5190 },
+    })
+  : await createServer({
+      server: { host: "127.0.0.1", port: 5188 },
+    });
+if (!built) await server.listen();
+const errors = [];
+let p = await b.newPage({ viewport: { width: 1180, height: 750 } });
+p.setDefaultTimeout(15000);
+p.on("pageerror", (e) => errors.push(e.message));
+let click = (t) =>
+  p.getByRole("button", { name: t, exact: true }).first().click();
+let sel = (n, v) => p.selectOption("[name=" + n + "]", String(v));
+try {
+  await p.goto(server.resolvedUrls.local[0]);
+  await p.waitForSelector(".launch");
+  await click("ニューゲーム");
+  await p.fill("[name=name]", "テスト産業");
+  await click("設立する");
+  await click("人事・採用");
+  for (let i = 0; i < 11; i++) await click("雇用");
+  await click("サプライチェーン");
+  async function create(text, n = 0) {
+    await p.locator(".pick").filter({ hasText: text }).nth(n).click();
+    await click("ユニット新設");
+    await p.locator("dialog [type=checkbox]").first().check();
+    await click("新設");
+  }
+  await create("内製", 1);
+  if ((await p.inputValue("[name=item]")) !== "4")
+    throw Error("合金の選択に失敗");
+  await click("割り当てる");
+  await p.locator(".pick").filter({ hasText: "内製" }).nth(1).click();
+  await click("解除");
+  await click("解除する");
+  await p.locator(".pick").filter({ hasText: "内製" }).first().click();
+  await p.locator(".candidate").first().click();
+  await click("割り当てる");
+  await create("開発");
+  await p.fill("[name=name]", "Arc One");
+  await click("割り当てる");
+  for (let i = 0; i < 5; i++) await click("次週へ");
+  await sel("chainProduct", 23);
+  await create("仕入", 1);
+  if (
+    (await p.inputValue("[name=buy]")) !== "1" ||
+    (await p.inputValue("[name=item]")) !== "4"
+  )
+    throw Error("buy");
+  await click("割り当てる");
+  for (let text of ["製品生産", "売却", "製品広告", "店舗", "企業広告"]) {
+    await create(text);
+    if (text === "店舗") await p.fill("[name=name]", "東京店");
+    else if (
+      text !== "企業広告" &&
+      (await p.inputValue("[name=item]")) !== "23"
+    )
+      throw Error(text);
+    await click("割り当てる");
+  }
+  await click("次週へ");
+  assert.equal(await p.locator(".worker").count(), 8);
+  await p.waitForSelector(".chain svg g path");
+  await p.waitForSelector("header button:not([disabled])");
+  await click("財務・銀行");
+  await click("借り入れる");
+  await p.fill("[name=amount]", "100");
+  await click("確定");
+  await click("タイトルへ");
+  await p.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("firm:"));
+    const state = JSON.parse(localStorage.getItem(key));
+    delete state.seed;
+    for (const unit of state.units) if (unit.task) delete unit.task.role;
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await click("ロードゲーム");
+  await p.locator("dialog article button").first().click();
+  await click("次週へ");
+  await p
+    .getByText(/第 8 週/)
+    .first()
+    .waitFor();
+  await click("財務・銀行");
+  assert.match(await p.innerText("main"), /借入残高\s+100 万円/);
+  for (const name of [
+    "ユニット",
+    "製品・在庫",
+    "市場情報",
+    "週次報告",
+    "サプライチェーン",
+  ])
+    await click(name);
+  await sel("chainProduct", 23);
+  assert.equal(await p.locator(".worker").count(), 8);
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  assert.deepEqual(errors, []);
+} finally {
+  await server.close();
+  await b.close();
+}

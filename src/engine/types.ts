@@ -1,0 +1,64 @@
+export interface Item {
+  name: string;
+  price: number;
+  q: number;
+  mat?: boolean;
+  own?: boolean;
+  category?: string;
+  version?: number;
+  qty?: number;
+  batch?: number;
+  ad?: number;
+}
+export type Task = { label: string; item?: number } & (
+  | { role: 0; item: number; name?: string; progress?: number; done?: boolean }
+  | { role: 1; item: number }
+  | { role: 2; item: number; company: number; buy: boolean; count: number }
+  | { role: 3; name: string; list: number[]; rate: number }
+  | { role: 4 }
+  | { role: 5; mode: 0; item: number }
+  | { role: 5; mode: 1 }
+  | { role: 5; mode: 2; message: string }
+);
+export type Role = Task["role"];
+export interface Unit {
+  name: string;
+  role: Role;
+  ids: number[];
+  status?: string;
+  task?: Task | null;
+}
+export interface Person {
+  name: string;
+  skills: number[];
+  salary: number;
+  known?: boolean;
+  hired?: boolean;
+  unit?: string | null;
+}
+export interface Report {
+  week: number;
+  cash: number;
+  sales: number;
+  wages: number;
+  interest: number;
+  net: number;
+  stock: number;
+  log: string[];
+}
+export interface Game {
+  id: string;
+  name: string;
+  rev?: number;
+  seed: number;
+  week: number;
+  cash: number;
+  debt: number;
+  brand: number;
+  stock: number;
+  people: Person[];
+  items: Item[];
+  units: Unit[];
+  history: Report[];
+  companies: { name: string; rate: number }[];
+}

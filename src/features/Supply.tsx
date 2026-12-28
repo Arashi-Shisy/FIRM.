@@ -1,0 +1,283 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import {
+  Package,
+  Boxes,
+  Store,
+  Building2,
+  TrendingUp,
+  ChevronRight,
+  Plus,
+} from "lucide-react";
+import { materials, capacity, type Task } from "../engine";
+import { useGame, Select, type Step } from "../components/ui";
+
+function Links() {
+  const ref = useRef<SVGSVGElement>(null);
+  const [lines, setLines] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    const chain = ref.current!.parentElement!;
+    const observer = new ResizeObserver(() => {
+      const box = chain.getBoundingClientRect();
+      const [left, middle, right] = Array.from(
+        chain.querySelectorAll(".flow"),
+        (f) => Array.from(f.children, (c) => c.getBoundingClientRect()),
+      );
+      function path(a: DOMRect, b: DOMRect) {
+        const x = a.right - box.left,
+          end = b.left - box.left;
+        return `M${x} ${a.top - box.top + a.height / 2} H${(x + end) / 2} V${b.top - box.top + b.height / 2} H${end - 2}`;
+      }
+      setLines([
+        ...left.map((a) => path(a, middle[0])),
+        ...right.map((b) => path(middle[0], b)),
+      ]);
+    });
+    observer.observe(chain);
+    chain.querySelectorAll("section").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <svg ref={ref} aria-hidden="true">
+      <defs>
+        <marker
+          id="arrow"
+          markerWidth="6"
+          markerHeight="6"
+          refX="5"
+          refY="3"
+          orient="auto"
+        >
+          <path d="M0 0 L6 3 L0 6Z" fill="currentColor" />
+        </marker>
+      </defs>
+      <g fill="none" stroke="currentColor" strokeWidth="2">
+        {lines.map((d, i) => (
+          <path key={i} d={d} markerEnd="url(#arrow)" />
+        ))}
+      </g>
+    </svg>
+  );
+}
+export function Supply({
+  selection,
+  set,
+}: {
+  selection: [number, number];
+  set: (s: [number, number]) => void;
+}) {
+  const { g, go, open } = useGame();
+  const [category, product] = selection,
+    items = g.items,
+    cat = items[category],
+    specific = product >= 0,
+    target = specific ? product : category;
+  const matches = (id?: number) =>
+    id != null &&
+    (specific
+      ? id === product
+      : id === category || items[id]?.category === cat.name);
+  function crew(
+    label: string,
+    role: Step["role"],
+    test: Step["test"],
+    preset: Partial<Step> = {},
+  ) {
+    const step: Step = {
+      label,
+      role,
+      test,
+      target,
+      category,
+      specific,
+      ...preset,
+    };
+    const units = g.units.filter((u) => u.task && test(u.task));
+    return (
+      <button
+        className="crew pick"
+        onClick={() => open({ kind: "pick", step })}
+      >
+        <span>{label}</span>
+        <span className="pickAction">
+          {units.length ? (
+            <>
+              担当 {units.length}
+              <ChevronRight />
+            </>
+          ) : (
+            <>
+              選択
+              <Plus />
+            </>
+          )}
+        </span>
+        {units.map((u) => (
+          <span
+            key={u.name}
+            className={
+              "worker " + (/不足|なし/.test(u.status || "") ? "blocked" : "")
+            }
+          >
+            <b>{u.name}</b>
+            <small>{u.task?.label}</small>
+            <small>{u.status}</small>
+          </span>
+        ))}
+      </button>
+    );
+  }
+  const raw = materials(cat).map(({ id, name, count }) => {
+    const qty = items[id].qty || 0;
+    return (
+      <section key={id}>
+        <h3>
+          <Package />
+          {name} × {count}
+          <aside />
+          <span className={qty < count ? "warn" : "enough"}>
+            在庫 {qty}
+            {qty < count ? "・不足 " + (count - qty) : ""}
+          </span>
+        </h3>
+        {crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
+          target: id,
+        })}
+        {crew("仕入 / 営業", 2, (t) => t.role === 2 && t.item === id && t.buy, {
+          target: id,
+          buy: true,
+        })}
+      </section>
+    );
+  });
+  const dev = (t: Task) =>
+    t.role === 0 &&
+    (matches(t.item) ||
+      (specific && t.item === category && t.name === items[target].name));
+  const production = (
+    <section className="focus">
+      <h3>
+        <Boxes />
+        {items[target].name}
+      </h3>
+      {crew("開発・改良", 0, dev)}
+      {crew("製品生産", 1, (t) => t.role === 1 && matches(t.item))}
+      <article>
+        材料在庫から作れる数量<h2>{capacity(g, cat)} 個</h2>
+        <small>生産能力・他の製品での消費を除く</small>
+      </article>
+      {items.map(
+        (p, i) =>
+          matches(i) && (
+            <div className="crew" key={i}>
+              {p.name}
+              {p.own ? "" : "（他社）"} <b>在庫 {p.qty || 0}</b>
+            </div>
+          ),
+      )}
+      {!specific &&
+        crew(
+          "完成品仕入 / 営業",
+          2,
+          (t) => t.role === 2 && t.buy && t.item === category,
+          { buy: true },
+        )}
+    </section>
+  );
+  const sales = (
+    <>
+      <section>
+        <h3>
+          <Building2 />
+          法人販売
+        </h3>
+        {crew(
+          "売却 / 営業",
+          2,
+          (t) => t.role === 2 && !t.buy && matches(t.item),
+          { buy: false },
+        )}
+      </section>
+      <section>
+        <h3>
+          <Store />
+          消費者販売
+        </h3>
+        {crew("店舗 / 小売", 3, (t) => t.role === 3 && t.list.some(matches))}
+      </section>
+      <section>
+        <h3>
+          <TrendingUp />
+          販売促進
+        </h3>
+        {crew(
+          "製品広告 / 広報",
+          5,
+          (t) => t.role === 5 && t.mode === 0 && matches(t.item),
+        )}
+        {crew("企業広告・IR（共通）", 5, (t) => t.role === 5 && t.mode !== 0, {
+          shared: true,
+        })}
+      </section>
+    </>
+  );
+  return (
+    <>
+      <section className="filters">
+        <Select
+          label="製品カテゴリ"
+          name="chainCategory"
+          options={items.map((p) => (p.own || p.mat ? null : p.name))}
+          value={category}
+          onChange={(i) => set([i, -1])}
+        />
+        <label>
+          自社製品
+          <select
+            name="chainProduct"
+            value={product}
+            onChange={(e) => {
+              const i = +e.target.value;
+              set([
+                i < 0
+                  ? category
+                  : items.findIndex(
+                      (p) => !p.own && p.name === items[i].category,
+                    ),
+                i,
+              ]);
+            }}
+          >
+            <option value={-1}>カテゴリ全体</option>
+            {items.map(
+              (p, i) =>
+                p.own && (
+                  <option key={i} value={i}>
+                    {p.name} / {p.category}
+                  </option>
+                ),
+            )}
+          </select>
+        </label>
+        <button onClick={() => go(2)}>
+          <Boxes />
+          ユニット管理
+        </button>
+      </section>
+      <div className="chain">
+        <Links />
+        {[raw, production, sales].map((node, i) => (
+          <div className="stage" key={i}>
+            <h3>
+              <span className="stageNumber">0{i + 1}</span>
+              {["材料調達 / 1個分", "製品化・在庫", "販売・広報"][i]}
+            </h3>
+            <div className="flow">{node}</div>
+          </div>
+        ))}
+      </div>
+      <p>
+        工程をクリックしてユニットを選択・解除できます。材料在庫と調達担当は全製品で共有します。
+      </p>
+    </>
+  );
+}

@@ -1,0 +1,97 @@
+import type { Game, Task, Role, Unit } from "./types";
+import { roles } from "./catalog";
+export function assign(g: Game, u: Unit, t: Task) {
+  if (u.task) throw Error("先に割当を解除してください");
+  if (t.role !== u.role) throw Error("部門が異なります");
+  if (t.role === 2 && t.buy && g.items[t.item].own)
+    throw Error("自社製品は仕入れできません");
+  if (
+    t.role === 0 &&
+    !g.items[t.item].own &&
+    (!t.name ||
+      g.items.some((p) => p.name === t.name) ||
+      g.units.some((x) => x.task?.role === 0 && x.task.name === t.name))
+  )
+    throw Error("製品名を確認してください");
+  if (t.role === 1 && !g.items[t.item].mat && !g.items[t.item].own)
+    throw Error("自社製品を指定してください");
+  if (t.role === 3 && !t.list.length) throw Error("商品を選択してください");
+  u.task = { ...t };
+  u.status = "次週から稼働";
+}
+export type Command =
+  | { type: "hire"; id: number }
+  | { type: "bank"; amount: number }
+  | { type: "team"; index?: number; name: string; role: Role; ids: number[] }
+  | { type: "assign"; index: number; task: Task }
+  | { type: "release"; index: number };
+export function apply(state: Game, c: Command): Game {
+  const g = {
+    ...state,
+    people: state.people.map((p) => ({ ...p })),
+    units: state.units.map((u) => ({ ...u })),
+  };
+  switch (c.type) {
+    case "hire":
+      g.people[c.id].hired = true;
+      break;
+    case "bank":
+      if (
+        !Number.isInteger(c.amount) ||
+        g.debt + c.amount > 5000 ||
+        g.debt + c.amount < 0 ||
+        (c.amount < 0 && g.cash + c.amount < 0)
+      )
+        throw Error("金額を確認してください");
+      g.cash += c.amount;
+      g.debt += c.amount;
+      break;
+    case "release":
+      g.units[c.index].task = null;
+      g.units[c.index].status = "待機中";
+      break;
+    case "assign":
+      assign(g, g.units[c.index], c.task);
+      break;
+    case "team": {
+      const u = c.index == null ? undefined : g.units[c.index];
+      if (
+        !c.ids.length ||
+        new Set(c.ids).size !== c.ids.length ||
+        c.ids.some(
+          (id) =>
+            !g.people[id]?.hired || (g.people[id].unit && !u?.ids.includes(id)),
+        )
+      )
+        throw Error("未配属の従業員を選択してください");
+      let name = c.name.trim();
+      const taken = (n: string) => g.units.some((x) => x !== u && x.name === n);
+      if (!name) {
+        let k = 1;
+        while (taken(roles[c.role] + " " + k)) k++;
+        name = roles[c.role] + " " + k;
+      }
+      if (taken(name)) throw Error("同名のユニットがあります");
+      if (u) {
+        u.ids.forEach((id) => (g.people[id].unit = null));
+        u.name = name;
+        u.ids = c.ids;
+      } else g.units.push({ role: c.role, name, ids: c.ids });
+      c.ids.forEach((id) => (g.people[id].unit = name));
+    }
+  }
+  return g;
+}
+export function restore(value: unknown): Game {
+  const g = structuredClone(value) as Game;
+  if (
+    !g?.id ||
+    !Array.isArray(g.units) ||
+    !Array.isArray(g.items) ||
+    !Array.isArray(g.history)
+  )
+    throw Error("セーブデータを読み込めません");
+  g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;
+  for (const u of g.units) if (u.task) u.task.role = u.role;
+  return g;
+}
