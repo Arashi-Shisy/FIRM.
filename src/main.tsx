@@ -2,7 +2,7 @@
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import { createRoot } from "react-dom/client";
-import { useState, lazy, Suspense } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -20,7 +20,8 @@ import {
   CalendarDays,
   Activity,
 } from "lucide-react";
-import { world, restore, apply, type Game } from "./engine";
+import { list, read, save, type Slot } from "./storage/local";
+import { apply, type Game } from "./engine";
 import {
   SessionContext,
   Field,
@@ -33,7 +34,7 @@ import {
 import { Supply } from "./features/Supply";
 import { Management } from "./features/Management";
 import { Screens } from "./features/Screens";
-import { simulate } from "./workers/simulation";
+import { run } from "./workers/simulation";
 const Cloud = lazy(() => import("./features/Cloud"));
 const titles = [
   "経営概況",
@@ -148,25 +149,34 @@ function Local({
   load: (s: Game) => void;
   close: () => void;
 }) {
-  const slots: Game[] = [];
-  let invalid = 0;
-  for (const key of Object.keys(localStorage).filter((k) =>
-    k.startsWith("firm:"),
-  )) {
-    try {
-      slots.push(restore(JSON.parse(localStorage.getItem(key)!)));
-    } catch {
-      invalid++;
-    }
-  }
+  const [slots, setSlots] = useState<Slot[]>(),
+    [invalid, setInvalid] = useState(0),
+    [error, setError] = useState("");
+  useEffect(() => {
+    list()
+      .then((result) => {
+        setSlots(result.slots);
+        setInvalid(result.invalid);
+      })
+      .catch((e) => setError(String(e)));
+  }, []);
   return (
     <Modal title="ロードゲーム" close={close}>
-      {slots.map((s) => (
-        <button key={s.id} type="button" onClick={() => load(s)}>
+      {error || (!slots && "読込中…")}
+      {slots?.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          onClick={() =>
+            read(s.id)
+              .then(load)
+              .catch((e) => setError(String(e)))
+          }
+        >
           {s.name}　第 {s.week} 週　{money(s.cash)}
         </button>
       ))}
-      {!slots.length && "セーブがありません"}
+      {slots?.length === 0 && "セーブがありません"}
       {invalid > 0 && <p>読み込めないセーブ {invalid} 件</p>}
     </Modal>
   );
@@ -179,17 +189,16 @@ function App() {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const close = () => open(null);
-  function commit(state: Game) {
+  function commit(state: Game, json?: string) {
     setGame(state);
-    try {
-      localStorage.setItem("firm:" + state.id, JSON.stringify(state));
-      setError("");
-    } catch {
-      setError("端末への保存に失敗しました。クラウドに保存してください。");
-    }
+    save(state, json)
+      .then(() => setError(""))
+      .catch(() =>
+        setError("端末への保存に失敗しました。クラウドに保存してください。"),
+      );
   }
-  function load(state: Game) {
-    commit(state);
+  function load(state: Game, json?: string) {
+    commit(state, json);
     go(0);
     setSelection([5, -1]);
     close();
@@ -198,7 +207,8 @@ function App() {
     if (!g || busy) return;
     setBusy(true);
     try {
-      commit(await simulate(g));
+      const { state, json } = await run({ kind: "next", state: g });
+      commit(state, json);
     } catch (e) {
       setError("週次計算に失敗しました。" + String(e));
     } finally {
@@ -288,7 +298,15 @@ function App() {
           title="会社設立"
           close={close}
           ok="設立する"
-          submit={(f) => load(world(String(f.get("name")).trim()))}
+          submit={async (f) => {
+            const { state, json } = await run({
+              kind: "create",
+              name: String(f.get("name")).trim(),
+              companies:
+                Number(import.meta.env.VITE_COMPANY_COUNT) || undefined,
+            });
+            load(state, json);
+          }}
         >
           <p>初期資金は 1,000 万円です。</p>
           <Field label="会社名" />

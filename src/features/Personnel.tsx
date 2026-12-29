@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+﻿import { Directory } from "../components/Directory";
+import { useState } from "react";
 import { roles } from "../engine";
 import { minimum } from "../engine/careers";
 import { visible, managerOf, limit, multiplier } from "../engine/economy";
@@ -30,22 +31,35 @@ export function Personnel() {
   }
   const tabs = ["労働市場", "他社人材", "退職者"];
   function rows(mode: number) {
-    return g.people.flatMap((p, id) => {
-      const a = e.profiles[id];
-      const active = !a.retired && !a.founder && !p.hired;
-      if (
-        ![
-          active && a.employer == null,
-          active && a.employer != null,
-          a.former,
-          !!p.hired,
-        ][mode]
-      )
-        return [];
-      return [
-        [
+    return (
+      <Directory
+        key={mode}
+        data={g.people}
+        titles={headings}
+        search={(p, id) => p.name + " " + employer(id)}
+        order={{
+          週給が低い順: (p) => -p.salary,
+          年齢が若い順: (_, id) => -e.profiles[id].age,
+          ...Object.fromEntries(
+            roles.map((name, r) => [
+              name + "能力順",
+              (_: unknown, id: number) => visible(g, id, r) ?? -1,
+            ]),
+          ),
+        }}
+        include={(p, id) => {
+          const a = e.profiles[id];
+          const active = !a.retired && !a.founder && !p.hired;
+          return [
+            active && a.employer == null,
+            active && a.employer != null,
+            a.former,
+            !!p.hired,
+          ][mode];
+        }}
+        row={(p, id) => [
           <button onClick={() => inspect(id)}>{p.name}</button>,
-          a.age,
+          e.profiles[id].age,
           employer(id),
           money(p.salary),
           ...p.skills.map((_, r) => <Rating value={visible(g, id, r)} />),
@@ -56,9 +70,9 @@ export function Personnel() {
               {mode === 1 ? "引き抜き" : mode === 2 ? "経歴" : "人事"}
             </button>
           ),
-        ],
-      ];
-    });
+        ]}
+      />
+    );
   }
   const headings = "氏名 年齢 所属 週給 " + roles.join(" ") + " 操作";
   return (
@@ -71,7 +85,7 @@ export function Personnel() {
           </button>
         }
       >
-        <Table titles={headings} rows={rows(3)} />
+        {rows(3)}
       </Panel>
       <Panel
         title="組織・管理職"
@@ -112,7 +126,7 @@ export function Personnel() {
             </button>
           ))}
         </div>
-        <Table titles={headings} rows={rows(tab)} />
+        {rows(tab)}
       </Panel>
       {person != null && (
         <Profile id={person} close={() => inspect(undefined)} />

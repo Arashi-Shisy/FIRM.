@@ -1,22 +1,38 @@
-﻿import { initialize, leadership } from "./economy";
+﻿import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
+import { initialize, leadership } from "./economy";
 import type { Item, Game, Unit } from "./types";
 export const roles = ["開発", "生産", "営業", "小売", "採用", "広報"];
 export const groups = {
   情報機器: "スマートフォン ノートPC デスクトップPC",
-  家電: "冷蔵庫 洗濯機 TV 掃除機",
+  家電: "冷蔵庫 洗濯機 TV 掃除機 ホームシアター",
   アパレル: "アウター トップス ボトムス 靴",
   化学: "食器用洗剤 洗濯洗剤 コスメ",
   自動車: "コンパクトカー SUV セダン スーパーカー",
 };
 export const mats = ["電子部品", "鋼材", "繊維", "化学原料", "合金"];
+// IDs 0–22 are referenced by original save files.
+export const motorId = 23;
+export const theaterId = 24;
+export const theater = (): Item => ({
+  name: "ホームシアター",
+  price: 45,
+  q: 60,
+});
+export const motor = (): Item => ({
+  name: "モーター",
+  price: 11,
+  mat: true,
+  q: 60,
+  component: true,
+});
 const recipes: Record<string, Record<string, number>> = {
   スマートフォン: { 電子部品: 1, 合金: 1 },
   ノートPC: { 電子部品: 2, 合金: 1 },
   デスクトップPC: { 電子部品: 3, 鋼材: 1 },
-  冷蔵庫: { 鋼材: 2, 電子部品: 1 },
-  洗濯機: { 鋼材: 1, 電子部品: 1, 化学原料: 1 },
+  冷蔵庫: { 鋼材: 1, モーター: 1 },
+  洗濯機: { モーター: 1, 化学原料: 1 },
   TV: { 電子部品: 2, 化学原料: 1 },
-  掃除機: { 電子部品: 1, 化学原料: 2 },
+  掃除機: { モーター: 1, 化学原料: 1 },
   アウター: { 繊維: 2, 化学原料: 1 },
   トップス: { 繊維: 1 },
   ボトムス: { 繊維: 2 },
@@ -24,24 +40,37 @@ const recipes: Record<string, Record<string, number>> = {
   食器用洗剤: { 化学原料: 1 },
   洗濯洗剤: { 化学原料: 2 },
   コスメ: { 化学原料: 2, 繊維: 1 },
-  コンパクトカー: { 鋼材: 4, 電子部品: 2, 合金: 1 },
-  SUV: { 鋼材: 5, 電子部品: 2, 合金: 2 },
-  セダン: { 鋼材: 4, 電子部品: 3, 合金: 2 },
-  スーパーカー: { 鋼材: 2, 電子部品: 4, 合金: 4 },
+  ホームシアター: { TV: 1, 電子部品: 2 },
+  モーター: { 電子部品: 1, 鋼材: 1 },
+  コンパクトカー: { モーター: 1, 鋼材: 4, 電子部品: 2, 合金: 1 },
+  SUV: { モーター: 1, 鋼材: 5, 電子部品: 2, 合金: 2 },
+  セダン: { モーター: 1, 鋼材: 4, 電子部品: 3, 合金: 2 },
+  スーパーカー: { モーター: 1, 鋼材: 2, 電子部品: 4, 合金: 4 },
 };
 export function materials(p: Item) {
-  if (p.mat) return [];
+  if (p.inputs) return p.inputs;
+  if (p.mat && !p.component) return [];
   return Object.entries(recipes[p.category ?? p.name]).map(([name, count]) => ({
     name,
     count,
-    id: mats.indexOf(name),
+    id: name === "モーター" ? motorId : name === "TV" ? 10 : mats.indexOf(name),
   }));
+}
+export function inputIds(g: Game, id: number) {
+  const input = g.items[id];
+  return input.mat
+    ? [id]
+    : [
+        id,
+        ...g.items.flatMap((p, i) => (p.category === input.name ? [i] : [])),
+      ];
+}
+export function inputQty(g: Game, id: number) {
+  return inputIds(g, id).reduce((sum, i) => sum + (g.items[i].qty ?? 0), 0);
 }
 export function capacity(g: Game, p: Item) {
   return Math.min(
-    ...materials(p).map(({ id, count }) =>
-      Math.floor((g.items[id].qty || 0) / count),
-    ),
+    ...materials(p).map(({ id, count }) => Math.floor(inputQty(g, id) / count)),
   );
 }
 
@@ -49,6 +78,7 @@ export function world(
   name = "",
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
   id: string = crypto.randomUUID(),
+  options: Partial<typeof worldDefaults> = {},
 ): Game {
   const rng = { seed };
   const rand = (max: number) => random(rng, max);
@@ -59,14 +89,20 @@ export function world(
     q: 60,
   }));
   Object.values(groups).forEach((list, i) =>
-    list.split(" ").forEach((name, j) =>
-      items.push({
-        name,
-        price: (i === 4 ? 70 : 18) + j * 3 + i,
-        q: 60,
-      }),
-    ),
+    list
+      .split(" ")
+      .filter((name) => name !== "ホームシアター")
+      .forEach((name, j) =>
+        items.push({
+          name,
+          price: (i === 4 ? 70 : 18) + j * 3 + i,
+          q: 60,
+        }),
+      ),
   );
+  items.push(motor(), theater());
+  const settings = { ...worldDefaults, ...options };
+  expandCatalog(items, rng, settings.categories);
   let people = Array.from({ length: 48 }, (_, i) => ({
     name:
       "佐藤 鈴木 高橋 吉田 清水 林 山本 森".split(" ")[i % 8] +
@@ -87,14 +123,7 @@ export function world(
     items,
     units: [],
     history: [],
-    companies: [
-      "東都物産",
-      "北辰商事",
-      "青葉産業",
-      "大和流通",
-      "中央貿易",
-      "京浜商会",
-    ].map((name) => ({ name, rate: 95 + rand(11) })),
+    companies: generateCompanies(items, rng, settings.companies, name),
     seed: rng.seed,
   });
 }

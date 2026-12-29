@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+﻿import { Directory } from "../components/Directory";
+import { useState } from "react";
 import { listing, staffCount } from "../engine/economy";
 import { useGame, Panel, Table, Chart, money, Modal } from "../components/ui";
 function weekLabel(w: number) {
@@ -65,9 +66,22 @@ export function World() {
           "株式市場　｜　景気指数 " + e.demand + "　市場週給 " + money(e.wage)
         }
       >
-        <Table
+        <Directory
+          data={e.firms}
+          search={(c, i) =>
+            [
+              g.companies[i].name,
+              c.ceo.name,
+              ...c.products.map((id) => g.items[id].name),
+            ].join(" ")
+          }
+          order={{
+            資産順: (c) => c.assets,
+            株価順: (c) => c.price,
+            利益順: (c) => c.history.at(-1)!.profit,
+          }}
           titles="企業 経営者 創業年 社員 資産 負債 技術 設備 株価 前週利益"
-          rows={e.firms.map((c, i) => [
+          row={(c, i) => [
             <button className={id === i ? "on" : ""} onClick={() => set(i)}>
               {g.companies[i].name}
             </button>,
@@ -80,7 +94,7 @@ export function World() {
             c.plants,
             money(c.price),
             money(c.history.at(-1)!.profit),
-          ])}
+          ]}
         />
       </Panel>
       <p>
@@ -127,18 +141,19 @@ export function World() {
       </div>
       <Panel title={name + "　取引履歴（直近13週）"}>
         <div className="partner-list">
-          <Table
+          <Directory
             titles="週 売手 買手 品目 数量"
-            rows={e.trades
+            search={(t) => [t.from, t.to, g.items[t.item].name].join(" ")}
+            data={e.trades
               .filter((t) => t.from === name || t.to === name)
-              .reverse()
-              .map((t) => [
-                weekLabel(t.week),
-                t.from,
-                t.to,
-                g.items[t.item].name,
-                t.qty,
-              ])}
+              .reverse()}
+            row={(t) => [
+              weekLabel(t.week),
+              t.from,
+              t.to,
+              g.items[t.item].name,
+              t.qty,
+            ]}
           />
         </div>
       </Panel>

@@ -1,5 +1,7 @@
-﻿import type { Game, Unit } from "./types";
-import { random, roles, materials } from "./catalog";
+﻿import { indexFor } from "./indexes";
+import { clearMarkets, type Market } from "./exchange";
+import type { Game, Unit } from "./types";
+import { random, roles } from "./catalog";
 import { handles } from "./partners";
 export interface Group {
   name: string;
@@ -14,6 +16,7 @@ export interface Economy {
   demand: number;
   wage: number;
   rate: number;
+  markets: Market[];
   prices: number[];
   bank: number;
   listed?: number;
@@ -110,14 +113,16 @@ export function entrant(g: Game, employer: number | null) {
   g.economy.profiles.push(profile(g, employer));
 }
 function firm(g: Game, i: number) {
-  const plants = [8, 16, 1, 4, 10, 3][i];
+  const plants = g.companies[i].plants ?? [8, 16, 1, 4, 10, 3][i] ?? 3;
   return {
     ceo: {
       age: 35 + random(g, 25),
       strategy: ["技術重視", "販路重視", "堅実経営"][random(g, 3)],
-      name: ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][
-        i
-      ],
+      name: g.companies[i].makes
+        ? g.companies[i].name.slice(0, 2) +
+          " " +
+          ["直人", "瞳", "晶", "航", "薫", "亮"][random(g, 6)]
+        : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],
     },
     founded: 2026 - plants * 2,
     assets: plants * 3000,
@@ -125,9 +130,11 @@ function firm(g: Game, i: number) {
     tech: 40 + random(g, 50),
     plants,
     price: 80 + random(g, 120),
-    products: g.items.flatMap((p, id) =>
-      handles(g.companies[i].name, p, true) ? [id] : [],
-    ),
+    products:
+      g.companies[i].makes ??
+      g.items.flatMap((p, id) =>
+        handles(g.companies[i].name, p, true) ? [id] : [],
+      ),
     lastSales: g.items.map(() => 0),
     sold: g.items.map(() => 0),
     history: [] as {
@@ -158,6 +165,7 @@ export function initialize(base: Omit<Game, "economy">): Game {
     demand: 100,
     wage: 4,
     rate: 20,
+    markets: [],
     prices: g.items.map(() => 100),
     bank: 0,
     proceeds: 0,
@@ -169,89 +177,33 @@ export function initialize(base: Omit<Game, "economy">): Game {
     trades: [],
   };
   firms.forEach((f, i) => {
-    for (let j = 0; j < 2 + f.plants * 2; j++) entrant(g, i);
+    for (let j = 0; j < 2 + Math.ceil(f.plants * 0.65); j++) entrant(g, i);
   });
   for (let w = g.week - 13; w < g.week; w++) markets(g, w);
   return g;
 }
-export const staffCount = (g: Game, i: number) =>
-  g.economy.profiles.filter((p) => p.employer === i).length;
-export function markets(g: Game, week: number) {
+export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
+export function markets(g: Game, week: number, ledger = { sales: 0 }) {
   const e = g.economy;
+  const lookup = indexFor(g, week);
   e.demand = clamp(e.demand + random(g, 9) - 4, 75, 130);
   e.rate = clamp(e.rate + random(g, 3) - 1, 14, 30);
-  e.prices = g.items.map((p, i) =>
-    clamp(
-      Math.round((e.prices[i] ?? 100) * 0.85 + e.demand * 0.15) +
-        random(g, 7) -
-        3,
-      78,
-      125,
-    ),
-  );
   const baseline = e.firms.map((f) => f.sold.slice());
   const revenue = e.firms.map(() => 0),
     cost = e.firms.map(() => 0);
   for (const trade of e.trades.filter((t) => t.week === week)) {
-    const buyer = g.companies.findIndex((c) => c.name === trade.to);
-    const seller = g.companies.findIndex((c) => c.name === trade.from);
+    const buyer = lookup.ids.get(trade.to) ?? -1;
+    const seller = lookup.ids.get(trade.from) ?? -1;
     if (seller >= 0) {
       revenue[seller] += trade.amount ?? 0;
       e.firms[seller].sold[trade.item] += trade.qty;
     }
     if (buyer >= 0) cost[buyer] += trade.amount ?? 0;
   }
-  e.firms.forEach((f, i) => {
-    const productivity = e.profiles.reduce(
-      (total, p, id) =>
-        total +
-        (p.employer === i
-          ? (g.people[id].skills[p.job] + p.motivation) / 140
-          : 0),
-      0,
-    );
-    const volume = Math.min(f.plants * 3, Math.ceil(productivity * 2));
-    for (const id of f.products) {
-      const p = g.items[id];
-      if (p.mat) continue;
-      const qty = Math.round(
-        (((volume *
-          (f.tech + random(g, 41) + (f.ceo.strategy === "販路重視" ? 8 : 0))) /
-          100) *
-          e.demand) /
-          100,
-      );
-      if (!qty) continue;
-      for (const m of materials(p)) {
-        const sources = e.firms.flatMap((other, j) =>
-          j !== i && other.products.includes(m.id) ? [j] : [],
-        );
-        const seller = sources[random(g, sources.length)];
-        const n = qty * m.count;
-        const amount = Math.round(
-          (n * g.items[m.id].price * e.prices[m.id]) / 100,
-        );
-        cost[i] += amount;
-        revenue[seller] += amount;
-        e.firms[seller].sold[m.id] += n;
-        e.trades.push({
-          week,
-          from: g.companies[seller].name,
-          to: g.companies[i].name,
-          item: m.id,
-          qty: n,
-        });
-      }
-      f.sold[id] += qty;
-      revenue[i] += Math.round((qty * p.price * e.prices[id]) / 100);
-    }
-  });
+  clearMarkets(g, week, revenue, cost, ledger);
   e.firms.forEach((f, i) => {
     const sales = revenue[i];
-    const payroll = e.profiles.reduce(
-      (s, p, j) => s + (p.employer === i ? g.people[j].salary : 0),
-      0,
-    );
+    const payroll = lookup.staff[i].payroll;
     const profit =
       sales -
       cost[i] -

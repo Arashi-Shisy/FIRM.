@@ -9,6 +9,8 @@ import {
   type Group,
 } from "./economy";
 function log(g: Game, id: number, event: string) {
+  if (g.economy.profiles[id].career.length >= 40)
+    g.economy.profiles[id].career.splice(1, 1);
   g.economy.profiles[id].career.push("第" + g.week + "週 " + event);
 }
 function detach(g: Game, id: number) {

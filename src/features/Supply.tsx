@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+﻿import { useLayoutEffect, useRef, useState } from "react";
 import {
   Package,
   Boxes,
@@ -8,7 +8,7 @@ import {
   ChevronRight,
   Plus,
 } from "lucide-react";
-import { materials, capacity, type Task } from "../engine";
+import { inputQty, materials, capacity, type Task } from "../engine";
 import { useGame, Select, type Step } from "../components/ui";
 
 function Links() {
@@ -154,7 +154,7 @@ export function Supply({
     );
   }
   const raw = materials(cat).map(({ id, name, count }) => {
-    const qty = items[id].qty || 0;
+    const qty = inputQty(g, id);
     return (
       <section key={id}>
         <h3>
@@ -166,9 +166,41 @@ export function Supply({
             {qty < count ? "・不足 " + (count - qty) : ""}
           </span>
         </h3>
-        {crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
-          target: id,
-        })}
+        {items[id].component && (
+          <article>
+            内製に必要な素材
+            {materials(items[id]).map((m) => (
+              <div key={m.id}>
+                <b>
+                  {m.name} × {m.count}　
+                </b>
+                在庫 {items[m.id].qty ?? 0}
+                {crew(
+                  "内製 / 生産",
+                  1,
+                  (t) => t.role === 1 && t.item === m.id,
+                  { target: m.id },
+                )}
+                {crew(
+                  "仕入 / 営業",
+                  2,
+                  (t) => t.role === 2 && t.buy && t.item === m.id,
+                  { target: m.id, buy: true },
+                )}
+              </div>
+            ))}
+          </article>
+        )}
+        {!items[id].mat ? (
+          <article>
+            自社製品も使用可{" "}
+            <button onClick={() => set([id, -1])}>{name}の工程へ</button>
+          </article>
+        ) : (
+          crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
+            target: id,
+          })
+        )}
         {crew("仕入 / 営業", 2, (t) => t.role === 2 && t.item === id && t.buy, {
           target: id,
           buy: true,

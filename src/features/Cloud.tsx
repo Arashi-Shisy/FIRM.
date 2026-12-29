@@ -1,7 +1,18 @@
-import { createClient } from "@supabase/supabase-js";
+﻿import { createClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
-import { restore, type Game } from "../engine";
+import { type Game } from "../engine";
 import { Modal, Select, money } from "../components/ui";
+import type { Slot } from "../storage/local";
+import { encode, decode } from "../storage/cloud";
+async function download(id: string) {
+  const { error, data } = await db
+    .from("firm_saves")
+    .select("state,revision")
+    .eq("id", id)
+    .single();
+  if (error) throw error;
+  return decode(data);
+}
 const key = "sb_publishable_GbqwF7Y0zFFLyrKm4LhYgQ_iekdRN6q";
 const db = createClient("https://zjodjfuhslajimpuienq.supabase.co", key);
 
@@ -16,7 +27,7 @@ export default function Cloud({
 }) {
   const [email, setEmail] = useState<string>(),
     [message, setMessage] = useState(""),
-    [slots, setSlots] = useState<Game[]>([]),
+    [slots, setSlots] = useState<Slot[]>([]),
     [ready, setReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -26,10 +37,12 @@ export default function Cloud({
       } = await db.auth.getSession();
       if (cancelled) return;
       if (session && !g) {
-        const { error, data } = await db.from("firm_saves").select();
+        const { error, data } = await db
+          .from("firm_saves")
+          .select("id,name:state->>name,week:state->week,cash:state->cash");
         if (error) throw error;
         if (cancelled) return;
-        setSlots(data.map((x) => restore({ ...x.state, rev: x.revision })));
+        setSlots(data as Slot[]);
       }
       setEmail(session?.user.email);
       setReady(true);
@@ -87,17 +100,18 @@ export default function Cloud({
       ok={g ? "クラウドに保存" : undefined}
       submit={async () => {
         if (!g) return;
+        const state = await encode(g);
         const rev = g.rev ?? 0,
           table = db.from("firm_saves");
         const { error } = await (
           rev
             ? table
-                .update({ state: g, revision: rev + 1 })
+                .update({ state, revision: rev + 1 })
                 .eq("id", g.id)
                 .eq("revision", rev)
-            : table.insert({ id: g.id, state: g })
+            : table.insert({ id: g.id, state })
         )
-          .select()
+          .select("id")
           .single();
         if (error)
           throw Error(
@@ -121,8 +135,12 @@ export default function Cloud({
                   type="button"
                   key={s.id}
                   onClick={() => {
-                    load(s);
-                    close();
+                    download(s.id)
+                      .then((state) => {
+                        load(state);
+                        close();
+                      })
+                      .catch((e) => setMessage(String(e)));
                   }}
                 >
                   {s.name}　第 {s.week} 週　{money(s.cash)}

@@ -1,5 +1,6 @@
-﻿import { groups } from "./catalog";
-import { quote } from "./operations";
+﻿import { indexFor } from "./indexes";
+import { groups } from "./catalog";
+import { negotiate } from "./exchange";
 import type { Game, Item } from "./types";
 
 // 既存の取引先名をキーに、素材と製品の取扱範囲を定義する。
@@ -30,6 +31,10 @@ const partners: Record<string, { produce: string[]; purchase: string[] }> = {
   },
 };
 export function handles(company: string, p: Item, buy: boolean) {
+  if (p.component)
+    return (
+      buy ? ["東都物産", "北辰商事", "中央貿易"] : ["大和流通", "京浜商会"]
+    ).includes(company);
   if (buy && p.own) return false;
   const key = p.mat
     ? p.name
@@ -40,12 +45,36 @@ export function handles(company: string, p: Item, buy: boolean) {
     !!key && !!partners[company]?.[buy ? "produce" : "purchase"].includes(key)
   );
 }
-export function offers(g: Game, item: number, buy: boolean) {
-  return g.companies
-    .flatMap(({ name }, company) =>
-      handles(name, g.items[item], buy)
-        ? [{ company, name, price: quote(g, { item, company, buy }) }]
-        : [],
-    )
+export function canTrade(g: Game, item: number, company: number, buy: boolean) {
+  const c = g.companies[company],
+    p = g.items[item];
+  if (!c || !p || (buy && p.own)) return false;
+  const id = p.own ? indexFor(g).categories.get(p.category!)! : item;
+  return (buy ? c.makes : c.buys)?.includes(id) ?? handles(c.name, p, buy);
+}
+export function offers(
+  g: Game,
+  item: number,
+  buy: boolean,
+  skill = 60,
+  count = 10,
+  margin = 20,
+) {
+  if (buy && g.items[item].own) return [];
+  const lookup = indexFor(g);
+  const id = g.items[item].own
+    ? lookup.categories.get(g.items[item].category!)!
+    : item;
+  const ids = g.companies[0].makes
+    ? buy
+      ? lookup.sellers[id]
+      : lookup.buyers[id]
+    : g.companies.flatMap((_, i) => (canTrade(g, item, i, buy) ? [i] : []));
+  return ids
+    .map((company) => ({
+      company,
+      name: g.companies[company].name,
+      ...negotiate(g, { item, company, buy, count, margin }, skill),
+    }))
     .sort((a, b) => (buy ? a.price - b.price : b.price - a.price));
 }

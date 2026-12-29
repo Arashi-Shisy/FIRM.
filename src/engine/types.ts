@@ -3,6 +3,14 @@ export interface Item {
   name: string;
   price: number;
   q: number;
+  inputs?: { id: number; name: string; count: number }[];
+  group?: string;
+  component?: boolean;
+  cost?: number;
+  quality?: number;
+  value?: number;
+  launched?: number;
+  supplier?: number;
   mat?: boolean;
   own?: boolean;
   category?: string;
@@ -14,7 +22,14 @@ export interface Item {
 export type Task = { label: string; item?: number } & (
   | { role: 0; item: number; name?: string; progress?: number; done?: boolean }
   | { role: 1; item: number }
-  | { role: 2; item: number; company: number; buy: boolean; count: number }
+  | {
+      role: 2;
+      item: number;
+      company: number;
+      buy: boolean;
+      count: number;
+      margin?: number;
+    }
   | { role: 3; name: string; list: number[]; rate: number }
   | { role: 4 }
   | { role: 5; mode: 0; item: number }
@@ -62,5 +77,11 @@ export interface Game {
   items: Item[];
   units: Unit[];
   history: Report[];
-  companies: { name: string; rate: number }[];
+  companies: {
+    name: string;
+    rate: number;
+    makes?: number[];
+    buys?: number[];
+    plants?: number;
+  }[];
 }

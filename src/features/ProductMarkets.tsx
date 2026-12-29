@@ -1,0 +1,116 @@
+﻿import { Directory } from "../components/Directory";
+import { useState } from "react";
+import {
+  Chart,
+  Panel,
+  Select,
+  Table,
+  Rating,
+  useGame,
+  money,
+} from "../components/ui";
+import { segments } from "../engine/exchange";
+const percent = (n: number) => (n * 100).toFixed(1) + "%";
+export function ProductMarkets() {
+  const { g } = useGame();
+  const [id, setId] = useState(g.items.findIndex((p) => !p.mat && !p.own));
+  const m = g.economy.markets[id];
+  const sold = m?.products.reduce((sum, p) => sum + p.sold, 0) ?? 0;
+  return (
+    <Panel title="市場分析　｜　前週の成約実績">
+      <article>
+        <Select
+          name="market"
+          label="製品カテゴリ・素材"
+          options={g.items.map((p) => (p.own ? null : p.name))}
+          value={id}
+          onChange={setId}
+        />
+      </article>
+      {!m ? (
+        <article>次週の取引後に集計します。</article>
+      ) : (
+        <>
+          <Table
+            titles="市場規模（個） 週成長率 需要量 供給量 需給差 平均単価 弾力性 技術 季節指数"
+            rows={[
+              [
+                m.size,
+                g.items[id].mat ? "—" : m.growth + "%",
+                m.demand,
+                m.supply,
+                m.supply - m.demand,
+                money(m.average),
+                g.items[id].mat ? "—" : m.elasticity.toFixed(2),
+                g.items[id].mat ? "—" : <Rating value={m.tech} />,
+                g.items[id].mat ? "—" : percent(m.season),
+              ],
+            ]}
+          />
+          <h3>
+            {g.items[id].mat ? "企業間" : "消費者向け"} 平均成約価格（万円 /
+            個）
+          </h3>
+          {m.history.length > 1 && (
+            <Chart
+              data={m.history}
+              labels={[m.history.length + "週前", "前週"]}
+            />
+          )}
+          {!g.items[id].mat && (
+            <>
+              <h3>競合製品と販売シェア　｜　販売計 {sold} 個</h3>
+              <Table
+                titles="製品 メーカー・販路 価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
+                rows={m.products.map((p) => [
+                  p.name,
+                  p.maker,
+                  money(p.price),
+                  ...[p.performance, p.reliability, p.brand, p.awareness].map(
+                    (value) => <Rating value={value} />,
+                  ),
+                  p.age + "週",
+                  p.supply,
+                  p.sold,
+                  sold ? percent(p.sold / sold) : "—",
+                ])}
+              />
+              <h3>購買層別の販売数（個）</h3>
+              <Table
+                titles={"製品・販路 " + segments.join(" ")}
+                rows={[
+                  ["需要構成", ...m.preference.map(percent)],
+                  ...m.products.map((p) => [
+                    p.name + " / " + p.maker,
+                    ...p.bySegment,
+                  ]),
+                ]}
+              />
+            </>
+          )}
+          <h3>企業間取引（直近13週）</h3>
+          <div className="partner-list">
+            <Directory
+              titles="週 売手 買手 数量 成約単価"
+              search={(t) => t.from + " " + t.to}
+              data={g.economy.trades
+                .filter(
+                  (t) =>
+                    t.item === id ||
+                    g.items[t.item]?.category === g.items[id].name,
+                )
+                .reverse()}
+              row={(t) => [
+                t.week <= 0 ? "開始" + (1 - t.week) + "週前" : t.week,
+                t.from,
+                t.to,
+                t.qty,
+                t.amount ? money(t.amount / t.qty) : "—",
+              ]}
+            />
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}

@@ -1,17 +1,15 @@
-﻿import { join, personnel, organize, type Action } from "./careers";
+﻿import { upgradeMarkets, upgradeCatalog } from "./exchange";
+import { join, personnel, organize, type Action } from "./careers";
 import { managerOf, initialize, ipo, type Group } from "./economy";
 import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
-import { handles } from "./partners";
+import { canTrade } from "./partners";
 export function assign(g: Game, u: Unit, t: Task) {
   if (u.task) throw Error("先に割当を解除してください");
   if (t.role !== u.role) throw Error("部門が異なります");
   if (t.role === 2 && t.buy && g.items[t.item].own)
     throw Error("自社製品は仕入れできません");
-  if (
-    t.role === 2 &&
-    !handles(g.companies[t.company]?.name, g.items[t.item], !!t.buy)
-  )
+  if (t.role === 2 && !canTrade(g, t.item, t.company, !!t.buy))
     throw Error("この取引先は指定された品目を取り扱っていません");
   if (
     t.role === 0 &&
@@ -39,9 +37,34 @@ export type Command =
   | { type: "release"; index: number };
 export function apply(state: Game, c: Command): Game {
   const g: Game = {
-    ...structuredClone({ ...state, history: [] }),
-    history: state.history,
+    ...state,
+    economy: { ...state.economy },
+    units: state.units.map((u) => ({ ...u, ids: [...u.ids] })),
   };
+  if (c.type === "ipo")
+    g.economy.investors = state.economy.investors.map((i) => ({ ...i }));
+  if (
+    c.type === "team" ||
+    c.type === "person" ||
+    c.type === "hire" ||
+    c.type === "group"
+  ) {
+    g.economy.groups = state.economy.groups.map((a) => ({ ...a }));
+    g.people = state.people.slice();
+    g.economy.profiles = state.economy.profiles.slice();
+    const affected =
+      c.type === "team"
+        ? c.ids.concat(c.index == null ? [] : state.units[c.index].ids)
+        : c.type === "group"
+          ? c.group.manager == null
+            ? []
+            : [c.group.manager]
+          : [c.id];
+    for (const id of affected) {
+      g.people[id] = { ...state.people[id] };
+      g.economy.profiles[id] = structuredClone(state.economy.profiles[id]);
+    }
+  }
   switch (c.type) {
     case "hire":
       join(
@@ -108,6 +131,8 @@ export function apply(state: Game, c: Command): Game {
         u.ids = c.ids;
       } else g.units.push({ role: c.role, name, ids: c.ids });
       c.ids.forEach((id) => {
+        if (g.economy.profiles[id].career.length >= 40)
+          g.economy.profiles[id].career.splice(1, 1);
         if (g.people[id].unit !== name)
           g.economy.profiles[id].career.push(
             "第" + g.week + "週 " + name + " 配属",
@@ -129,5 +154,10 @@ export function restore(value: unknown): Game {
     throw Error("セーブデータを読み込めません");
   g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;
   for (const u of g.units) if (u.task) u.task.role = u.role;
-  return g.economy ? g : initialize(g);
+  if (!g.economy) {
+    upgradeCatalog(g);
+    return initialize(g);
+  }
+  upgradeMarkets(g);
+  return g;
 }

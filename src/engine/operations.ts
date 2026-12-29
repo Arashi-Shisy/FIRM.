@@ -1,20 +1,12 @@
 ﻿import type { Game, Task } from "./types";
-import { capacity, materials } from "./catalog";
+import { capacity, materials, inputIds, inputQty } from "./catalog";
+import { negotiate, receive } from "./exchange";
 export function quote(
   g: Game,
   t: { item: number; company: number; buy: boolean },
+  ability = 60,
 ) {
-  let p = g.items[t.item];
-  return Math.round(
-    ((p.price *
-      g.companies[t.company].rate *
-      (g.economy.prices[
-        p.own ? g.items.findIndex((x) => x.name === p.category) : t.item
-      ] ?? 100)) /
-      100 /
-      100) *
-      (t.buy ? 1 : 0.92 + (p.q - 60) / 200 + (p.ad || 0) / 200 + g.brand / 500),
-  );
+  return negotiate(g, t, ability).price;
 }
 export interface Ledger {
   sales: number;
@@ -41,7 +33,10 @@ function develop(
     p.version = (p.version ?? 1) + 1;
   } else
     g.items.push({
-      ...p,
+      price: p.price,
+      inputs: p.inputs,
+      group: p.group,
+      launched: g.week,
       name: t.name!,
       category: p.name,
       own: true,
@@ -67,17 +62,34 @@ function produce(
     return (
       "不足：" +
       materials(p)
-        .filter(({ id, count }) => (g.items[id].qty || 0) < count)
+        .filter(({ id, count }) => inputQty(g, id) < count)
         .map((x) => x.name)
         .join("・")
     );
-  if (p.mat && !pay(g, n * 2)) return "生産費不足";
-  for (const { id, count } of materials(p))
-    g.items[id].qty = (g.items[id].qty ?? 0) - n * count;
-  p.qty = (p.qty || 0) + n;
-  p.batch = Math.round(
-    ((p.batch || 0) * (p.qty - n)) / p.qty + (s * n) / p.qty,
+  if (p.mat && !p.component && !pay(g, n * 2)) return "生産費不足";
+  let cost = p.mat && !p.component ? 2 : 0,
+    quality = 0,
+    parts = 0;
+  for (const { id, count } of materials(p)) {
+    let needed = n * count;
+    for (const source of inputIds(g, id)) {
+      const input = g.items[source];
+      const used = Math.min(needed, input.qty ?? 0);
+      if (!used) continue;
+      cost += ((input.cost ?? input.price) * used) / n;
+      quality += (input.quality ?? input.q) * used;
+      parts += used;
+      input.qty = (input.qty ?? 0) - used;
+      needed -= used;
+    }
+  }
+  receive(
+    p,
+    n,
+    cost,
+    Math.round(parts ? (quality / parts) * 0.45 + p.q * 0.35 + s * 0.2 : s),
   );
+  p.batch = Math.round(((p.batch || 0) * (p.qty! - n) + s * n) / p.qty!);
   return n + " 個 生産";
 }
 function trade(
@@ -89,12 +101,28 @@ function trade(
   const p = g.items[t.item];
   const cap = 3 + Math.floor(s / 12);
 
-  let n = Math.min(cap, t.count, t.buy ? Infinity : p.qty || 0),
-    sum = n * quote(g, t);
-  if (!n) return "販売在庫なし";
+  const offer = negotiate(g, t, s);
+  if (!offer.accepted) return "交渉不成立";
+  const used = g.economy.trades
+    .filter(
+      (x) =>
+        x.week === g.week &&
+        x.item === t.item &&
+        (t.buy ? x.from : x.to) === g.companies[t.company].name,
+    )
+    .reduce((sum, x) => sum + x.qty, 0);
+  const n = Math.min(
+    cap,
+    t.count,
+    Math.max(0, offer.capacity - used),
+    t.buy ? Infinity : p.qty || 0,
+  );
+  const sum = n * offer.price;
+  if (!n) return !t.buy && !p.qty ? "販売在庫なし" : "取引枠不足";
   if (t.buy) {
     if (!pay(g, sum)) return "仕入資金不足";
-    p.qty = (p.qty || 0) + n;
+    receive(p, n, offer.price, offer.quality);
+    p.supplier = t.company;
   } else {
     p.qty = (p.qty ?? 0) - n;
     g.cash += sum;
@@ -111,39 +139,6 @@ function trade(
   });
 
   return (t.buy ? "仕入 " : "売却 ") + n + " 個 / " + sum + "万円";
-}
-function retail(
-  g: Game,
-  t: Extract<Task, { role: 3 }>,
-  s: number,
-  ledger: Ledger,
-) {
-  const cap = 3 + Math.floor(s / 12);
-
-  let total = 0;
-  for (let id of t.list) {
-    let a = g.items[id],
-      n = Math.min(
-        a.qty || 0,
-        Math.max(
-          1,
-          Math.floor(
-            (cap +
-              g.brand / 10 +
-              (a.ad || 0) +
-              a.q / 20 +
-              (a.batch || 0) / 50) *
-              (1.65 - t.rate / 100) *
-              (g.economy.demand / 100),
-          ),
-        ),
-      );
-    total += n * Math.round((a.price * t.rate) / 100);
-    a.qty = (a.qty || 0) - n;
-  }
-  ledger.sales += total;
-  g.cash += total;
-  return "店頭売上 " + total + "万円";
 }
 function recruit(
   g: Game,
@@ -195,7 +190,7 @@ export function execute(g: Game, t: Task, s: number, ledger: Ledger) {
     case 2:
       return trade(g, t, s, ledger);
     case 3:
-      return retail(g, t, s, ledger);
+      return "市場集計中";
     case 4:
       return recruit(g, t, s, ledger);
     case 5:

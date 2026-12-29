@@ -50,7 +50,7 @@ try {
   await p.fill("[name=name]", "Arc One");
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
-  await sel("chainProduct", 23);
+  await sel("chainProduct", 56);
   await create("仕入", 1);
   if (
     (await p.inputValue("[name=buy]")) !== "1" ||
@@ -63,7 +63,7 @@ try {
     if (text === "店舗") await p.fill("[name=name]", "東京店");
     else if (
       text !== "企業広告" &&
-      (await p.inputValue("[name=item]")) !== "23"
+      (await p.inputValue("[name=item]")) !== "56"
     )
       throw Error(text);
     await click("割り当てる");
@@ -77,13 +77,27 @@ try {
   await p.fill("[name=amount]", "100");
   await click("確定");
   await click("タイトルへ");
-  await p.evaluate(() => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith("firm:"));
-    const state = JSON.parse(localStorage.getItem(key));
-    delete state.seed;
-    for (const unit of state.units) if (unit.task) delete unit.task.role;
-    localStorage.setItem(key, JSON.stringify(state));
+  await click("ロードゲーム");
+  await p.locator("dialog article button").first().waitFor();
+  await p.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const request = indexedDB.open("firm");
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction(["states", "slots"], "readwrite");
+    const request = tx.objectStore("states").getAll();
+    request.onsuccess = () => {
+      const state = JSON.parse(request.result[0]);
+      delete state.seed;
+      for (const unit of state.units) if (unit.task) delete unit.task.role;
+      localStorage.setItem("firm:" + state.id, JSON.stringify(state));
+      tx.objectStore("states").clear();
+      tx.objectStore("slots").clear();
+    };
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
   });
+  await p.reload();
   await click("ロードゲーム");
   await p.locator("dialog article button").first().click();
   await click("次週へ");
@@ -101,7 +115,7 @@ try {
     "サプライチェーン",
   ])
     await click(name);
-  await sel("chainProduct", 23);
+  await sel("chainProduct", 56);
   assert.equal(await p.locator(".worker").count(), 8);
   await click("人事・採用");
   await click("人事");
@@ -123,11 +137,16 @@ try {
   }
   await click("企業・IPO");
   await p.getByText("上場条件").first().waitFor();
-  await click("北辰商事");
-  await p
-    .getByText(/北辰商事.*取引履歴/)
-    .first()
-    .waitFor();
+  const company = p.locator(".content table").nth(1).locator("button").nth(1);
+  const name = await company.innerText();
+  await company.click();
+  await p.getByText(name + "　取引履歴", { exact: false }).waitFor();
+  assert.equal(
+    await p.evaluate(() =>
+      Object.keys(localStorage).some((k) => k.startsWith("firm:")),
+    ),
+    false,
+  );
   await click("サプライチェーン");
   await p.setViewportSize({ width: 390, height: 844 });
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);

@@ -27,11 +27,12 @@ function setup() {
 }
 test("素材生産 → 売却、二重割当を拒否", () => {
   let { g, add } = setup();
-  g.economy.prices[0] = 100;
+  g.economy.markets[0].average = 4;
+  g.economy.markets[0].supply = g.economy.markets[0].demand;
   g.companies[0].rate = 100;
   let u = add(1, { item: 0 });
   assert.throws(() => assign(g, u, { item: 1 }));
-  add(2, { item: 0, company: 0, count: 8 });
+  add(2, { item: 0, company: offers(g, 0, false)[0].company, count: 8 });
   advance(g);
   assert.equal(g.items[0].qty, 2);
   assert.ok(g.cash > 1000);
@@ -47,11 +48,19 @@ test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", 
   // 生産と卸売の収支を基準相場で比較する。
   g.companies[0].rate = 100;
   g.companies[1].rate = 100;
-  g.economy.prices.fill(100);
-  add(2, { item: 0, company: 0, count: 10, buy: true });
+  g.economy.markets.forEach((m) => {
+    m.average = g.items[m.id].price;
+    m.supply = m.demand;
+  });
+  add(2, {
+    item: 0,
+    company: offers(g, 0, true)[0].company,
+    count: 10,
+    buy: true,
+  });
   add(1, { item: 4 });
   add(1, { item });
-  add(2, { item, company: 1, count: 5 });
+  add(2, { item, company: offers(g, item, false)[0].company, count: 5 });
   advance(g);
   assert.equal(p.qty, 5);
   assert.ok(g.history.at(-1).net > 0);
@@ -64,7 +73,13 @@ test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", 
 });
 test("小売店で複数の商品を販売、調査・広告・IR", () => {
   let { g, add } = setup();
-  for (let item of [5, 6]) add(2, { item, company: 0, buy: true, count: 4 });
+  for (let item of [5, 6])
+    add(2, {
+      item,
+      company: offers(g, item, true)[0].company,
+      buy: true,
+      count: 4,
+    });
   add(3, { list: [5, 6], rate: 130 });
   add(4, {});
   add(5, { mode: 0, item: 5 });
@@ -79,26 +94,40 @@ test("小売店で複数の商品を販売、調査・広告・IR", () => {
 });
 test("保存を復元して資金不足時の取引を確認", () => {
   let { g, add } = setup();
-  add(2, { item: 5, company: 0, buy: true, count: 4 });
+  add(2, {
+    item: 5,
+    company: offers(g, 5, true)[0].company,
+    buy: true,
+    count: 4,
+  });
   g.cash = 3;
   let loaded = JSON.parse(JSON.stringify(g));
   advance(loaded);
   assert.equal(loaded.cash, 0);
   assert.equal(loaded.items[5].qty, undefined);
 });
-test("全18カテゴリの材料は自社製品と共通で旧入力に依存しない", () => {
+test("全50カテゴリの材料は自社製品と共通で旧入力に依存しない", () => {
   const g = world();
   const cats = g.items.filter((p) => !p.mat);
-  assert.equal(cats.length, 18);
+  assert.equal(cats.length, 50);
   for (const p of cats) {
     const list = materials(p);
     assert.ok(list.length);
     for (const { id, count, name } of list) {
       assert.equal(g.items[id].name, name);
-      assert.ok(g.items[id].mat && Number.isInteger(count) && count > 0);
+      assert.ok(
+        (g.items[id].mat || name === "TV") &&
+          Number.isInteger(count) &&
+          count > 0,
+      );
     }
     assert.deepEqual(
-      materials({ name: "旧製品", category: p.name, input: 3 }),
+      materials({
+        name: "旧製品",
+        category: p.name,
+        inputs: p.inputs,
+        input: 3,
+      }),
       list,
     );
   }
@@ -121,7 +150,12 @@ test("複数材料が揃うまで消費せず、最少の材料に合わせて�
 test("旧セーブを復元し、52週間を同じ状態から再現できる", () => {
   const { g, add } = setup();
   add(1, { item: 0 });
-  add(2, { item: 0, company: 1, buy: false, count: 4 });
+  add(2, {
+    item: 0,
+    company: offers(g, 0, false)[0].company,
+    buy: false,
+    count: 4,
+  });
   delete g.seed;
   g.units.forEach((u) => delete u.task.role);
   const start = restore(g);
@@ -176,7 +210,17 @@ test("全品目の取引候補と自社製品の販路", () => {
     assert.deepEqual(offers(g, own, false), buyers);
   }
   assert.throws(
-    () => assign(g, { role: 2 }, { role: 2, item: 4, company: 0, buy: true }),
+    () =>
+      assign(
+        g,
+        { role: 2 },
+        {
+          role: 2,
+          item: 4,
+          company: g.companies.findIndex((c) => !c.makes.includes(4)),
+          buy: true,
+        },
+      ),
     /取り扱っていません/,
   );
 });

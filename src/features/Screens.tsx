@@ -1,4 +1,7 @@
-﻿import { Personnel } from "./Personnel";
+﻿import { useState } from "react";
+import { Directory } from "../components/Directory";
+import { ProductMarkets } from "./ProductMarkets";
+import { Personnel } from "./Personnel";
 import { banks } from "../engine/economy";
 import {
   Activity,
@@ -21,6 +24,32 @@ import {
   Rating,
 } from "../components/ui";
 import { offers } from "../engine/partners";
+function Prices({ data }: { data: ReturnType<typeof offers> }) {
+  const [start, move] = useState(0);
+  return (
+    <>
+      {data.slice(start, start + 8).map((c) => (
+        <div key={c.company}>
+          {c.name}　<b>{c.price}</b>
+        </div>
+      ))}
+      {data.length > 8 && (
+        <div>
+          <button disabled={!start} onClick={() => move(start - 8)}>
+            前へ
+          </button>{" "}
+          {start + 1}–{Math.min(start + 8, data.length)} / {data.length}{" "}
+          <button
+            disabled={start + 8 >= data.length}
+            onClick={() => move(start + 8)}
+          >
+            次へ
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
 export const bill = (p: Item) =>
   materials(p)
     .map((x) => x.name + " × " + x.count)
@@ -202,51 +231,63 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     case 3:
       return (
         <Panel title="製品・在庫">
-          <Table
-            titles="品目 区分 在庫 基準価格 品質 生産技能 広告効果 生産に必要なもの"
-            rows={g.items.map((p) => [
+          <Directory
+            data={g.items}
+            search={(p) => p.name + " " + (p.category ?? "")}
+            order={{ 在庫順: (p) => p.qty ?? 0, 品質順: (p) => p.q }}
+            titles="品目 区分 在庫 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 広告効果 生産に必要なもの"
+            row={(p) => [
               p.name,
-              p.mat
-                ? "素材"
-                : p.own
-                  ? p.category + " v" + p.version
-                  : "他社製品",
+              p.component
+                ? "部品"
+                : p.mat
+                  ? "素材"
+                  : p.own
+                    ? p.category + " v" + p.version
+                    : "他社製品",
               p.qty || 0,
               money(p.price),
+              p.cost ? money(p.cost) : "—",
+              money(Math.round((p.qty || 0) * (p.value ?? p.price))),
               <Rating value={p.q} />,
+              <Rating value={p.qty ? p.quality : undefined} />,
               <Rating value={p.batch} />,
               p.ad || 0,
-              p.mat ? "2 万円" : p.own ? bill(p) : "仕入のみ",
-            ])}
+              p.component || p.own ? bill(p) : p.mat ? "2 万円" : "仕入のみ",
+            ]}
           />
         </Panel>
       );
     case 4:
       return (
         <>
+          <ProductMarkets />
           <Panel title="品目別の取引先　｜　今週の単価（万円 / 個）">
             <div className="partner-list">
-              <Table
+              <Directory
+                data={g.items}
+                limit={6}
+                search={(p) => p.name}
                 titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"
-                rows={g.items.map((p, i) => [
+                row={(p, i) => [
                   p.name,
                   ...[true, false].map((buy) =>
-                    p.own && buy
-                      ? "自社生産"
-                      : offers(g, i, buy).map((c) => (
-                          <div key={c.company}>
-                            {c.name}　<b>{c.price}</b>
-                          </div>
-                        )),
+                    p.own && buy ? (
+                      "自社生産"
+                    ) : (
+                      <Prices key={i + "-" + buy} data={offers(g, i, buy)} />
+                    ),
                   ),
-                ])}
+                ]}
               />
             </div>
           </Panel>
           <Panel title="取引先　｜　基準価格に対する今週の相場">
-            <Table
+            <Directory
+              data={g.companies}
+              search={(c) => c.name}
               titles="企業名 価格倍率"
-              rows={g.companies.map((c) => [c.name, c.rate + "%"])}
+              row={(c) => [c.name, c.rate + "%"]}
             />
           </Panel>
           <Panel title={"株式市場　｜　自社株価指数 " + g.stock}>

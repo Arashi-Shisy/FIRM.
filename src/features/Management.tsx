@@ -1,7 +1,8 @@
-﻿import { visible, managerOf } from "../engine/economy";
+﻿import { Directory } from "../components/Directory";
+import { visible, managerOf } from "../engine/economy";
 import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { groups, quote, roles, skill, type Task, type Role } from "../engine";
+import { groups, roles, skill, type Task, type Role } from "../engine";
 import {
   useGame,
   Modal,
@@ -61,12 +62,12 @@ function Pick({ step }: { step: Step }) {
           {step.role === 2 && (
             <div>
               <b>{step.buy ? "仕入先（生産企業）" : "売却先（買取企業）"}</b>
-              {offers(g, step.target, !!step.buy).map((c) => (
-                <div className="crew" key={c.company}>
-                  {c.name}
-                  <span>{money(c.price)} / 個</span>
-                </div>
-              ))}
+              <Directory
+                data={offers(g, step.target, !!step.buy)}
+                titles="取引先 単価"
+                search={(c) => c.name}
+                row={(c) => [c.name, money(c.price) + " / 個"]}
+              />
             </div>
           )}
           <p>{roles[step.role]}ユニットを選択</p>
@@ -234,7 +235,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const { items, companies } = g,
     unit = g.units[index],
     role = unit.role;
-  const groupList = Object.values(groups).map((s) => s.split(" "));
+  const groupList = Object.entries(groups).map(([key, s]) => [
+    ...s.split(" "),
+    ...items.filter((p) => !p.own && p.group === key).map((p) => p.name),
+  ]);
   const [group, setGroup] = useState(
     step?.specific
       ? groupList.length
@@ -261,7 +265,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     if (role === 1)
       return (p.mat || p.own) &&
         (!step || (items[step.target].mat ? i === step.target : matches(i)))
-        ? p.name + " ← " + (p.mat ? "2 万円" : bill(p))
+        ? p.name + " ← " + (p.mat && !p.component ? "2 万円" : bill(p))
         : null;
     if (role === 2)
       return (step && buy ? i === step.target : matches(i)) && !(buy && p.own)
@@ -274,10 +278,19 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       ? selected
       : options.findIndex(Boolean);
   const p = items[item];
-  const candidates = role === 2 ? offers(g, item, !!buy) : [];
+  const [count, setCount] = useState(10),
+    [margin, setMargin] = useState(20);
+  const candidates =
+    role === 2 ? offers(g, item, !!buy, skill(g, unit), count, margin) : [];
   const company =
     candidates.find((c) => c.company === chosenCompany)?.company ??
+    candidates.find((c) => c.accepted)?.company ??
     candidates[0]?.company;
+  const first = Math.max(
+    0,
+    Math.floor(candidates.findIndex((c) => c.company === company) / 15) * 15,
+  );
+  const deal = candidates.find((c) => c.company === company);
   const modes = ["製品広告", "企業広告", "IR発信"];
   function build(f: FormData): Task {
     const name = String(f.get("name") || "").trim();
@@ -295,7 +308,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           item,
           company,
           buy: !!buy,
-          count: Number(f.get("count")),
+          count,
+          margin,
           label:
             companies[company].name +
             " / " +
@@ -394,27 +408,82 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               value={company}
               onChange={(e) => setCompany(+e.target.value)}
             >
-              {candidates.map((c) => (
+              {candidates.slice(first, first + 15).map((c) => (
                 <option key={c.company} value={c.company}>
-                  {c.name}　{money(c.price)} / 個
+                  {c.name}　{money(c.price)} / 個{" "}
+                  {!c.accepted && "（条件不一致）"}
                 </option>
               ))}
             </select>
           </label>
-          <Field
-            name="count"
-            label="週あたりの上限（個）"
-            max={999}
-            initial={10}
-          />
-          <p>取引単価 {money(quote(g, { item, company, buy: !!buy }))}</p>
+          {candidates.length > 15 && (
+            <div>
+              <button
+                type="button"
+                disabled={!first}
+                onClick={() => setCompany(candidates[first - 15].company)}
+              >
+                前へ
+              </button>{" "}
+              {first + 1}–{Math.min(first + 15, candidates.length)} /{" "}
+              {candidates.length}{" "}
+              <button
+                type="button"
+                disabled={first + 15 >= candidates.length}
+                onClick={() => setCompany(candidates[first + 15].company)}
+              >
+                次へ
+              </button>
+            </div>
+          )}
+          <label>
+            週あたりの上限（個）
+            <input
+              name="count"
+              required
+              type="number"
+              min={1}
+              max={999}
+              value={count || ""}
+              onChange={(e) => setCount(+e.target.value)}
+            />
+          </label>
+          {!buy && (
+            <label>
+              希望利益率（原価に対する上乗せ %）
+              <input
+                type="number"
+                min="0"
+                max="200"
+                required
+                defaultValue={margin}
+                onChange={(e) => setMargin(+e.target.value)}
+              />
+            </label>
+          )}
+          {deal && (
+            <p>
+              交渉見込 {money(deal.price)} / 個　
+              {deal.accepted ? "合意見込" : "条件不一致"}
+              <br />
+              取引枠 {deal.capacity} 個　信用 {deal.credit}　過去 {deal.history}{" "}
+              件
+              {buy ? (
+                <>
+                  　品質 {deal.quality}　納期 {deal.delivery} 日
+                </>
+              ) : (
+                <>　原価 {money(p.cost ?? p.price)}</>
+              )}
+            </p>
+          )}
         </>
       )}
       {role === 3 && (
         <>
           <Field label="店舗名" />
           <label>
-            販売価格（基準価格の %）
+            販売価格（基準価格と原価の高い方に対する %）
             <input
               name="rate"
               type="number"

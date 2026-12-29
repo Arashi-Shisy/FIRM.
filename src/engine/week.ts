@@ -23,13 +23,24 @@ function phase(t: Task) {
       return Phase.Planning;
   }
 }
+function depth(g: Game, t: Task) {
+  if (t.role !== 1) return 0;
+  const item = g.items[t.item];
+  return item.category === "ホームシアター"
+    ? 3
+    : item.own
+      ? 2
+      : item.component
+        ? 1
+        : 0;
+}
 function schedule(g: Game) {
   const active = g.units.filter(
     (u): u is Unit & { task: Task } => !!u.task && !!u.ids.length,
   );
-  const own = (t: Task) => Number(t.item != null && !!g.items[t.item]?.own);
   return active.sort(
-    (a, b) => phase(a.task) - phase(b.task) || own(a.task) - own(b.task),
+    (a, b) =>
+      phase(a.task) - phase(b.task) || depth(g, a.task) - depth(g, b.task),
   );
 }
 function settleMarkets(g: Game, net: number) {
@@ -49,10 +60,12 @@ export function advance(g: Game) {
   const active = schedule(g),
     ledger = { sales: 0 };
   for (const u of active) u.status = execute(g, u.task, skill(g, u), ledger);
+  markets(g, g.week, ledger);
   const net = g.cash - before;
   settleMarkets(g, net);
-  markets(g, g.week);
+
   const events = careers(g);
+  if (g.history.length >= 104) g.history.splice(0, g.history.length - 103);
   g.history.push({
     week: g.week++,
     cash: g.cash,
