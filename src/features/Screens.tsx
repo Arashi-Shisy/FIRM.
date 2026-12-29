@@ -22,6 +22,7 @@ import {
   Panel,
   Table,
   Chart,
+  Salary,
   money,
   RoleBadge,
   Rating,
@@ -536,12 +537,14 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
           </Panel>
           <Panel
             title={
-              "資金繰り　｜　今週の給与 " +
-              money(staff.reduce((a, p) => a + p.salary, 0))
+              <span>
+                資金繰り　｜　年俸総額{" "}
+                <Salary weekly={staff.reduce((a, p) => a + p.salary, 0)} />
+              </span>
             }
           >
             <Table
-              titles="週 売上 給与 利息 純利益 期末現金"
+              titles="週 売上 給与支払額 利息 純利益 期末現金"
               rows={history.map((x) => [
                 x.week,
                 ...[x.sales, x.wages, x.interest].map(money),

@@ -4,7 +4,15 @@ import { Financials } from "./Financials";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { listing, staffCount } from "../engine/economy";
-import { useGame, Panel, Table, Chart, money, Modal } from "../components/ui";
+import {
+  useGame,
+  Panel,
+  Table,
+  Chart,
+  money,
+  Salary,
+  Modal,
+} from "../components/ui";
 function weekLabel(w: number) {
   return w <= 0 ? "開始" + (1 - w) + "週前" : "第" + w + "週";
 }
@@ -69,7 +77,10 @@ export function World() {
       </Panel>
       <Panel
         title={
-          "株式市場　｜　景気指数 " + e.demand + "　市場週給 " + money(e.wage)
+          <span>
+            株式市場　｜　景気指数 {e.demand}　市場年俸{" "}
+            <Salary weekly={e.wage} />
+          </span>
         }
       >
         <Directory

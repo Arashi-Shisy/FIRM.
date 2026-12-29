@@ -28,6 +28,12 @@ try {
   await p.fill("[name=name]", "テスト産業");
   await click("設立する");
   await click("人事・採用");
+  const salary = p.locator("tbody .salary").first();
+  const [annual, weekly] = (await salary.innerText())
+    .replaceAll(",", "")
+    .match(/\d+/g)
+    .map(Number);
+  assert.equal(annual, weekly * 52);
   for (let i = 0; i < 11; i++) await click("雇用");
   await click("サプライチェーン");
   async function create(text, n = 0) {

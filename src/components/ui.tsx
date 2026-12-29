@@ -22,6 +22,14 @@ const grades = [
   { min: 45, label: "やや低い", tone: "fair" },
   { min: 0, label: "低い", tone: "low" },
 ];
+export function Salary({ weekly }: { weekly: number }) {
+  return (
+    <span className="salary">
+      <b>{money(weekly * 52)}</b>
+      <small>（週給 {money(weekly)}）</small>
+    </span>
+  );
+}
 export function Rating({ value }: { value?: number }) {
   if (value == null) return <>—</>;
   const grade = grades.find((g) => value >= g.min) ?? grades[grades.length - 1];

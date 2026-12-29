@@ -1017,3 +1017,10 @@ section:has(.statement) td {
 .preview {
   min-width: 0;
 }
+.salary {
+  white-space: nowrap;
+}
+.salary small {
+  font-weight: 400;
+  color: var(--sub);
+}

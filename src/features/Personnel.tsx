@@ -12,7 +12,7 @@ import {
   Select,
   Rating,
   useGame,
-  money,
+  Salary,
 } from "../components/ui";
 
 export function Personnel() {
@@ -39,7 +39,7 @@ export function Personnel() {
         titles={headings}
         search={(p, id) => p.name + " " + employer(id)}
         order={{
-          週給が低い順: (p) => -p.salary,
+          年俸が低い順: (p) => -p.salary,
           年齢が若い順: (_, id) => -e.profiles[id].age,
           ...Object.fromEntries(
             roles.map((name, r) => [
@@ -65,7 +65,7 @@ export function Personnel() {
           </button>,
           e.profiles[id].age,
           employer(id),
-          money(p.salary),
+          <Salary weekly={p.salary} />,
           ...p.skills.map((_, r) => (
             <>
               <Rating value={visible(g, id, r)} />
@@ -83,7 +83,7 @@ export function Personnel() {
       />
     );
   }
-  const headings = "氏名 年齢 所属 週給 " + roles.join(" ") + " 操作";
+  const headings = "氏名 年齢 所属 年俸 " + roles.join(" ") + " 操作";
   return (
     <>
       <Panel
@@ -137,7 +137,10 @@ export function Personnel() {
       </Panel>
       <Panel
         title={
-          "人材　｜　市場週給 " + money(e.wage) + "　　氏名から経歴・評価を確認"
+          <span>
+            人材　｜　市場年俸 <Salary weekly={e.wage} />
+            　氏名から経歴・評価を確認
+          </span>
         }
       >
         <div className="tabs">
@@ -260,8 +263,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         {managerOf(g, id)
           ? "管理職・" + managerOf(g, id)?.name
           : roles[a.job] + "職"}
-        　週給 {money(p.salary)}　志向 {roles[a.preference]}　経験{" "}
-        {a.experience}週
+        　年俸 <Salary weekly={p.salary} />
+        　志向 {roles[a.preference]}　経験 {a.experience}週
       </p>
       <div className="skills">
         {roles.map((r, i) => {
@@ -358,7 +361,9 @@ function Profile({ id, close }: { id: number; close: () => void }) {
                 close();
               }}
             >
-              週給 {money(required)} で
+              <span>
+                年俸 <Salary weekly={required} /> で
+              </span>
               {a.employer == null ? "採用" : "引き抜き"}
             </button>
           </>
