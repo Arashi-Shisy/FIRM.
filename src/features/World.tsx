@@ -1,51 +1,109 @@
-﻿import { Crest, Delta, Gauge } from "../components/Visual";
-import { liabilities } from "../engine/accounting";
+import { useState } from "react";
+import { Crest, Delta, Gauge } from "../components/Visual";
+import { Panel, Table, Chart, useGame, money, Salary } from "../components/ui";
+import { listing, staffCount } from "../engine/economy";
+import { cutoff, percent, valuation, type Stock } from "../engine/stocks";
+import { statements } from "../engine/accounting";
 import { Financials } from "./Financials";
 import { Directory } from "../components/Directory";
-import { useState } from "react";
-import { listing, staffCount } from "../engine/economy";
-import {
-  useGame,
-  Panel,
-  Table,
-  Chart,
-  money,
-  Salary,
-  Modal,
-} from "../components/ui";
-function weekLabel(w: number) {
-  return w <= 0 ? "開始" + (1 - w) + "週前" : "第" + w + "週";
+import { Details, Order, labels, fmt, weekName, type Action } from "./Stocks";
+
+function change(x: Stock) {
+  const prev = x.bars.at(-2)?.close;
+  return prev ? (x.price / prev - 1) * 100 : 0;
 }
 export function World() {
-  const { g, dispatch } = useGame(),
-    e = g.economy;
+  const { g } = useGame(),
+    e = g.economy,
+    stocks = e.exchange!,
+    home = g.companies.length,
+    own = stocks[home];
   const [id, set] = useState(0),
-    [confirm, show] = useState(false);
-  const f = e.firms[id],
-    name = g.companies[id].name;
+    [tab, switchTab] = useState(0),
+    [action, show] = useState<Action>();
   const conditions = listing(g);
+  const f = e.firms[id],
+    name = g.companies[id]?.name ?? g.name;
+  const active = stocks.filter(
+    (x, i) => x.listed && e.firms[i]?.book.failed == null,
+  );
+  const completed = active.flatMap((x) => {
+    const index = x.bars.at(-1)?.week === g.week ? -2 : -1;
+    const current = x.bars.at(index),
+      prior = x.bars.at(index - 1);
+    return current && prior && current.week === g.week - 1
+      ? [
+          {
+            volume: current.volume,
+            rate: 100 * (current.close / prior.close - 1),
+          },
+        ]
+      : [];
+  });
+  const up = completed.filter((r) => r.rate > 0).length,
+    down = completed.filter((r) => r.rate < 0).length;
+  const positions = stocks.flatMap((x, i) =>
+    x.holders[home] ? [{ x, h: x.holders[home], i }] : [],
+  );
+  const value = positions.reduce((n, { x, h }) => n + x.price * h.qty, 0),
+    cost = positions.reduce((n, { h }) => n + h.cost, 0);
+  const series = f
+    ? statements(f.book, 13, g.week)
+        .filter((r) => r.last <= cutoff(g.week))
+        .slice(0, 8)
+        .reverse()
+    : [];
+  const through = cutoff(g.week);
+  const choose = (i: number) => (
+    <button
+      className={i === id ? "on" : ""}
+      onClick={() => {
+        set(i);
+        document.getElementById("security")?.scrollIntoView({ block: "start" });
+      }}
+    >
+      <Crest name={g.companies[i]?.name ?? g.name} />
+      {g.companies[i]?.name ?? g.name}
+    </button>
+  );
   return (
     <>
       <Panel
-        title={
-          "自社　｜　" +
-          (e.listed ? "上場済み　株価 " + money(g.stock) : "未上場")
-        }
+        title={g.name + "　｜　資本政策　" + (own.listed ? "上場済" : "未上場")}
         action={
-          !e.listed && (
+          !own.listed ? (
             <button
-              disabled={conditions.some(([, a, b]) => a < b)}
               className="primary"
-              onClick={() => show(true)}
+              disabled={conditions.some(([, v, min]) => v < min)}
+              onClick={() => show("ipo")}
             >
               IPOを実行
             </button>
+          ) : (
+            <button onClick={() => set(home)}>自社株を分析</button>
           )
         }
       >
-        {e.listed ? (
+        {own.listed ? (
           <article>
-            第 {e.listed} 週上場　調達額 {money(e.proceeds)}
+            第{e.listed}週上場　IPO調達額 {money(e.proceeds)}　創業者{" "}
+            {fmt(percent(own, own.founder))}%　現預金 {money(g.cash)}
+            <div className="tabs">
+              {(
+                [
+                  "issue",
+                  "buyback",
+                  "cancel",
+                  "dividend",
+                  "split",
+                  "merge",
+                ] as const
+              ).map((a) => (
+                <button key={a} onClick={() => show(a)}>
+                  {labels[a]}
+                </button>
+              ))}
+            </div>
           </article>
         ) : (
           <Table
@@ -61,19 +119,6 @@ export function World() {
             ])}
           />
         )}
-        {confirm && (
-          <Modal
-            title="株式公開"
-            close={() => show(false)}
-            ok="上場する"
-            submit={() => {
-              dispatch({ type: "ipo" });
-              show(false);
-            }}
-          >
-            公開価格 {money(g.stock)} で投資家1社につき最大3株を発行します。
-          </Modal>
-        )}
       </Panel>
       <Panel
         title={
@@ -83,108 +128,193 @@ export function World() {
           </span>
         }
       >
-        <Directory
-          data={e.firms}
-          search={(c, i) =>
-            [
-              g.companies[i].name,
-              c.ceo.name,
-              ...c.products.map((id) => g.items[id].name),
-            ].join(" ")
-          }
-          order={{
-            資産順: (c) => c.assets,
-            株価順: (c) => c.price,
-            利益順: (c) => c.history.at(-1)!.profit,
-          }}
-          titles="企業 経営者 創業年 社員 資産 負債 技術 設備 株価 前週利益"
-          row={(c, i) => [
-            <button className={id === i ? "on" : ""} onClick={() => set(i)}>
-              <Crest name={g.companies[i].name} />
-              {g.companies[i].name}
-            </button>,
-            c.ceo.name,
-            c.founded,
-            staffCount(g, i),
-            money(c.assets),
-            money(liabilities(c.book.balance)),
-            c.tech,
-            c.plants,
+        <article>
+          {completed.length ? (
             <>
-              {money(c.price)}
-              <Delta now={c.price} prev={c.history.at(-2)?.price} />
-            </>,
-            money(c.history.at(-1)!.profit),
-          ]}
-        />
-      </Panel>
-      <p>
-        <Crest name={name} />
-        {name}　前週売上順位{" "}
-        {1 +
-          e.firms.filter(
-            (x) => x.history.at(-1)!.sales > f.history.at(-1)!.sales,
-          ).length}{" "}
-        / {e.firms.length} 社　
-        {f.plants === 1
-          ? "スタートアップ"
-          : f.plants >= 8
-            ? "大企業"
-            : "中堅企業"}
-        　経営者 {f.ceo.name}（{f.ceo.age}歳）　{f.ceo.strategy}
-      </p>
-      <Financials key={id} company={id} />
-      <div className="grid">
-        <Panel title={name + "　売上推移（万円）"}>
-          <Chart
-            data={f.history.map((h) => h.sales)}
-            labels={[weekLabel(f.history[0].week), "前週"]}
-          />
-        </Panel>
-        <Panel title="株価推移（万円）">
-          <Chart
-            data={f.history.map((h) => h.price)}
-            labels={[weekLabel(f.history[0].week), "前週"]}
-          />
-        </Panel>
-      </div>
-      <div className="grid">
-        <Panel title={name + "　累積販売"}>
-          <Table
-            titles="品目 前週 累計 市場価格指数"
-            rows={f.products.map((i) => [
-              g.items[i].name,
-              f.lastSales[i],
-              f.sold[i],
-              e.prices[i],
-            ])}
-          />
-        </Panel>
-        <Panel title="投資家">
-          <Table
-            titles="投資家 余力 自社株保有"
-            rows={e.investors.map((i) => [i.name, money(i.budget), i.shares])}
-          />
-        </Panel>
-      </div>
-      <Panel title={name + "　取引履歴（直近13週）"}>
-        <div className="partner-list">
-          <Directory
-            titles="週 売手 買手 品目 数量"
-            search={(t) => [t.from, t.to, g.items[t.item].name].join(" ")}
-            data={e.trades
-              .filter((t) => t.from === name || t.to === name)
-              .reverse()}
-            row={(t) => [
-              weekLabel(t.week),
-              t.from,
-              t.to,
-              g.items[t.item].name,
-              t.qty,
-            ]}
-          />
+              {weekName(g.week - 1)}　<b className="enough">上昇 {up}</b>　
+              <b className="warn">下落 {down}</b>　横ばい{" "}
+              {completed.length - up - down}　平均騰落率{" "}
+              {fmt(
+                completed.reduce((n, r) => n + r.rate, 0) / completed.length,
+              )}
+              %　出来高 {fmt(completed.reduce((n, r) => n + r.volume, 0))}株
+            </>
+          ) : (
+            "比較可能な週足を集計中"
+          )}
+          　次回決算 第{through + 13}週末
+        </article>
+        <div className="tabs">
+          {["上場銘柄", "保有資産", "企業情報"].map((t, i) => (
+            <button
+              key={t}
+              className={tab === i ? "on" : ""}
+              onClick={() => switchTab(i)}
+            >
+              {t}
+            </button>
+          ))}
         </div>
+        {tab === 0 && (
+          <Directory
+            data={stocks}
+            include={(x) => x.listed}
+            search={(_, i) => g.companies[i]?.name ?? g.name}
+            order={{
+              時価総額順: (x) => valuation(x, g.week).cap,
+              騰落率順: change,
+              出来高順: (x) => x.bars.at(-1)?.volume ?? 0,
+              配当利回り順: (x) => valuation(x, g.week).yield,
+            }}
+            titles="銘柄 株価 前週比 出来高 時価総額 PER PBR 利回り"
+            row={(x, i) => {
+              const v = valuation(x, g.week);
+              return [
+                choose(i),
+                e.firms[i]?.book.failed != null ? "停止" : money(x.price),
+                <>
+                  {x.bars.length > 1 ? fmt(change(x)) + "%" : "—"}{" "}
+                  <Delta now={x.price} prev={x.bars.at(-2)?.close} />
+                </>,
+                fmt(x.bars.at(-1)?.volume),
+                money(v.cap),
+                fmt(v.per),
+                fmt(v.pbr),
+                fmt(v.yield) + "%",
+              ];
+            }}
+          />
+        )}
+        {tab === 1 && (
+          <>
+            <article>
+              時価総額 <b>{money(value)}</b>　評価損益 {money(value - cost)}
+              　実現損益{" "}
+              {money(
+                positions.reduce((n, p) => n + p.h.realized, 0),
+              )}　受取配当{" "}
+              {money(positions.reduce((n, p) => n + p.h.income, 0))}
+            </article>
+            <Directory
+              data={positions}
+              search={(p) => g.companies[p.i].name}
+              titles="投資先 株数 持株比率 取得単価 株価 時価 評価損益 実現損益 受取配当"
+              row={({ x, h, i }) => [
+                choose(i),
+                h.qty,
+                fmt(percent(x, h.qty)) + "%",
+                h.qty ? money(h.cost / h.qty) : "—",
+                money(x.price),
+                money(x.price * h.qty),
+                money(x.price * h.qty - h.cost),
+                money(h.realized),
+                money(h.income),
+              ]}
+            />
+          </>
+        )}
+        {tab === 2 && (
+          <Directory
+            data={e.firms}
+            search={(c, i) =>
+              [
+                g.companies[i].name,
+                c.ceo.name,
+                ...c.products.map((j) => g.items[j].name),
+              ].join(" ")
+            }
+            order={{ 公表売上順: (_, i) => stocks[i].report?.sales ?? 0 }}
+            titles="企業 経営者 創業年 社員 技術 設備 公表売上 公表純資産"
+            row={(c, i) => {
+              const r = stocks[i].report;
+              return [
+                choose(i),
+                c.ceo.name,
+                c.founded,
+                staffCount(g, i),
+                c.tech,
+                c.plants,
+                r ? money(r.sales) : "—",
+                r ? money(r.equity) : "—",
+              ];
+            }}
+          />
+        )}
       </Panel>
+      <div id="security">
+        <Details key={id} id={id} order={show} />
+      </div>
+      {f && (
+        <>
+          <p>
+            経営者 {f.ceo.name}（{f.ceo.age}歳）　{f.ceo.strategy}　
+            {f.plants === 1
+              ? "スタートアップ"
+              : f.plants >= 8
+                ? "大企業"
+                : "中堅企業"}
+          </p>
+          {series.length > 1 && (
+            <div className="grid">
+              {(["sales", "net"] as const).map((k, i) => (
+                <Panel
+                  key={k}
+                  title={
+                    "公表済み四半期" + (i ? "純利益" : "売上") + "（万円）"
+                  }
+                >
+                  <Chart
+                    data={series.map((r) => r[k])}
+                    labels={[
+                      weekName(series[0].last),
+                      weekName(series.at(-1)!.last),
+                    ]}
+                  />
+                </Panel>
+              ))}
+            </div>
+          )}
+          <Financials key={id} company={id} />
+          {stocks[id].publicUnits && (
+            <Panel title={name + "　販売実績（直近決算公表時点）"}>
+              <Directory
+                data={stocks[id].publicUnits!}
+                search={([i]) => g.items[i]?.name ?? ""}
+                titles="品目 決算週 累計 市場価格指数"
+                row={([i, last, total]) => [
+                  g.items[i]?.name,
+                  last,
+                  total,
+                  e.prices[i],
+                ]}
+              />
+            </Panel>
+          )}
+          <Panel title={name + "　取引履歴（公表済み・自社関連）"}>
+            <Directory
+              titles="週 売手 買手 品目 数量"
+              search={(t) => [t.from, t.to, g.items[t.item].name].join(" ")}
+              data={e.trades
+                .filter(
+                  (t) =>
+                    (t.from === name || t.to === name) &&
+                    (t.week <= through || t.from === g.name || t.to === g.name),
+                )
+                .reverse()}
+              row={(t) => [
+                weekName(t.week),
+                t.from,
+                t.to,
+                g.items[t.item].name,
+                t.qty,
+              ]}
+            />
+          </Panel>
+        </>
+      )}
+      {action && (
+        <Order action={action} target={id} close={() => show(undefined)} />
+      )}
     </>
   );
 }

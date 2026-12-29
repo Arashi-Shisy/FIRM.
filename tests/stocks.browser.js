@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { preview, createServer } from "vite";
+import { world, apply, advance } from "../src/engine/index.ts";
+import { openBook, A, post } from "../src/engine/accounting.ts";
+
+let g = world("市場検証", 7);
+for (let i = 0; i < 5; i++) g = apply(g, { type: "hire", id: i });
+g.book = openBook(1000, 0, 0, 0, 500);
+post(g.book, A.Cash, A.Sales, 500);
+for (let i = 0; i < 13; i++) advance(g);
+const built = process.env.BUILT === "1";
+const server = built
+  ? await preview({
+      base: "/FIRM/",
+      preview: { host: "127.0.0.1", port: 5192 },
+    })
+  : await createServer({ server: { host: "127.0.0.1", port: 5192 } });
+if (!built) await server.listen();
+const browser = await chromium.launch(
+  process.platform === "win32" ? { channel: "msedge" } : {},
+);
+try {
+  const p = await browser.newPage();
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  p.setDefaultTimeout(6000);
+  const click = (name) =>
+    p.getByRole("button", { name, exact: true }).first().click();
+  await p.goto(server.resolvedUrls.local[0]);
+  await p.evaluate(
+    ([id, json]) => localStorage.setItem("firm:" + id, json),
+    [g.id, JSON.stringify(g)],
+  );
+  await click("ロードゲーム");
+  await p.locator("dialog article button").first().click();
+  await click("企業・IPO");
+  await click("26週");
+  await p.locator(".candles svg").waitFor();
+  async function execute(label, n) {
+    await click(label);
+    await p.fill("dialog [name=quantity]", String(n));
+    await p.getByText("実行後", { exact: true }).waitFor();
+    if (label === "IPOを実行") await p.fill("dialog [name=issuePrice]", "95");
+    await click("確定する");
+    await p.locator("dialog").waitFor({ state: "hidden" });
+  }
+  await execute("買付", 2);
+  await click("保有資産");
+  assert.match(await p.innerText("main"), /取得単価/);
+  await execute("売却", 1);
+  await execute("IPOを実行", 6);
+  await execute("新株発行", 4);
+  await execute("自社株買い", 2);
+  await execute("自己株式の消却", 2);
+  await execute("配当", 1);
+  await execute("株式分割", 2);
+  await execute("株式併合", 2);
+  await click("自社株を分析");
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("次週へ");
+  await p
+    .getByText(/第 15 週/)
+    .first()
+    .waitFor();
+  await click("財務・銀行");
+  await click("貸借対照表");
+  await p.getByText("有価証券", { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  await server.close();
+}

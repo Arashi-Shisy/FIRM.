@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Chart, Panel, useGame, money } from "../components/ui";
 import { Delta, Mix, Crest } from "../components/Visual";
 import type { Unit } from "../engine";
@@ -17,7 +17,11 @@ export function Overview() {
   const { g, go, open } = useGame();
   const [series, set] = useState(2);
   const rows = g.history.slice(-13).filter((r) => series !== 1 || r.accrual);
-  const data = rows.map((r) => [r.sales, r.net, r.cash, r.stock][series]);
+  const bars = g.economy.exchange!.at(-1)!.bars.slice(-13);
+  const data =
+    series === 3
+      ? bars.map((b) => b.close)
+      : rows.map((r) => [r.sales, r.net, r.cash][series]);
   const counts = [0, 0, 0];
   for (const u of g.units) counts[state(u)]++;
   const changes = g.history.at(-1)?.log.filter(important) ?? [];
@@ -34,7 +38,12 @@ export function Overview() {
         action={<button onClick={() => go(5)}>財務諸表</button>}
       >
         <div className="tabs">
-          {["売上", "純利益", "現預金", "株価指数"].map((s, i) => (
+          {[
+            "売上",
+            "純利益",
+            "現預金",
+            ...(g.economy.listed ? ["株価"] : []),
+          ].map((s, i) => (
             <button
               key={i}
               className={series === i ? "on" : ""}
@@ -48,12 +57,15 @@ export function Overview() {
           <Chart
             data={data}
             labels={[
-              "第" + rows[0].week + "週　" + data[0].toLocaleString(),
               "第" +
-                rows.at(-1)!.week +
+                (series === 3 ? bars : rows)[0].week +
+                "週　" +
+                data[0].toLocaleString(),
+              "第" +
+                (series === 3 ? bars : rows).at(-1)!.week +
                 "週　" +
                 data.at(-1)!.toLocaleString() +
-                (series === 3 ? "" : " 万円"),
+                " 万円",
             ]}
           />
         ) : (

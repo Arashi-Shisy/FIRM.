@@ -1,4 +1,5 @@
-﻿import { Delta } from "../components/Visual";
+import { cutoff } from "../engine/stocks";
+import { Delta } from "../components/Visual";
 import { useState } from "react";
 import {
   A,
@@ -35,6 +36,8 @@ function lines(
         その他販管費: d[A.Admin],
         営業利益: r.operating,
         支払利息: d[A.Interest],
+        有価証券売却損益: -d[A.Gain],
+        受取配当金: -d[A.Income],
         "経常利益・税引前利益": r.ordinary,
         法人税: d[A.Tax],
         当期純利益: r.net,
@@ -44,6 +47,7 @@ function lines(
         現金及び預金: end[A.Cash],
         売掛金: end[A.Receivable],
         棚卸資産: end[A.Inventory],
+        有価証券: end[A.Securities],
         固定資産: end[A.Plant],
         資産合計: assets(end),
         買掛金: -end[A.Payable],
@@ -52,6 +56,7 @@ function lines(
         負債合計: liabilities(end),
         資本金: -end[A.Capital],
         利益剰余金: -end[A.Retained],
+        自己株式: -end[A.Treasury],
         純資産合計: equity(end),
         "負債・純資産合計": equity(end) + liabilities(end),
       };
@@ -63,8 +68,13 @@ function lines(
         "売掛金の増減（増加は−）": -d[A.Receivable],
         "棚卸資産の増減（増加は−）": -d[A.Inventory],
         買掛金等の増減: -d[A.Payable] - d[A.Unpaid],
+        投資損益の振替: d[A.Gain] + d[A.Income],
         営業活動によるCF: r.operatingCF,
-        "投資活動によるCF（設備）": r.investingCF,
+        設備投資: -d[A.Plant] - d[A.Depreciation],
+        株式売買: -d[A.Securities] - d[A.Gain],
+        受取配当金: -d[A.Income],
+        投資活動によるCF: r.investingCF,
+        自己株式取得: -d[A.Treasury] - d[A.Retained],
         "借入・元本返済": -d[A.Loan],
         増資: -d[A.Capital],
         配当金: -d[A.Dividend],
@@ -91,7 +101,7 @@ const format = (n?: number | null) =>
     : (n || 0).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
 export function Financials({ company = -1 }: { company?: number }) {
   const { g } = useGame();
-  const [span, setSpan] = useState<Period>(1),
+  const [span, setSpan] = useState<Period>(company < 0 ? 1 : 13),
     [tab, select] = useState(0),
     [week, pick] = useState<number>(),
     [peer, compare] = useState(company < 0 ? 0 : -1),
@@ -101,7 +111,9 @@ export function Financials({ company = -1 }: { company?: number }) {
   const reports = (i: number) =>
     i < 0
       ? statements(book, span, g.week)
-      : statements(g.economy.firms[i].book, span);
+      : statements(g.economy.firms[i].book, span, g.week).filter(
+          (r) => r.last <= cutoff(g.week),
+        );
   const series = reports(company),
     others = reports(peer);
   const index = Math.max(
@@ -112,7 +124,11 @@ export function Financials({ company = -1 }: { company?: number }) {
   if (!r)
     return (
       <Panel title="財務諸表">
-        <article>最初の週次決算後に表示します。</article>
+        <article>
+          {company < 0
+            ? "最初の週次決算後に表示します。"
+            : "公表済みの決算がありません。"}
+        </article>
       </Panel>
     );
   const name = (i: number) => (i < 0 ? g.name : g.companies[i].name);
@@ -258,7 +274,7 @@ export function Financials({ company = -1 }: { company?: number }) {
   );
 }
 export function Capital() {
-  const { g, dispatch } = useGame();
+  const { g, dispatch, go } = useGame();
   const b = g.book ?? playerBook(g),
     count = b.equipment.length;
   const { payable, receivable, forecast } = cashPlan(g);
@@ -280,18 +296,7 @@ export function Capital() {
         >
           設備投資（260万円）
         </button>
-        <button
-          disabled={
-            !!b.failed ||
-            !g.economy.listed ||
-            g.cash < 10 ||
-            -b.balance[A.Retained] - b.delta[A.Dividend] < 10
-          }
-          onClick={() => dispatch({ type: "dividend" })}
-        >
-          配当（10万円）
-        </button>
-        <p>配当には上場と10万円以上の利益剰余金・現預金が必要です。</p>
+        <button onClick={() => go(8)}>株式投資・資本政策へ</button>
       </article>
     </Panel>
   );

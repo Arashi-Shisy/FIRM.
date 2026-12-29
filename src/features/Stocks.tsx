@@ -1,0 +1,381 @@
+import { useState } from "react";
+import { Panel, Table, Modal, useGame, money } from "../components/ui";
+import { Directory } from "../components/Directory";
+import { equity, assets, playerBook, statements } from "../engine/accounting";
+import {
+  outstanding,
+  percent,
+  valuation,
+  quoteStock,
+  stockOrder,
+  type StockCommand,
+  type Stock,
+} from "../engine/stocks";
+import type { Game } from "../engine";
+
+export const fmt = (n?: number | null) =>
+  n == null ? "—" : n.toLocaleString("ja-JP", { maximumFractionDigits: 2 });
+export const weekName = (w: number) =>
+  w <= 0 ? "開始" + (1 - w) + "週前" : "第" + w + "週";
+export const labels = {
+  ipo: "IPOを実行",
+  issue: "新株発行",
+  buyback: "自社株買い",
+  cancel: "自己株式の消却",
+  dividend: "配当",
+  split: "株式分割",
+  merge: "株式併合",
+  buy: "買付",
+  sell: "売却",
+};
+export type Action = keyof typeof labels;
+export function Order({
+  action,
+  target,
+  close,
+}: {
+  action: Action;
+  target: number;
+  close: () => void;
+}) {
+  const { g, dispatch } = useGame();
+  const home = g.companies.length,
+    trade = action === "buy" || action === "sell",
+    id = trade ? target : home;
+  const x = g.economy.exchange![id],
+    issue = action === "ipo" || action === "issue",
+    ratio = action === "merge" || action === "split";
+  const reference = action === "ipo" ? g.stock : Math.round(x.price);
+  const [qty, set] = useState(ratio ? 2 : action === "ipo" ? 5 : 1),
+    [price, bid] = useState(reference);
+  const cmd: StockCommand = trade
+    ? { type: action, target, qty }
+    : { type: action, qty, ...(issue ? { price } : {}) };
+  function preview(state: Game) {
+    const y = state.economy.exchange![id],
+      n = outstanding(y),
+      h = y.holders[home],
+      b = state.book ?? playerBook(state);
+    const net = statements(b, 13, g.week)[0]?.end;
+    const value = equity(net ?? b.balance),
+      total = assets(net ?? b.balance);
+    return {
+      現預金: money(state.cash),
+      発行済株式数: fmt(y.issued),
+      自己株式: fmt(y.treasury),
+      [trade ? "保有株数" : "創業者持株数"]: fmt(
+        trade ? (h?.qty ?? 0) : y.founder,
+      ),
+      [trade ? "自社持株比率" : "創業者持株比率"]:
+        fmt(percent(y, trade ? (h?.qty ?? 0) : y.founder)) + "%",
+      純資産: money(value),
+      自己資本比率: total ? fmt((value / total) * 100) + "%" : "—",
+      ...(trade
+        ? { 実現損益: money(h?.realized ?? 0), 取得原価: money(h?.cost ?? 0) }
+        : {
+            EPS: fmt(
+              g.history.length
+                ? (g.history.slice(-52).reduce((v, r) => v + r.net, 0) * 52) /
+                    Math.min(52, g.history.length) /
+                    n
+                : null,
+            ),
+            BPS: fmt(value / n),
+            株価: y.listed ? money(y.price) : "未上場",
+          }),
+    };
+  }
+  const before = preview(g);
+  let after: Record<string, string> | undefined,
+    error = "",
+    delta = 0;
+  try {
+    const next = stockOrder(g, cmd);
+    delta = next.cash - g.cash;
+    after = preview(next);
+  } catch (err) {
+    error = (err as Error).message;
+  }
+  const buying = action === "buy" || action === "buyback";
+  return (
+    <Modal
+      title={
+        (trade ? g.companies[target].name : g.name) + "　" + labels[action]
+      }
+      close={close}
+      ok={after ? "確定する" : undefined}
+      submit={
+        after
+          ? () => {
+              dispatch(cmd);
+              close();
+            }
+          : undefined
+      }
+    >
+      <label>
+        {ratio
+          ? "倍率（2〜10）"
+          : action === "dividend"
+            ? "1株あたり配当（万円）"
+            : "株数"}
+        <input
+          name="quantity"
+          type="number"
+          min={1}
+          value={qty || ""}
+          onChange={(e) => set(+e.target.value)}
+        />
+      </label>
+      {issue && (
+        <label>
+          発行価格（万円）　基準 {reference} 万円
+          <input
+            name="issuePrice"
+            type="number"
+            min={1}
+            value={price || ""}
+            onChange={(e) => bid(+e.target.value)}
+          />
+        </label>
+      )}
+      {ratio && (
+        <p>
+          {action === "split" ? "1株 → " + qty + "株" : qty + "株 → 1株"}
+          　端株が発生する併合は不可
+        </p>
+      )}
+      {(trade || buying) && (
+        <p>
+          提示価格 {money(quoteStock(x, buying, g.week))}　
+          {buying
+            ? "売出可能 " + x.funds.reduce((a, b) => a + b, 0) + " 株"
+            : "保有 " + (x.holders[home]?.qty ?? 0) + " 株"}
+        </p>
+      )}
+      {after && (
+        <p>
+          <b>資金増減　{money(delta)}</b>
+        </p>
+      )}
+      {error && <p className="warn">{error}</p>}
+      <Table
+        titles="指標 実行前 実行後"
+        rows={Object.entries(before).map(([k, v]) => [
+          k,
+          v,
+          <b className={after && after[k] !== v ? "on" : ""}>
+            {after?.[k] ?? "—"}
+          </b>,
+        ])}
+      />
+      {!trade && (
+        <small>
+          EPSは直近最大52週の純利益を年換算した試算。金額は万円単位。
+        </small>
+      )}
+    </Modal>
+  );
+}
+
+export function Candles({ x }: { x: Stock }) {
+  const [span, set] = useState(13),
+    [selected, pick] = useState<number>();
+  const bars = x.bars.slice(-span),
+    last = bars.find((r) => r.week === selected) ?? bars.at(-1);
+  if (!last) return <article>約定後にチャートを表示します。</article>;
+  const max = Math.max(...bars.map((r) => r.high)),
+    min = Math.min(...bars.map((r) => r.low)),
+    volume = Math.max(1, ...bars.map((r) => r.volume));
+  const y = (p: number) =>
+      max === min ? 84 : 12 + ((max - p) * 134) / (max - min),
+    w = 534 / bars.length;
+  return (
+    <>
+      <div className="tabs">
+        {[13, 26, 52, 104].map((n) => (
+          <button
+            key={n}
+            className={n === span ? "on" : ""}
+            onClick={() => {
+              set(n);
+              pick(undefined);
+            }}
+          >
+            {n}週
+          </button>
+        ))}
+      </div>
+      <article className="candles">
+        <div>
+          {weekName(last.week)}　
+          {last.volume
+            ? "始 " +
+              fmt(last.open) +
+              "　高 " +
+              fmt(last.high) +
+              "　安 " +
+              fmt(last.low) +
+              "　終 " +
+              fmt(last.close)
+            : "約定なし"}
+          　出来高 {fmt(last.volume)}株
+        </div>
+        <svg viewBox="0 0 600 218" role="img" aria-label="週足ローソクと出来高">
+          {[max, (max + min) / 2, min].map((v, i) => (
+            <g key={i}>
+              <path d={`M0 ${12 + i * 67}H534`} stroke="var(--line)" />
+              <text x="540" y={16 + i * 67}>
+                {fmt(v)}
+              </text>
+            </g>
+          ))}
+          {bars.map((r, i) => {
+            const prev = bars[i - 1]?.close ?? r.open;
+            const direction = r.close - r.open || r.close - prev;
+            const color = !direction
+              ? "var(--sub)"
+              : direction > 0
+                ? "var(--production)"
+                : "var(--publicity)";
+            const width = Math.min(20, w * 0.67),
+              h = (36 * r.volume) / volume;
+            return (
+              <g
+                key={r.week}
+                transform={`translate(${(i + 0.5) * w} 0)`}
+                fill={color}
+              >
+                <line y1={y(r.high)} y2={y(r.low)} stroke={color} />
+                <rect
+                  x={-width / 2}
+                  width={width}
+                  y={y(Math.max(r.open, r.close))}
+                  height={Math.max(2, Math.abs(y(r.open) - y(r.close)))}
+                />
+                <rect
+                  x={-width / 2}
+                  width={width}
+                  y={196 - h}
+                  height={h}
+                  opacity=".65"
+                />
+                <rect
+                  x={-w / 2}
+                  width={w}
+                  height="198"
+                  fill="var(--link)"
+                  opacity={r === last ? 0.13 : 0}
+                  onPointerEnter={() => pick(r.week)}
+                  onClick={() => pick(r.week)}
+                />
+              </g>
+            );
+          })}
+          <text y="214">{weekName(bars[0].week)}</text>
+          <text x="534" y="214" textAnchor="end">
+            {weekName(bars.at(-1)!.week)}
+          </text>
+        </svg>
+      </article>
+    </>
+  );
+}
+export function Details({
+  id,
+  order,
+}: {
+  id: number;
+  order: (a: Action) => void;
+}) {
+  const { g } = useGame(),
+    e = g.economy,
+    x = e.exchange![id],
+    home = g.companies.length,
+    v = valuation(x, g.week),
+    h = x.holders[home],
+    name = g.companies[id]?.name ?? g.name;
+  const owners = [
+    { name: "創業者", qty: x.founder },
+    ...x.funds.map((qty, i) => ({ name: e.investors[i].name, qty })),
+    ...Object.entries(x.holders).map(([key, h]) => ({
+      name: g.companies[+key]?.name ?? g.name,
+      qty: h.qty,
+    })),
+  ]
+    .filter((o) => o.qty)
+    .sort((a, b) => b.qty - a.qty);
+  const failed = e.firms[id]?.book.failed != null;
+  return (
+    <>
+      <Panel
+        title={name + "　" + money(x.price) + (failed ? "　売買停止" : "")}
+        action={
+          id !== home &&
+          !failed && (
+            <span>
+              <button className="primary" onClick={() => order("buy")}>
+                買付
+              </button>{" "}
+              <button disabled={!h?.qty} onClick={() => order("sell")}>
+                売却
+              </button>
+            </span>
+          )
+        }
+      >
+        <article>
+          {x.report ? "決算公表 " + weekName(x.report.week) : "初回決算待ち"}
+          　EPSは公表済み最大4四半期の年換算　BPSは開示後の資本政策を反映　利回りは直近52週
+          {h && (
+            <p>
+              保有 {h.qty}株　評価損益 {money(x.price * h.qty - h.cost)}
+              　実現損益 {money(h.realized)}
+            </p>
+          )}
+        </article>
+        <Table
+          titles="発行済株式 自己株式 時価総額 PER(倍) PBR(倍) EPS BPS 配当利回り"
+          rows={[
+            [
+              x.issued,
+              x.treasury,
+              money(v.cap),
+              fmt(v.per),
+              fmt(v.pbr),
+              fmt(v.eps),
+              fmt(v.bps),
+              fmt(v.yield) + "%",
+            ],
+          ]}
+        />
+      </Panel>
+      <div className="grid">
+        <Panel title="週足・出来高　｜　分割調整済">
+          <Candles x={x} />
+        </Panel>
+        <Panel title="株主構成　｜　自己株式を除く">
+          <Directory
+            data={owners}
+            search={(o) => o.name}
+            titles="株主 株数 持株比率"
+            row={(o) => [o.name, o.qty, fmt(percent(x, o.qty)) + "%"]}
+          />
+          <h3>適時開示</h3>
+          <article>
+            {x.ir && (
+              <p>
+                {weekName(x.ir.week)}　IR　{x.ir.message}
+              </p>
+            )}
+            {x.events.slice(0, 4).map((a, i) => (
+              <div key={i}>
+                {weekName(a.week)}　{a.text}
+              </div>
+            ))}
+          </article>
+        </Panel>
+      </div>
+    </>
+  );
+}

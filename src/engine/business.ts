@@ -1,4 +1,4 @@
-﻿import { design } from "./design";
+import { design } from "./design";
 import {
   A,
   assets,
@@ -448,8 +448,15 @@ export function operate(g: Game, week: number) {
     if (b.failed != null) continue;
     const result = closeBook(b, week);
     a.cash = b.balance[A.Cash];
-    a.stock = Math.max(1, a.stock + Math.sign(result.net));
+
     for (const x of a.items) if (x.ad) x.ad--;
+    if (a.economy.announcement) {
+      const issue = g.economy.exchange?.[c.id];
+      if (issue) {
+        issue.ir = { week, ...a.economy.announcement };
+      }
+      delete a.economy.announcement;
+    }
     if (a === g) continue;
     const f = g.economy.firms[c.id],
       business = f.business!;

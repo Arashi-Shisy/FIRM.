@@ -1,4 +1,4 @@
-﻿* {
+* {
   box-sizing: border-box;
 }
 :root {
@@ -1235,4 +1235,16 @@ section:has(.statement) td {
   margin: 0;
   height: 28px;
   touch-action: pan-y;
+}
+.candles svg {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+}
+.candles text {
+  font-size: 13px;
+  fill: var(--sub);
+}
+#security {
+  scroll-margin-top: var(--s);
 }

@@ -1,4 +1,4 @@
-﻿import { forecast, throughput } from "./design";
+import { forecast, throughput } from "./design";
 import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
 import { capacity, materials, inputIds, inputQty } from "./catalog";
@@ -107,7 +107,9 @@ function publicity(g: Game, t: Extract<Task, { role: 5 }>, s: number) {
   }
   if (t.mode === 1) g.brand = Math.min(100, g.brand + n);
   if (t.mode === 2) {
-    g.stock += n;
+    if (!g.economy.listed)
+      g.stock += n; // 未上場時の公開価格の目安
+    else g.economy.announcement = { message: t.message, impact: n };
     g.items
       .filter((x) => x.own)
       .forEach((x) => (x.ad = Math.min(30, (x.ad || 0) + n)));

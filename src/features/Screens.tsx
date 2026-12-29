@@ -1,4 +1,4 @@
-﻿import { Units } from "./Units";
+import { Units } from "./Units";
 import { ProductDetails } from "./ProductDetails";
 import { Overview, important } from "./Overview";
 import { Delta, ProductIcon, Mix, Crest } from "../components/Visual";
@@ -374,15 +374,24 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               ]}
             />
           </Panel>
-          <Panel title={"株式市場　｜　自社株価指数 " + g.stock}>
-            {recent.length > 1 ? (
-              <Chart
-                data={recent.map((r) => r.stock)}
-                labels={["第" + recent[0].week + "週", "前週"]}
-              />
-            ) : (
-              <article>決算後に推移を表示</article>
-            )}
+          <Panel
+            title={
+              "株式市場　｜　" +
+              (g.economy.listed ? "自社株価 " + money(g.stock) : "未上場")
+            }
+            action={<button onClick={() => go(8)}>銘柄分析・売買</button>}
+          >
+            <article>
+              保有株式の時価　
+              {money(
+                g.economy.exchange!.reduce(
+                  (n, x) =>
+                    n + x.price * (x.holders[g.companies.length]?.qty ?? 0),
+                  0,
+                ),
+              )}
+              　次回決算 第{Math.ceil(g.week / 13) * 13}週末
+            </article>
           </Panel>
           <Panel title="市場への発信">
             <Table

@@ -1,4 +1,4 @@
-﻿import type { Game, Item } from "./types";
+import type { Game, Item } from "./types";
 
 // Signed trial balance, in whole 万円. Debits are positive, credits negative.
 // Indices are persisted. Changing their order or Count requires a save migration.
@@ -23,6 +23,10 @@ export enum A {
   Tax,
   Dividend,
   Loss,
+  Securities,
+  Treasury,
+  Gain,
+  Income,
   Count,
 }
 export interface Book {
@@ -47,8 +51,8 @@ export function openBook(
   balance[A.Cash] = cash;
   balance[A.Inventory] = inventory;
   balance[A.Plant] = plant;
-  balance[A.Loan] = -debt;
-  balance[A.Capital] = -capital;
+  balance[A.Loan] = -debt || 0;
+  balance[A.Capital] = -capital || 0;
   balance[A.Retained] = capital + debt - cash - inventory - plant;
   return {
     balance,
@@ -133,8 +137,9 @@ export function sell(
   playerPost(g, A.Cost, A.Inventory, withdraw(p, n));
 }
 export const assets = (v: number[]) =>
-  v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant];
-export const equity = (v: number[]) => -v[A.Capital] - v[A.Retained];
+  v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant] + v[A.Securities];
+export const equity = (v: number[]) =>
+  -v[A.Capital] - v[A.Retained] - v[A.Treasury];
 export function earnings(v: number[]) {
   const sales = -v[A.Sales] || 0,
     gross = sales - v[A.Cost];
@@ -146,7 +151,7 @@ export function earnings(v: number[]) {
     v[A.Depreciation] -
     v[A.Admin] -
     v[A.Loss];
-  const ordinary = operating - v[A.Interest];
+  const ordinary = operating - v[A.Interest] - v[A.Gain] - v[A.Income];
   return { sales, gross, operating, ordinary, net: ordinary - v[A.Tax] };
 }
 
@@ -188,7 +193,8 @@ export function closeBook(b: Book, week: number) {
   append(b.weeks, b.delta, week, 1, 104);
   append(b.quarters, b.delta, week, 13, 40);
   b.balance[A.Retained] += b.delta[A.Dividend] - result.net;
-  b.balance.fill(0, A.Sales);
+  b.balance.fill(0, A.Sales, A.Securities);
+  b.balance[A.Gain] = b.balance[A.Income] = 0;
   b.delta = zeros();
   if (b.balance.reduce((a, v) => a + v, 0) !== 0 || b.balance[A.Inventory] < 0)
     throw Error("貸借残高の不一致");
@@ -208,24 +214,41 @@ export function statements(b: Book, span: Period, current?: number) {
   const balance = b.balance.slice();
   if (current != null)
     balance[A.Retained] += b.delta[A.Dividend] - earnings(b.delta).net;
-  balance.fill(0, A.Sales);
+  balance.fill(0, A.Sales, A.Securities);
+  balance[A.Gain] = balance[A.Income] = 0;
   const reports = rows.reverse().map((d) => {
     const first = d[A.Count],
       last = d[A.Count + 1];
     const end = balance.slice();
     const pl = earnings(d);
     for (let i = 0; i < A.Sales; i++) balance[i] -= d[i];
+    balance[A.Securities] -= d[A.Securities];
+    balance[A.Treasury] -= d[A.Treasury];
     balance[A.Retained] += pl.net - d[A.Dividend];
     const start = balance.slice();
     const operatingCF =
       pl.net +
+      d[A.Gain] +
+      d[A.Income] +
       d[A.Depreciation] -
       d[A.Receivable] -
       d[A.Inventory] -
       d[A.Payable] -
       d[A.Unpaid];
-    const investingCF = 0 - d[A.Plant] - d[A.Depreciation];
-    const financingCF = 0 - d[A.Loan] - d[A.Capital] - d[A.Dividend];
+    const investingCF =
+      0 -
+      d[A.Plant] -
+      d[A.Depreciation] -
+      d[A.Securities] -
+      d[A.Gain] -
+      d[A.Income];
+    const financingCF =
+      0 -
+      d[A.Loan] -
+      d[A.Capital] -
+      d[A.Dividend] -
+      d[A.Treasury] -
+      d[A.Retained];
     if (start[A.Cash] + operatingCF + investingCF + financingCF !== end[A.Cash])
       throw Error("現金残高の不一致");
     return {
@@ -274,4 +297,11 @@ export function metrics(r: Statement, prior?: Statement) {
     "フリーCF (万円)": r.operatingCF + r.investingCF,
     "EBITDA (万円)": operating + d[A.Depreciation],
   };
+}
+export function upgradeBook(b: Book) {
+  const length = b.balance.length;
+  if (length >= A.Count) return;
+  const extra = Array(A.Count - length).fill(0);
+  for (const row of [b.balance, b.delta, ...b.weeks, ...b.quarters])
+    row.splice(length, 0, ...extra);
 }

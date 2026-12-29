@@ -1,4 +1,5 @@
-﻿import { initializeBusinesses, firmState } from "./business";
+import { initializeStocks, stockOrder, type StockCommand } from "./stocks";
+import { initializeBusinesses, firmState } from "./business";
 import {
   assets,
   A,
@@ -9,7 +10,7 @@ import {
 } from "./accounting";
 import { upgradeMarkets, upgradeCatalog } from "./exchange";
 import { syncStaff, join, personnel, organize, type Action } from "./careers";
-import { genderFor, managerOf, initialize, ipo, type Group } from "./economy";
+import { genderFor, managerOf, initialize, type Group } from "./economy";
 import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
 import { canTrade } from "./partners";
@@ -43,10 +44,9 @@ export function assign(g: Game, u: Unit, t: Task) {
   u.task = { ...t };
   u.status = "次週から稼働";
 }
-export type Command =
-  | { type: "invest" | "dividend" }
+type LocalCommand =
+  | { type: "invest" }
   | { type: "hire"; id: number; salary?: number; job?: number }
-  | { type: "ipo" }
   | { type: "lender"; id: number }
   | { type: "person"; id: number; action: Action; value?: number }
   | { type: "group"; index: number; group: Group }
@@ -93,7 +93,22 @@ function relocate(
   });
 }
 // Project the selected company's roster only on interactive commands.
+export type Command = LocalCommand | StockCommand;
+function financial(c: Command): c is StockCommand {
+  return [
+    "ipo",
+    "issue",
+    "buyback",
+    "cancel",
+    "dividend",
+    "split",
+    "merge",
+    "buy",
+    "sell",
+  ].includes(c.type);
+}
 export function apply(state: Game, c: Command): Game {
+  if (financial(c)) return stockOrder(state, c);
   const id = state.controlledId ?? state.companies.length;
   if (id === state.companies.length) return applyLocal(state, c);
   const f = state.economy.firms[id];
@@ -121,17 +136,13 @@ export function apply(state: Game, c: Command): Game {
     unit: units.get(i) ?? null,
     known: known.has(i),
   }));
-  view.economy.investors = state.economy.investors.map((x, i) => ({
-    ...x,
-    shares: b.shares?.[i] ?? 0,
-  }));
   if (
     (c.type === "assign" || c.type === "editTask") &&
     c.task.role === 2 &&
     c.task.company === id
   )
     throw Error("自社とは取引できません");
-  const result = applyLocal(view, c, f.history),
+  const result = applyLocal(view, c),
     e = result.economy;
   const firms = state.economy.firms.slice();
   const business = {
@@ -141,12 +152,7 @@ export function apply(state: Game, c: Command): Game {
     bank: e.bank,
     known: result.people.flatMap((p, i) => (p.known ? [i] : [])),
   };
-  if (e.listed)
-    Object.assign(business, {
-      listed: e.listed,
-      proceeds: e.proceeds,
-      shares: e.investors.map((x) => x.shares),
-    });
+
   firms[id] = {
     ...f,
     business,
@@ -165,25 +171,15 @@ export function apply(state: Game, c: Command): Game {
       ...state.economy,
       firms,
       profiles: e.profiles,
-      investors: state.economy.investors.map((x, i) => ({
-        ...x,
-        budget: e.investors[i].budget,
-      })),
     },
   };
 }
-function applyLocal(
-  state: Game,
-  c: Command,
-  history: { sales: number }[] = state.history,
-): Game {
+function applyLocal(state: Game, c: LocalCommand): Game {
   const g: Game = {
     ...state,
     economy: { ...state.economy },
     units: state.units.map((u) => ({ ...u, ids: [...u.ids] })),
   };
-  if (c.type === "ipo")
-    g.economy.investors = state.economy.investors.map((i) => ({ ...i }));
   if (
     c.type === "team" ||
     c.type === "person" ||
@@ -207,7 +203,7 @@ function applyLocal(
     }
   }
   if (g.book?.failed) throw Error("倒産した会社は操作できません");
-  if (["ipo", "bank", "invest", "dividend"].includes(c.type))
+  if (c.type === "bank" || c.type === "invest")
     g.book = structuredClone(state.book ?? playerBook(state));
   switch (c.type) {
     case "hire": {
@@ -236,32 +232,6 @@ function applyLocal(
       g.cash = b.balance[A.Cash];
       break;
     }
-    case "dividend": {
-      const b = g.book!;
-      if (
-        !g.economy.listed ||
-        g.cash < 10 ||
-        -b.balance[A.Retained] - b.delta[A.Dividend] < 10
-      )
-        throw Error("配当には上場、利益剰余金と現金が必要です");
-      playerPost(g, A.Dividend, A.Cash, 10);
-      g.economy.investors = g.economy.investors.map((i) => ({ ...i }));
-      const shareholders = g.economy.investors.filter((i) => i.shares > 0);
-      const shares = shareholders.reduce((n, i) => n + i.shares, 0);
-      let left = 10;
-      shareholders.forEach((i, j) => {
-        const amount =
-          j === shareholders.length - 1
-            ? left
-            : Math.floor((10 * i.shares) / shares);
-        i.budget += amount;
-        left -= amount;
-      });
-      break;
-    }
-    case "ipo":
-      ipo(g, history);
-      break;
     case "person":
       personnel(g, c.id, c.action, c.value ?? -1);
       break;
@@ -416,5 +386,6 @@ export function restore(value: unknown): Game {
     }
   }
   initializeBusinesses(g);
+  initializeStocks(g);
   return g;
 }
