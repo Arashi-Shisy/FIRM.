@@ -15,6 +15,7 @@ export interface Item {
   own?: boolean;
   category?: string;
   version?: number;
+  book?: number;
   qty?: number;
   batch?: number;
   ad?: number;
@@ -29,6 +30,7 @@ export type Task = { label: string; item?: number } & (
       buy: boolean;
       count: number;
       margin?: number;
+      credit?: boolean;
     }
   | { role: 3; name: string; list: number[]; rate: number }
   | { role: 4 }
@@ -59,10 +61,12 @@ export interface Report {
   wages: number;
   interest: number;
   net: number;
+  accrual?: boolean;
   stock: number;
   log: string[];
 }
 export interface Game {
+  book?: import("./accounting").Book;
   economy: Economy;
   id: string;
   name: string;

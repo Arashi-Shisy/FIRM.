@@ -1,4 +1,12 @@
-﻿import { markets } from "./economy";
+﻿import {
+  A,
+  cashPlan,
+  closeBook,
+  playerBook,
+  playerPost,
+  settle,
+} from "./accounting";
+import { markets } from "./economy";
 import { careers } from "./careers";
 import type { Game, Task, Unit } from "./types";
 import { skill, random } from "./catalog";
@@ -51,17 +59,17 @@ function settleMarkets(g: Game, net: number) {
 }
 // Mutates only the private draft owned by the caller.
 export function advance(g: Game) {
-  const before = g.cash,
-    wages = g.people.reduce((v, p) => v + (p.hired ? p.salary : 0), 0),
-    interest = Math.ceil(
-      (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
-    );
-  g.cash -= wages + interest;
-  const active = schedule(g),
-    ledger = { sales: 0 };
-  for (const u of active) u.status = execute(g, u.task, skill(g, u), ledger);
-  markets(g, g.week, ledger);
-  const net = g.cash - before;
+  const b = (g.book ??= playerBook(g));
+  if (b.failed) throw Error("倒産した会社です");
+  const { wages, interest } = cashPlan(g);
+  settle(b);
+  playerPost(g, A.Wages, A.Cash, wages);
+  playerPost(g, A.Interest, A.Cash, interest);
+  const active = schedule(g);
+  for (const u of active) u.status = execute(g, u.task, skill(g, u));
+  markets(g, g.week);
+  const { net, sales } = closeBook(b, g.week);
+  g.cash = b.balance[A.Cash];
   settleMarkets(g, net);
 
   const events = careers(g);
@@ -69,10 +77,11 @@ export function advance(g: Game) {
   g.history.push({
     week: g.week++,
     cash: g.cash,
-    sales: ledger.sales,
+    sales,
     wages,
     interest,
     net,
+    accrual: true,
     stock: g.stock,
     log: active.map((u) => u.name + "　" + u.status).concat(events),
   });

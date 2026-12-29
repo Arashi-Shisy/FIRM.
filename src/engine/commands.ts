@@ -1,4 +1,5 @@
-﻿import { upgradeMarkets, upgradeCatalog } from "./exchange";
+﻿import { A, invest, openBook, playerBook, playerPost } from "./accounting";
+import { upgradeMarkets, upgradeCatalog } from "./exchange";
 import { join, personnel, organize, type Action } from "./careers";
 import { managerOf, initialize, ipo, type Group } from "./economy";
 import type { Game, Task, Role, Unit } from "./types";
@@ -26,6 +27,7 @@ export function assign(g: Game, u: Unit, t: Task) {
   u.status = "次週から稼働";
 }
 export type Command =
+  | { type: "invest" | "dividend" }
   | { type: "hire"; id: number; salary?: number; job?: number }
   | { type: "ipo" }
   | { type: "lender"; id: number }
@@ -65,6 +67,9 @@ export function apply(state: Game, c: Command): Game {
       g.economy.profiles[id] = structuredClone(state.economy.profiles[id]);
     }
   }
+  if (g.book?.failed) throw Error("倒産した会社は操作できません");
+  if (["ipo", "bank", "invest", "dividend"].includes(c.type))
+    g.book = structuredClone(state.book ?? playerBook(state));
   switch (c.type) {
     case "hire":
       join(
@@ -74,6 +79,37 @@ export function apply(state: Game, c: Command): Game {
         c.job ?? g.economy.profiles[c.id].preference,
       );
       break;
+    case "invest": {
+      const b = g.book!;
+      if (g.cash < 260 || b.equipment.length >= 5)
+        throw Error("資金不足または設備上限です");
+      invest(b, 260);
+      g.cash = b.balance[A.Cash];
+      break;
+    }
+    case "dividend": {
+      const b = g.book!;
+      if (
+        !g.economy.listed ||
+        g.cash < 10 ||
+        -b.balance[A.Retained] - b.delta[A.Dividend] < 10
+      )
+        throw Error("配当には上場、利益剰余金と現金が必要です");
+      playerPost(g, A.Dividend, A.Cash, 10);
+      g.economy.investors = g.economy.investors.map((i) => ({ ...i }));
+      const shareholders = g.economy.investors.filter((i) => i.shares > 0);
+      const shares = shareholders.reduce((n, i) => n + i.shares, 0);
+      let left = 10;
+      shareholders.forEach((i, j) => {
+        const amount =
+          j === shareholders.length - 1
+            ? left
+            : Math.floor((10 * i.shares) / shares);
+        i.budget += amount;
+        left -= amount;
+      });
+      break;
+    }
     case "ipo":
       ipo(g);
       break;
@@ -94,8 +130,8 @@ export function apply(state: Game, c: Command): Game {
         (c.amount < 0 && g.cash + c.amount < 0)
       )
         throw Error("金額を確認してください");
-      g.cash += c.amount;
-      g.debt += c.amount;
+      if (c.amount > 0) playerPost(g, A.Cash, A.Loan, c.amount);
+      else playerPost(g, A.Loan, A.Cash, -c.amount);
       break;
     case "release":
       g.units[c.index].task = null;
@@ -159,5 +195,9 @@ export function restore(value: unknown): Game {
     return initialize(g);
   }
   upgradeMarkets(g);
+  for (const f of g.economy.firms) {
+    const plant = Math.min(Math.floor(f.assets / 2), f.plants * 1040);
+    f.book ??= openBook(f.assets - plant, f.debt, 0, plant);
+  }
   return g;
 }

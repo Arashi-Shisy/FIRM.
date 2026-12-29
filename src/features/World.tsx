@@ -1,4 +1,6 @@
-﻿import { Directory } from "../components/Directory";
+﻿import { liabilities } from "../engine/accounting";
+import { Financials } from "./Financials";
+import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { listing, staffCount } from "../engine/economy";
 import { useGame, Panel, Table, Chart, money, Modal } from "../components/ui";
@@ -89,7 +91,7 @@ export function World() {
             c.founded,
             staffCount(g, i),
             money(c.assets),
-            money(c.debt),
+            money(liabilities(c.book.balance)),
             c.tech,
             c.plants,
             money(c.price),
@@ -106,6 +108,7 @@ export function World() {
             : "中堅企業"}
         　経営者 {f.ceo.name}（{f.ceo.age}歳）　{f.ceo.strategy}
       </p>
+      <Financials key={id} company={id} />
       <div className="grid">
         <Panel title={name + "　売上推移（万円）"}>
           <Chart

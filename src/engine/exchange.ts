@@ -1,4 +1,15 @@
-﻿import { indexFor } from "./indexes";
+﻿import {
+  A,
+  carrying,
+  liabilities,
+  post,
+  put,
+  take,
+  sell,
+  ship,
+  playerPost,
+} from "./accounting";
+import { indexFor } from "./indexes";
 import {
   materials,
   skill,
@@ -58,6 +69,7 @@ const category = (g: Game, id: number) =>
     ? g.items.findIndex((p) => p.name === g.items[id].category)
     : id;
 export function receive(p: Item, n: number, cost: number, quality: number) {
+  p.book = carrying(p) + Math.round(n * cost);
   const old = p.qty ?? 0;
   const blend = (a: number, b: number) => round((old * a + n * b) / (old + n));
   p.value = blend(p.value ?? p.cost ?? p.price, cost);
@@ -131,7 +143,7 @@ function supplier(g: Game, item: number, company: number, week: number) {
   const sold = (history?.qty ?? 0) / 13;
   const inventory = Math.max(0, capacity - sold);
   const credit = bound(
-    Math.round(100 * (1 - f.debt / Math.max(1, f.assets))),
+    Math.round(100 * (1 - liabilities(f.book.balance) / Math.max(1, f.assets))),
     10,
     100,
   );
@@ -288,13 +300,7 @@ function preferences(name: string, week: number) {
   return adjusted.map((v) => v / adjusted.reduce((a, b) => a + b));
 }
 
-export function clearMarkets(
-  g: Game,
-  week: number,
-  revenue: number[],
-  cost: number[],
-  ledger: { sales: number },
-) {
+export function clearMarkets(g: Game, week: number) {
   const e = g.economy;
   const lookup = indexFor(g, week);
   const remaining = g.items.map((x) => x.qty ?? 0);
@@ -332,7 +338,40 @@ export function clearMarkets(
       capacity[id] = Math.max(quota(id, i), supplier(g, id, i, week).capacity);
     return capacity;
   });
-  const playerSales = trades.filter((t) => t.from === g.name);
+  // Fill raw materials on demand. A supplier can subcontract shortfalls
+  // on immediate player orders before the weekly production run.
+  function source(i: number, id: number, n: number) {
+    const b = e.firms[i].book;
+    const missing = n - (b.stock[id]?.[0] ?? 0);
+    if (missing <= 0) return;
+    const cost = Math.round(missing * baseCost(g, id));
+    post(b, A.Inventory, A.Cash, cost);
+    put(b, id, missing, cost);
+  }
+  for (const t of trades) {
+    const seller = lookup.ids.get(t.from),
+      buyer = lookup.ids.get(t.to);
+    const amount = t.amount ?? 0;
+    if (seller != null) {
+      source(seller, t.item, t.qty);
+      ship(e.firms[seller].book, t.item, t.qty, amount, !!t.credit);
+      e.firms[seller].sold[t.item] += t.qty;
+    }
+    if (buyer != null) {
+      const b = e.firms[buyer].book;
+      post(b, A.Inventory, t.credit ? A.Payable : A.Cash, amount);
+      put(b, category(g, t.item), t.qty, amount);
+    }
+  }
+  const resale = new Map<number, number[]>();
+  for (const [i, f] of e.firms.entries())
+    for (const key of Object.keys(f.book.stock)) {
+      const id = Number(key);
+      if (g.items[id].mat || f.products.includes(id)) continue;
+      const ids = resale.get(id) ?? [];
+      ids.push(i);
+      resale.set(id, ids);
+    }
   const supplied = g.items.map(() => 0);
   for (const t of trades) {
     const i = lookup.ids.get(t.from) ?? -1;
@@ -374,7 +413,9 @@ export function clearMarkets(
       goal,
       ...inputs.map((m) =>
         Math.floor(
-          m.sources.reduce((s, x) => s + available[x.j][m.id], 0) / m.count,
+          (m.sources.reduce((s, x) => s + available[x.j][m.id], 0) +
+            (e.firms[i].book.stock[m.id]?.[0] ?? 0)) /
+            m.count,
         ),
       ),
     );
@@ -383,21 +424,32 @@ export function clearMarkets(
       parts = 0;
     for (const m of inputs) {
       let needed = qty * m.count;
+      const b = e.firms[i].book;
+      const stored = Math.min(needed, b.stock[m.id]?.[0] ?? 0);
+      if (stored) {
+        spend += take(b, m.id, stored);
+        available[i][m.id] = Math.max(0, available[i][m.id] - stored);
+        parts += stored;
+        quality += stored * g.items[m.id].q;
+        needed -= stored;
+      }
       for (const { j, offer } of m.sources) {
         const n = Math.min(available[j][m.id], needed);
         if (!n) continue;
         const amount = n * offer.price;
         needed -= n;
         available[j][m.id] -= n;
-        spend += amount;
+
         parts += n;
         quality += n * offer.quality;
+        source(j, m.id, n);
         if (i === j) {
-          cost[i] += Math.round(amount * 0.7);
+          spend += take(b, m.id, n);
           continue;
         }
-        cost[i] += amount;
-        revenue[j] += amount;
+        ship(e.firms[j].book, m.id, n, amount, true);
+        post(b, A.Inventory, A.Payable, amount);
+        spend += amount;
         e.firms[j].sold[m.id] += n;
         const trade = {
           week,
@@ -405,12 +457,15 @@ export function clearMarkets(
           to: g.companies[i].name,
           item: m.id,
           qty: n,
+          credit: true,
           amount,
         };
         trades.push(trade);
         e.trades.push(trade);
       }
     }
+    post(e.firms[i].book, A.Inventory, A.Cash, qty);
+    put(e.firms[i].book, id, qty, spend + qty);
     return {
       qty,
       unitCost: qty ? spend / qty + 1 : baseCost(g, id),
@@ -419,13 +474,12 @@ export function clearMarkets(
   }
   for (const id of intermediate) {
     for (const i of lookup.sellers[id]) {
-      const reserved = trades
-        .filter((t) => t.item === id && t.from === g.companies[i].name)
-        .reduce((n, t) => n + t.qty, 0);
-      available[i][id] = Math.max(
-        0,
-        manufacture(i, id, quota(id, i)).qty - reserved,
+      manufacture(
+        i,
+        id,
+        Math.max(0, quota(id, i) - (e.firms[i].book.stock[id]?.[0] ?? 0)),
       );
+      available[i][id] = e.firms[i].book.stock[id]?.[0] ?? 0;
     }
     materialSupply[id] = available.reduce((s, a) => s + a[id], supplied[id]);
   }
@@ -435,7 +489,13 @@ export function clearMarkets(
     const products: Listing[] = [];
     for (const i of lookup.sellers[id]) {
       const f = e.firms[i];
-      const { qty, unitCost, quality } = manufacture(i, id, volumes[i]);
+      const old = f.book.stock[id]?.[0] ?? 0;
+      const batch = manufacture(i, id, Math.max(0, volumes[i] - old));
+      const qty = old + batch.qty;
+      const quality = batch.qty ? batch.quality : p.q;
+      const unitCost = qty
+        ? (f.book.stock[id]?.[1] ?? 0) / qty
+        : batch.unitCost;
       const age = (week + 78 + i * 11 + id) % 78;
       const performance = Math.round(0.75 * f.tech + 0.25 * quality);
       const price = Math.max(
@@ -461,7 +521,7 @@ export function clearMarkets(
         bySegment: [0, 0, 0, 0],
         settle: (n) => {
           f.sold[id] += n;
-          revenue[i] += n * price;
+          ship(f.book, id, n, n * price, false);
         },
       });
     }
@@ -502,19 +562,19 @@ export function clearMarkets(
           Math.round((Math.max(x.price, x.cost ?? 0) * t.rate) / 100),
         );
         listPlayer(item, n, price, g.name + " / " + t.name, (sold) => {
-          x.qty = (x.qty ?? 0) - sold;
+          sell(g, x, sold, sold * price);
           totals[i] += sold * price;
         });
       }
     });
-    for (const t of playerSales) {
-      if (t.from !== g.name || category(g, t.item) !== id || !t.amount)
-        continue;
-      const buyer = lookup.ids.get(t.to) ?? -1;
-      if (buyer < 0) continue;
-      const price = Math.ceil((t.amount / t.qty) * 1.2);
-      listPlayer(t.item, t.qty, price, t.to, (n) => {
-        revenue[buyer] += n * price;
+    for (const buyer of resale.get(id) ?? []) {
+      const f = e.firms[buyer],
+        lot = f.book.stock[id];
+      if (!lot) continue;
+      const price = Math.max(1, Math.ceil((lot[1] / lot[0]) * 1.2));
+      listPlayer(id, lot[0], price, g.companies[buyer].name, (n) => {
+        ship(f.book, id, n, price * n, false);
+        f.sold[id] += n;
       });
     }
     const supply = products.reduce((s, x) => s + x.supply, 0);
@@ -576,8 +636,6 @@ export function clearMarkets(
     e.markets[id] = m;
   }
   stores.forEach((u, i) => {
-    g.cash += totals[i];
-    ledger.sales += totals[i];
     u.status = "店頭売上 " + totals[i] + "万円";
   });
   g.items.forEach((p, id) => {
@@ -611,7 +669,12 @@ export function clearMarkets(
       const decay = p.mat
         ? 0.002
         : 0.006 + Math.max(0, market.tech - p.q) / 1500;
+      const before = carrying(p);
       p.value = Math.max(0, (p.value ?? p.cost ?? p.price) * (1 - decay));
+      if (week === g.week) {
+        p.book = Math.min(before, Math.round(p.value * p.qty));
+        playerPost(g, A.Loss, A.Inventory, before - p.book);
+      }
     }
   });
 }

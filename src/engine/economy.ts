@@ -1,4 +1,14 @@
-﻿import { indexFor } from "./indexes";
+﻿import {
+  A,
+  assets,
+  closeBook,
+  openBook,
+  playerPost,
+  post,
+  settle,
+  invest,
+} from "./accounting";
+import { indexFor } from "./indexes";
 import { clearMarkets, type Market } from "./exchange";
 import type { Game, Unit } from "./types";
 import { random, roles } from "./catalog";
@@ -29,6 +39,7 @@ export interface Economy {
     item: number;
     qty: number;
     amount?: number;
+    credit?: boolean;
   }[];
 }
 export const banks = ["中央産業銀行", "東和信用銀行"];
@@ -125,6 +136,7 @@ function firm(g: Game, i: number) {
         : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],
     },
     founded: 2026 - plants * 2,
+    book: openBook(plants * 1960, plants * 500, 0, plants * 1040),
     assets: plants * 3000,
     debt: plants * 500,
     tech: 40 + random(g, 50),
@@ -183,34 +195,31 @@ export function initialize(base: Omit<Game, "economy">): Game {
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
-export function markets(g: Game, week: number, ledger = { sales: 0 }) {
+export function markets(g: Game, week: number) {
   const e = g.economy;
   const lookup = indexFor(g, week);
   e.demand = clamp(e.demand + random(g, 9) - 4, 75, 130);
   e.rate = clamp(e.rate + random(g, 3) - 1, 14, 30);
   const baseline = e.firms.map((f) => f.sold.slice());
-  const revenue = e.firms.map(() => 0),
-    cost = e.firms.map(() => 0);
-  for (const trade of e.trades.filter((t) => t.week === week)) {
-    const buyer = lookup.ids.get(trade.to) ?? -1;
-    const seller = lookup.ids.get(trade.from) ?? -1;
-    if (seller >= 0) {
-      revenue[seller] += trade.amount ?? 0;
-      e.firms[seller].sold[trade.item] += trade.qty;
-    }
-    if (buyer >= 0) cost[buyer] += trade.amount ?? 0;
-  }
-  clearMarkets(g, week, revenue, cost, ledger);
+  for (const f of e.firms) settle(f.book);
+  clearMarkets(g, week);
   e.firms.forEach((f, i) => {
-    const sales = revenue[i];
-    const payroll = lookup.staff[i].payroll;
-    const profit =
-      sales -
-      cost[i] -
-      payroll -
-      Math.ceil((f.debt * e.rate) / 10000) -
-      Math.round(sales * (f.ceo.strategy === "堅実経営" ? 0.3 : 0.35));
-    f.assets = Math.max(0, f.assets + profit);
+    const b = f.book;
+    post(b, A.Wages, A.Cash, lookup.staff[i].payroll);
+    post(b, A.Interest, A.Cash, Math.ceil((f.debt * e.rate) / 10000));
+    post(b, A.Admin, A.Cash, f.plants);
+    post(
+      b,
+      A.Research,
+      A.Cash,
+      f.plants * (f.ceo.strategy === "技術重視" ? 2 : 1),
+    );
+    post(b, A.Ads, A.Cash, f.ceo.strategy === "販路重視" ? f.plants : 0);
+    if (!b.equipment.length && b.balance[A.Cash] >= 1040 * f.plants)
+      invest(b, 1040 * f.plants);
+    const { sales, net: profit } = closeBook(b, week, true);
+    f.assets = assets(b.balance);
+    f.debt = -b.balance[A.Loan];
     f.price = Math.max(1, f.price + Math.sign(profit) + random(g, 7) - 3);
     if (week % 13 === 0 && profit > 0)
       f.tech = Math.min(100, f.tech + (f.ceo.strategy === "技術重視" ? 2 : 1));
@@ -261,7 +270,7 @@ export function ipo(g: Game) {
   }
   if (!e.proceeds) throw Error("投資余力が不足しています");
   e.listed = g.week;
-  g.cash += e.proceeds;
+  playerPost(g, A.Cash, A.Capital, e.proceeds);
 }
 export function managerOf(g: Game, id: number) {
   return g.economy.groups.find((a) => a.manager === id);

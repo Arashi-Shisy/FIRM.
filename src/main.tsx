@@ -1,4 +1,5 @@
-﻿import { World } from "./features/World";
+﻿import { cashPlan } from "./engine/accounting";
+import { World } from "./features/World";
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import { createRoot } from "react-dom/client";
@@ -204,7 +205,7 @@ function App() {
     close();
   }
   async function next() {
-    if (!g || busy) return;
+    if (!g || busy || g.book?.failed) return;
     setBusy(true);
     try {
       const { state, json } = await run({ kind: "next", state: g });
@@ -222,7 +223,14 @@ function App() {
         <Home open={open} />
       ) : (
         <SessionContext.Provider
-          value={{ g, open, go, dispatch: (c) => commit(apply(g, c)) }}
+          value={{
+            g,
+            open,
+            go,
+            dispatch: (c) => {
+              if (!g.book?.failed) commit(apply(g, c));
+            },
+          }}
         >
           <div inert={busy}>
             <header>
@@ -232,7 +240,11 @@ function App() {
               <CalendarDays />
               <small>{calendar(g.week)}</small> 第 {g.week} 週{" "}
               <strong>{money(g.cash)}</strong>
-              <button className="primary" disabled={busy} onClick={next}>
+              <button
+                className="primary"
+                disabled={busy || !!g.book?.failed}
+                onClick={next}
+              >
                 <Play />
                 {busy ? "計算中…" : "次週へ"}
               </button>
@@ -268,14 +280,21 @@ function App() {
                   <Icon />
                   {titles[page]}
                 </h1>
+                {g.book?.failed && (
+                  <p className="warn" role="alert">
+                    第{g.book.failed}
+                    週に資金不足で倒産しました。財務・銀行から最終決算を確認できます。
+                  </p>
+                )}
                 {error && (
                   <p role="alert" className="warn">
                     {error}
                   </p>
                 )}
-                {g.cash < 0 && (
+                {!g.book?.failed && cashPlan(g).forecast < 0 && (
                   <p className="warn">
-                    資金不足です。財務・銀行から借り入れできます。
+                    今週の決済・給与・利息を差し引くと資金不足です。週末に現金が不足すると倒産します。
+                    <button onClick={() => go(5)}>資金計画を確認</button>
                   </p>
                 )}
                 {page === 8 ? (

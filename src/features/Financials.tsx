@@ -1,0 +1,279 @@
+﻿import { useState } from "react";
+import {
+  A,
+  assets,
+  cashPlan,
+  liabilities,
+  equity,
+  metrics,
+  playerBook,
+  statements,
+  type Period,
+  type Statement,
+} from "../engine/accounting";
+import { Chart, Panel, Table, useGame, money } from "../components/ui";
+import { calendar } from "../engine/economy";
+
+function lines(
+  r: Statement,
+  tab: number,
+  prior?: Statement,
+): Record<string, number | null> {
+  const { start, end, d } = r;
+  switch (tab) {
+    case 0:
+      return {
+        売上高: r.sales,
+        売上原価: d[A.Cost],
+        売上総利益: r.gross,
+        人件費: d[A.Wages],
+        研究開発費: d[A.Research],
+        広告宣伝費: d[A.Ads],
+        減価償却費: d[A.Depreciation],
+        棚卸評価損: d[A.Loss],
+        その他販管費: d[A.Admin],
+        営業利益: r.operating,
+        支払利息: d[A.Interest],
+        "経常利益・税引前利益": r.ordinary,
+        法人税: d[A.Tax],
+        当期純利益: r.net,
+      };
+    case 1:
+      return {
+        現金及び預金: end[A.Cash],
+        売掛金: end[A.Receivable],
+        棚卸資産: end[A.Inventory],
+        固定資産: end[A.Plant],
+        資産合計: assets(end),
+        買掛金: -end[A.Payable],
+        未払金: -end[A.Unpaid],
+        借入金: -end[A.Loan],
+        負債合計: liabilities(end),
+        資本金: -end[A.Capital],
+        利益剰余金: -end[A.Retained],
+        純資産合計: equity(end),
+        "負債・純資産合計": equity(end) + liabilities(end),
+      };
+    case 2:
+      return {
+        期首現金残高: start[A.Cash],
+        当期純利益: r.net,
+        減価償却費: d[A.Depreciation],
+        "売掛金の増減（増加は−）": -d[A.Receivable],
+        "棚卸資産の増減（増加は−）": -d[A.Inventory],
+        買掛金等の増減: -d[A.Payable] - d[A.Unpaid],
+        営業活動によるCF: r.operatingCF,
+        "投資活動によるCF（設備）": r.investingCF,
+        "借入・元本返済": -d[A.Loan],
+        増資: -d[A.Capital],
+        配当金: -d[A.Dividend],
+        財務活動によるCF: r.financingCF,
+        現金増減額: d[A.Cash],
+        期末現金残高: end[A.Cash],
+      };
+    default:
+      return metrics(r, prior);
+  }
+}
+function periodName(r: Statement, span: Period) {
+  const year = 2026 + Math.floor((r.first - 1) / 52);
+  const weeks = r.last - r.first + 1;
+  return span === 1
+    ? r.first <= 0
+      ? "開始" + (1 - r.first) + "週前"
+      : "第" + r.first + "週"
+    : (span === 13 ? calendar(r.first) : year + "年度") + "（" + weeks + "週）";
+}
+const format = (n?: number | null) =>
+  n == null
+    ? "—"
+    : (n || 0).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
+export function Financials({ company = -1 }: { company?: number }) {
+  const { g } = useGame();
+  const [span, setSpan] = useState<Period>(1),
+    [tab, select] = useState(0),
+    [week, pick] = useState<number>(),
+    [peer, compare] = useState(company < 0 ? 0 : -1),
+    [query, search] = useState(""),
+    [trend, plot] = useState("");
+  const book = g.book ?? playerBook(g);
+  const reports = (i: number) =>
+    i < 0
+      ? statements(book, span, g.week)
+      : statements(g.economy.firms[i].book, span);
+  const series = reports(company),
+    others = reports(peer);
+  const index = Math.max(
+    0,
+    series.findIndex((r) => r.first === week),
+  );
+  const r = series[index];
+  if (!r)
+    return (
+      <Panel title="財務諸表">
+        <article>最初の週次決算後に表示します。</article>
+      </Panel>
+    );
+  const name = (i: number) => (i < 0 ? g.name : g.companies[i].name);
+  const other = others.findIndex(
+    (x) => x.first === r.first && x.last === r.last,
+  );
+  const values = (data: Statement[], i: number) =>
+    i >= 0 && data[i] ? lines(data[i], tab, data[i + 1]) : undefined;
+  const current = lines(r, tab, series[index + 1]),
+    previous = values(series, index + 1),
+    comparison = values(others, other);
+  const field = trend in current ? trend : Object.keys(current)[0];
+  const candidates = [-1, ...g.companies.map((_, i) => i)].filter(
+    (i) => i !== company && name(i).includes(query.trim()),
+  );
+  const trendData = series
+    .slice(index, index + 13)
+    .map((x, i) => ({ r: x, v: lines(x, tab, series[index + i + 1])[field] }));
+  const missing = trendData.findIndex((p) => p.v == null);
+  const points = trendData
+    .slice(0, missing < 0 ? trendData.length : missing)
+    .reverse();
+  return (
+    <Panel title={name(company) + "　｜　財務諸表（万円）"}>
+      <div className="tabs">
+        {["損益計算書", "貸借対照表", "キャッシュフロー", "経営指標"].map(
+          (n, i) => (
+            <button
+              key={n}
+              className={tab === i ? "on" : ""}
+              onClick={() => select(i)}
+            >
+              {n}
+            </button>
+          ),
+        )}
+      </div>
+      <div className="directory">
+        <select
+          aria-label="集計単位"
+          value={span}
+          onChange={(e) => {
+            setSpan(+e.target.value as Period);
+            pick(undefined);
+          }}
+        >
+          <option value="1">週次</option>
+          <option value="13">四半期</option>
+          <option value="52">年度</option>
+        </select>
+        <select
+          aria-label="対象期間"
+          value={r.first}
+          onChange={(e) => pick(+e.target.value)}
+        >
+          {series.map((x) => (
+            <option key={x.first} value={x.first}>
+              {periodName(x, span)}
+              {x.last === g.week ? "・未決算" : ""}
+            </option>
+          ))}
+        </select>
+        <input
+          type="search"
+          aria-label="比較企業を検索"
+          placeholder="比較企業を検索"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select
+          aria-label="比較企業"
+          value={peer}
+          onChange={(e) => compare(+e.target.value)}
+        >
+          {[...new Set([peer, ...candidates.slice(0, 15)])].map((i) => (
+            <option value={i} key={i}>
+              {name(i)}
+            </option>
+          ))}
+        </select>
+        <small>候補 {candidates.length} 社（先頭15社）</small>
+      </div>
+      <Table
+        titles={[
+          "項目",
+          "対象期",
+          "前期",
+          name(peer).replace(/\s/g, "　") + "（同期間）",
+        ].join(" ")}
+        rows={Object.entries(current).map(([label, value]) => [
+          <button
+            type="button"
+            className={field === label ? "on" : ""}
+            onClick={() => plot(label)}
+          >
+            {label}
+          </button>,
+          <b>{format(value)}</b>,
+          format(previous?.[label]),
+          format(comparison?.[label]),
+        ])}
+      />
+      <article>
+        <small>
+          項目を選択すると推移を表示します。期間が異なる比較先や算出できない値は「—」で表示します。
+          {tab === 3 &&
+            "利益率・回転率は対象期間の実績で、年換算はしていません。"}
+        </small>
+      </article>
+      <h3>
+        {field}　{format(current[field])}
+      </h3>
+      {points.length > 1 && points.every((p) => p.v != null) ? (
+        <Chart
+          data={points.map((p) => p.v!)}
+          labels={[
+            periodName(points[0].r, span) + "　" + format(points[0].v),
+            periodName(r, span) + "　" + format(current[field]),
+          ]}
+        />
+      ) : (
+        <article>連続した実績が2期以上あるとグラフを表示します。</article>
+      )}
+    </Panel>
+  );
+}
+export function Capital() {
+  const { g, dispatch } = useGame();
+  const b = g.book ?? playerBook(g),
+    count = b.equipment.length;
+  const { payable, receivable, forecast } = cashPlan(g);
+  return (
+    <Panel title="資金計画・設備投資">
+      <article>
+        回収予定 {money(receivable)}　支払予定 {money(payable)}
+        　給与・利息支払後の見込残高 <b>{money(forecast)}</b>
+        <p className={forecast < 0 ? "warn" : ""}>
+          週末に現金が不足すると、黒字でも倒産します。見込残高には今週の取引・税金を含みません。
+        </p>
+        <p>
+          生産設備 {count} / 5 台　1台あたり各生産ユニットの週産上限
+          +2個、260週にわたり毎週1万円を償却します。
+        </p>
+        <button
+          disabled={!!b.failed || g.cash < 260 || count >= 5}
+          onClick={() => dispatch({ type: "invest" })}
+        >
+          設備投資（260万円）
+        </button>
+        <button
+          disabled={
+            !!b.failed ||
+            !g.economy.listed ||
+            g.cash < 10 ||
+            -b.balance[A.Retained] - b.delta[A.Dividend] < 10
+          }
+          onClick={() => dispatch({ type: "dividend" })}
+        >
+          配当（10万円）
+        </button>
+        <p>配当には上場と10万円以上の利益剰余金・現預金が必要です。</p>
+      </article>
+    </Panel>
+  );
+}

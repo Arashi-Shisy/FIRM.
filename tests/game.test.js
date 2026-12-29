@@ -1,4 +1,5 @@
-﻿import { apply, restore, nextWeek } from "../src/engine/index.ts";
+﻿import { A, playerPost } from "../src/engine/accounting.ts";
+import { apply, restore, nextWeek } from "../src/engine/index.ts";
 import {
   world,
   assign,
@@ -134,12 +135,20 @@ test("全50カテゴリの材料は自社製品と共通で旧入力に依存し
 });
 test("複数材料が揃うまで消費せず、最少の材料に合わせて生産", () => {
   const { g, add } = setup();
-  let p = { name: "PC", category: "ノートPC", own: true, input: 3 };
+  let p = {
+    price: 21,
+    q: 60,
+    name: "PC",
+    category: "ノートPC",
+    own: true,
+    input: 3,
+  };
   let item = g.items.push(p) - 1;
   add(1, { item });
   g.items[0].qty = 5;
   advance(g);
   assert.equal(g.items[0].qty, 5);
+  playerPost(g, A.Inventory, A.Cash, 4 * g.items[4].price);
   g.items[4].qty = 4;
   assert.equal(capacity(g, p), 2);
   advance(g);

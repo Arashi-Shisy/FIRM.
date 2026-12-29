@@ -73,6 +73,14 @@ try {
   await p.waitForSelector(".chain svg g path");
   await p.waitForSelector("header button:not([disabled])");
   await click("財務・銀行");
+  await click("貸借対照表");
+  await p.getByText("負債・純資産合計", { exact: true }).first().waitFor();
+  await click("キャッシュフロー");
+  await p.getByLabel("集計単位").selectOption("13");
+  await p.getByText("期末現金残高", { exact: true }).first().waitFor();
+  await click("経営指標");
+  await p.getByLabel("集計単位").selectOption("52");
+  await p.getByText("ROIC (%)", { exact: true }).first().waitFor();
   await click("借り入れる");
   await p.fill("[name=amount]", "100");
   await click("確定");
@@ -140,6 +148,8 @@ try {
   const company = p.locator(".content table").nth(1).locator("button").nth(1);
   const name = await company.innerText();
   await company.click();
+  await click("貸借対照表");
+  await p.getByText("資産合計", { exact: true }).first().waitFor();
   await p.getByText(name + "　取引履歴", { exact: false }).waitFor();
   assert.equal(
     await p.evaluate(() =>
@@ -149,6 +159,12 @@ try {
   );
   await click("サプライチェーン");
   await p.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("財務・銀行");
+  await click("キャッシュフロー");
+  await p.getByLabel("比較企業を検索").fill(name);
+  await p.getByLabel("比較企業", { exact: true }).selectOption({ label: name });
+  await click("期末現金残高");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   assert.deepEqual(errors, []);
 } finally {

@@ -1,4 +1,6 @@
-﻿import { useState } from "react";
+﻿import { carrying } from "../engine/accounting";
+import { Financials, Capital } from "./Financials";
+import { useState } from "react";
 import { Directory } from "../components/Directory";
 import { ProductMarkets } from "./ProductMarkets";
 import { Personnel } from "./Personnel";
@@ -127,6 +129,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
             }
             <aside />
             <button
+              disabled={!!g.book?.failed}
               onClick={
                 [() => go(1), () => open({ kind: "team" }), () => go(2), next][
                   needs
@@ -146,7 +149,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                       [
                         "現預金",
                         "前週売上",
-                        "前週収支",
+                        last && !last.accrual ? "前週収支" : "前週純利益",
                         "従業員",
                         "企業ブランド",
                       ][i]
@@ -248,7 +251,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               p.qty || 0,
               money(p.price),
               p.cost ? money(p.cost) : "—",
-              money(Math.round((p.qty || 0) * (p.value ?? p.price))),
+              money(carrying(p)),
               <Rating value={p.q} />,
               <Rating value={p.qty ? p.quality : undefined} />,
               <Rating value={p.batch} />,
@@ -314,6 +317,8 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     case 5:
       return (
         <>
+          <Financials />
+          <Capital />
           <Panel title="銀行">
             <article>
               現預金　{money(g.cash)}　借入残高　{money(g.debt)}　週利
@@ -322,7 +327,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               <label>
                 借入先（完済後に変更可）
                 <select
-                  disabled={g.debt > 0}
+                  disabled={g.debt > 0 || !!g.book?.failed}
                   value={g.economy.bank}
                   onChange={(e) =>
                     dispatch({ type: "lender", id: +e.target.value })
@@ -337,11 +342,17 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               </label>
               <button
                 className="primary"
+                disabled={!!g.book?.failed}
                 onClick={() => open({ kind: "loan" })}
               >
                 借り入れる
               </button>
-              <button onClick={() => open({ kind: "repay" })}>返済する</button>
+              <button
+                disabled={!!g.book?.failed}
+                onClick={() => open({ kind: "repay" })}
+              >
+                返済する
+              </button>
             </article>
           </Panel>
           <Panel
@@ -351,10 +362,12 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
             }
           >
             <Table
-              titles="週 売上 給与 利息 収支 期末現金"
+              titles="週 売上 給与 利息 純利益 期末現金"
               rows={history.map((x) => [
                 x.week,
-                ...[x.sales, x.wages, x.interest, x.net, x.cash].map(money),
+                ...[x.sales, x.wages, x.interest].map(money),
+                x.accrual ? money(x.net) : "—",
+                money(x.cash),
               ])}
             />
           </Panel>
@@ -370,7 +383,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                 x.week +
                 " 週　売上 " +
                 money(x.sales) +
-                "　収支 " +
+                (x.accrual ? "　純利益 " : "　収支 ") +
                 money(x.net)
               }
             >

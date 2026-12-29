@@ -1,4 +1,5 @@
-﻿import test from "node:test";
+﻿import { statements, A } from "../src/engine/accounting.ts";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { world, apply, advance, restore, skill } from "../src/engine/index.ts";
 import { calendar, limit, multiplier } from "../src/engine/economy.ts";
@@ -62,11 +63,16 @@ test("IPO条件・資金調達・二重上場防止", () => {
   const g = staffed();
   assert.throws(() => apply(g, { type: "ipo" }));
   for (let i = 0; i < 13; i++) advance(g);
-  g.cash = 1000;
+  const before = g.cash;
   g.history[12].sales = 300;
   const listed = apply(g, { type: "ipo" });
-  assert.equal(listed.cash, 1000 + listed.economy.proceeds);
-  assert.ok(listed.cash > 1000);
+  assert.equal(listed.cash, before + listed.economy.proceeds);
+  assert.ok(listed.cash > before);
+  const [statement] = statements(listed.book, 1, listed.week);
+  assert.equal(statement.financingCF, listed.economy.proceeds);
+  assert.equal(statement.d[A.Capital], -listed.economy.proceeds);
+  assert.equal(statement.sales, 0);
+  assert.equal(statement.net, 0);
   assert.throws(() => apply(listed, { type: "ipo" }));
 });
 test("引き抜き、評価、昇給、再ロード", () => {

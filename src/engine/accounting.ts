@@ -1,0 +1,303 @@
+﻿import type { Game, Item } from "./types";
+
+// Signed trial balance, in whole 万円. Debits are positive, credits negative.
+// Indices are persisted. Changing their order or Count requires a save migration.
+export enum A {
+  Cash,
+  Receivable,
+  Inventory,
+  Plant,
+  Payable,
+  Unpaid,
+  Loan,
+  Capital,
+  Retained,
+  Sales,
+  Cost,
+  Wages,
+  Research,
+  Ads,
+  Depreciation,
+  Admin,
+  Interest,
+  Tax,
+  Dividend,
+  Loss,
+  Count,
+}
+export interface Book {
+  balance: number[];
+  delta: number[];
+  // Rows contain movements followed by the first and last included week.
+  weeks: number[][];
+  quarters: number[][];
+  equipment: [number, number][];
+  stock: Record<number, [number, number]>;
+  failed?: number;
+}
+const zeros = (): number[] => Array(A.Count).fill(0);
+export function openBook(
+  cash: number,
+  debt: number,
+  inventory = 0,
+  plant = 0,
+  capital = cash + inventory + plant - debt,
+): Book {
+  const balance = zeros();
+  balance[A.Cash] = cash;
+  balance[A.Inventory] = inventory;
+  balance[A.Plant] = plant;
+  balance[A.Loan] = -debt;
+  balance[A.Capital] = -capital;
+  balance[A.Retained] = capital + debt - cash - inventory - plant;
+  return {
+    balance,
+    delta: zeros(),
+    weeks: [],
+    quarters: [],
+    equipment: plant ? [[plant, 260]] : [],
+    stock: {},
+  };
+}
+export function carrying(p: Item) {
+  return p.qty
+    ? (p.book ?? Math.round(p.qty * (p.value ?? p.cost ?? p.price)))
+    : 0;
+}
+export function playerBook(g: Game) {
+  return openBook(
+    g.cash,
+    g.debt,
+    g.items.reduce((v, p) => v + carrying(p), 0),
+    0,
+    1000 + g.economy.proceeds,
+  );
+}
+export function post(b: Book, dr: A, cr: A, n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw Error("仕訳金額が不正です");
+  b.balance[dr] += n;
+  b.balance[cr] -= n;
+  b.delta[dr] += n;
+  b.delta[cr] -= n;
+}
+export function playerPost(g: Game, dr: A, cr: A, n: number) {
+  const b = (g.book ??= playerBook(g));
+  post(b, dr, cr, n);
+  g.cash = b.balance[A.Cash];
+  g.debt = -b.balance[A.Loan] || 0;
+}
+export const liabilities = (v: number[]) =>
+  0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
+export function cashPlan(g: Game) {
+  const wages = g.people.reduce((n, p) => n + (p.hired ? p.salary : 0), 0);
+  const interest = Math.ceil(
+    (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
+  );
+  const receivable = g.book?.balance[A.Receivable] ?? 0;
+  const payable = 0 - (g.book?.balance[A.Payable] ?? 0);
+  return {
+    wages,
+    interest,
+    receivable,
+    payable,
+    forecast: g.cash + receivable - payable - wages - interest,
+  };
+}
+export function settle(b: Book) {
+  post(b, A.Cash, A.Receivable, b.balance[A.Receivable]);
+  post(b, A.Payable, A.Cash, -b.balance[A.Payable]);
+}
+export function invest(b: Book, amount: number) {
+  post(b, A.Plant, A.Cash, amount);
+  b.equipment.push([amount, 260]);
+}
+export function withdraw(p: Item, n: number) {
+  const total = carrying(p);
+  const cost = Math.round((total * n) / p.qty!);
+  p.book = total - cost;
+  p.qty = p.qty! - n;
+  return cost;
+}
+export function sell(
+  g: Game,
+  p: Item,
+  n: number,
+  amount: number,
+  credit = false,
+) {
+  if (!n) return;
+  playerPost(g, credit ? A.Receivable : A.Cash, A.Sales, amount);
+  playerPost(g, A.Cost, A.Inventory, withdraw(p, n));
+}
+// NPC stock uses the same moving average method. Internal transfers keep
+// the carrying amount in inventory until a sale to an outside party.
+export function put(b: Book, id: number, n: number, cost: number) {
+  if (!n) return;
+  const lot = (b.stock[id] ??= [0, 0]);
+  lot[0] += n;
+  lot[1] += cost;
+}
+export function take(b: Book, id: number, n: number) {
+  if (!n) return 0;
+  const lot = b.stock[id];
+  if (!lot || lot[0] < n) throw Error("棚卸数量が不足しています");
+  const cost = Math.round((lot[1] * n) / lot[0]);
+  lot[0] -= n;
+  lot[1] -= cost;
+  if (!lot[0]) delete b.stock[id];
+  return cost;
+}
+export function ship(
+  b: Book,
+  id: number,
+  n: number,
+  amount: number,
+  credit: boolean,
+) {
+  post(b, credit ? A.Receivable : A.Cash, A.Sales, amount);
+  post(b, A.Cost, A.Inventory, take(b, id, n));
+}
+export const assets = (v: number[]) =>
+  v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant];
+export const equity = (v: number[]) => -v[A.Capital] - v[A.Retained];
+export function earnings(v: number[]) {
+  const sales = -v[A.Sales] || 0,
+    gross = sales - v[A.Cost];
+  const operating =
+    gross -
+    v[A.Wages] -
+    v[A.Research] -
+    v[A.Ads] -
+    v[A.Depreciation] -
+    v[A.Admin] -
+    v[A.Loss];
+  const ordinary = operating - v[A.Interest];
+  return { sales, gross, operating, ordinary, net: ordinary - v[A.Tax] };
+}
+
+function append(
+  rows: number[][],
+  d: number[],
+  week: number,
+  span: number,
+  limit: number,
+) {
+  const last = rows.at(-1);
+  if (
+    !last ||
+    Math.floor((last[A.Count] - 1) / span) !== Math.floor((week - 1) / span)
+  ) {
+    rows.push([...d.slice(0, A.Count), week, week]);
+    if (rows.length > limit) rows.shift();
+  } else {
+    for (let i = 0; i < A.Count; i++) last[i] += d[i];
+    last[A.Count + 1] = week;
+  }
+}
+export function closeBook(b: Book, week: number, npc = false) {
+  for (const lot of b.equipment) {
+    const charge = Math.round(lot[0] / lot[1]);
+    post(b, A.Depreciation, A.Plant, charge);
+    lot[0] -= charge;
+    lot[1]--;
+  }
+  b.equipment = b.equipment.filter((x) => x[1] > 0);
+  const tax = Math.max(0, Math.floor(earnings(b.delta).ordinary * 0.2));
+  post(b, A.Tax, A.Cash, tax);
+  const short = -b.balance[A.Cash];
+  if (short > 0) {
+    // A working capital loan for NPCs. A failed player leaves unpaid bills.
+    post(b, A.Cash, npc ? A.Loan : A.Unpaid, short);
+    if (!npc) b.failed = week;
+  }
+  const result = earnings(b.delta);
+  append(b.weeks, b.delta, week, 1, 104);
+  append(b.quarters, b.delta, week, 13, 40);
+  b.balance[A.Retained] += b.delta[A.Dividend] - result.net;
+  b.balance.fill(0, A.Sales);
+  b.delta = zeros();
+  if (b.balance.reduce((a, v) => a + v, 0) !== 0 || b.balance[A.Inventory] < 0)
+    throw Error("貸借残高の不一致");
+  return result;
+}
+export type Period = 1 | 13 | 52;
+export function statements(b: Book, span: Period, current?: number) {
+  const rows: number[][] = [];
+  for (const d of span === 1 ? b.weeks : b.quarters) {
+    append(rows, d, d[A.Count], span, 104);
+    rows.at(-1)![A.Count + 1] = d[A.Count + 1];
+  }
+  if (current != null && (b.delta.some(Boolean) || !rows.length))
+    append(rows, b.delta, current, span, 105);
+  else if (current == null && b.delta.some(Boolean))
+    throw Error("未決算の週を指定してください");
+  const balance = b.balance.slice();
+  if (current != null)
+    balance[A.Retained] += b.delta[A.Dividend] - earnings(b.delta).net;
+  balance.fill(0, A.Sales);
+  const reports = rows.reverse().map((d) => {
+    const first = d[A.Count],
+      last = d[A.Count + 1];
+    const end = balance.slice();
+    const pl = earnings(d);
+    for (let i = 0; i < A.Sales; i++) balance[i] -= d[i];
+    balance[A.Retained] += pl.net - d[A.Dividend];
+    const start = balance.slice();
+    const operatingCF =
+      pl.net +
+      d[A.Depreciation] -
+      d[A.Receivable] -
+      d[A.Inventory] -
+      d[A.Payable] -
+      d[A.Unpaid];
+    const investingCF = 0 - d[A.Plant] - d[A.Depreciation];
+    const financingCF = 0 - d[A.Loan] - d[A.Capital] - d[A.Dividend];
+    if (start[A.Cash] + operatingCF + investingCF + financingCF !== end[A.Cash])
+      throw Error("現金残高の不一致");
+    return {
+      first,
+      last,
+      start,
+      end,
+      d,
+      ...pl,
+      operatingCF,
+      investingCF,
+      financingCF,
+    };
+  });
+  return reports;
+}
+export type Statement = ReturnType<typeof statements>[number];
+const ratio = (a: number, b: number, k = 100) => (b > 0 ? (a * k) / b : null);
+export function metrics(r: Statement, prior?: Statement) {
+  const { sales, gross, operating, net, start, end, d } = r;
+  const capital = (x: number[]) => equity(x) - x[A.Loan] - x[A.Cash];
+  const avg = (fn: (x: number[]) => number) => (fn(start) + fn(end)) / 2;
+  return {
+    "売上成長率 (%)":
+      prior && r.last - r.first === prior.last - prior.first
+        ? ratio(sales - prior.sales, prior.sales)
+        : null,
+    "売上総利益率 (%)": ratio(gross, sales),
+    "営業利益率 (%)": ratio(operating, sales),
+    "純利益率 (%)": ratio(net, sales),
+    "ROE (%)": ratio(net, avg(equity)),
+    "ROA (%)": ratio(net, avg(assets)),
+    "ROIC (%)": ratio(operating * 0.8, avg(capital)),
+    "自己資本比率 (%)": ratio(equity(end), assets(end)),
+    "流動比率 (%)": ratio(
+      assets(end) - end[A.Plant],
+      -end[A.Payable] - end[A.Unpaid],
+    ),
+    "D/Eレシオ (倍)": ratio(-end[A.Loan], equity(end), 1),
+    "在庫回転率 (回)": ratio(
+      d[A.Cost],
+      avg((x) => x[A.Inventory]),
+      1,
+    ),
+    "総資産回転率 (回)": ratio(sales, avg(assets), 1),
+    "フリーCF (万円)": r.operatingCF + r.investingCF,
+    "EBITDA (万円)": operating + d[A.Depreciation],
+  };
+}

@@ -310,11 +310,13 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           buy: !!buy,
           count,
           margin,
+          credit: f.get("settle") === "credit",
           label:
             companies[company].name +
             " / " +
             p.name +
-            (buy ? " 仕入" : " 売却"),
+            (buy ? " 仕入" : " 売却") +
+            (f.get("settle") === "credit" ? "（翌週決済）" : ""),
         };
       case 3: {
         const list = ids(f);
@@ -399,6 +401,15 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             }}
           />
           {itemSelect("品目")}
+          <label>
+            決済条件
+            <select name="settle">
+              <option value="cash">即時決済</option>
+              <option value="credit">
+                翌週決済（{buy ? "買掛金" : "売掛金"}）
+              </option>
+            </select>
+          </label>
           <label>
             {buy ? "仕入先（生産企業）" : "売却先（買取企業）"}　
             {candidates.length}社
