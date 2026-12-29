@@ -29,7 +29,30 @@ function detach(g: Game, id: number) {
   if (office) office.manager = null;
   g.people[id].unit = null;
 }
-export function minimum(g: Game, id: number, job: number) {
+function leaveFirm(g: Game, id: number, employer: number) {
+  const b = g.economy.firms[employer].business!;
+  for (const u of b.units)
+    if (u.ids.includes(id)) {
+      u.ids = u.ids.filter((i) => i !== id);
+      if (
+        !u.ids.length &&
+        u.task &&
+        employer !== g.controlledId &&
+        u.role !== 0
+      )
+        u.vacancy = u.task;
+      syncStaff(u);
+    }
+  for (const a of b.groups) if (a.manager === id) a.manager = null;
+}
+export function minimum(
+  g: Game,
+  id: number,
+  job: number,
+  destination: number | null = null,
+) {
+  const target =
+    destination == null ? undefined : g.economy.firms[destination].business;
   const p = g.economy.profiles[id],
     salary = g.people[id].salary;
   const prospects =
@@ -45,23 +68,45 @@ export function minimum(g: Game, id: number, job: number) {
     salary +
       premium -
       (job === p.preference ? 1 : 0) -
-      Math.floor(g.brand / 40) -
-      Number(!!g.economy.listed),
+      Math.floor((target?.brand ?? g.brand) / 40) -
+      Number(!!(target ? target.listed : g.economy.listed)),
   );
 }
-export function join(g: Game, id: number, salary: number, job: number) {
+export function join(
+  g: Game,
+  id: number,
+  salary: number,
+  job: number,
+  destination: number | null = null,
+) {
   const person = g.people[id],
     p = g.economy.profiles[id];
-  if (person.hired || p.retired || p.founder) throw Error("採用対象外です");
-  if (!Number.isInteger(salary) || salary < minimum(g, id, job))
+  if (
+    (destination == null ? person.hired : p.employer === destination) ||
+    p.retired ||
+    p.founder
+  )
+    throw Error("採用対象外です");
+  if (!Number.isInteger(salary) || salary < minimum(g, id, job, destination))
     throw Error("提示条件を見直してください");
-  p.employer = null;
+  if (p.employer != null) leaveFirm(g, id, p.employer);
+  if (person.hired) {
+    detach(g, id);
+    p.former = true;
+  }
+  p.employer = destination;
   p.job = job;
   p.loyalty = 55;
   p.satisfaction = 75;
   person.salary = salary;
-  person.hired = true;
-  log(g, id, "自社入社・" + roles[job]);
+  person.hired = destination == null;
+  log(
+    g,
+    id,
+    (destination == null ? "自社" : g.companies[destination].name) +
+      "入社・" +
+      roles[job],
+  );
 }
 export type Action = "評価" | "昇給" | "昇進" | "降格" | "異動";
 export function personnel(g: Game, id: number, action: Action, value: number) {
@@ -145,35 +190,51 @@ export function careers(g: Game) {
     3,
     9,
   );
-  if (available.length < 40) {
-    entrant(g, null);
-    e.profiles.at(-1)!.age = 20;
-  }
-  if (
-    available.length &&
-    staffCount(g, vacancy) < e.firms[vacancy].plants * 3 + 6
-  ) {
-    const job = random(g, 6);
+  // Rotate first choice across employers. Unfilled jobs compete for the same pool.
+  for (let offset = 0; offset < e.firms.length && available.length; offset++) {
+    const company = (vacancy + offset) % e.firms.length,
+      f = e.firms[company];
+    if (company === g.controlledId || f.book.failed != null) continue;
+    const opening = f.business!.units.find((u) => u.vacancy);
+    if (!opening && (offset || staffCount(g, company) >= f.plants * 3 + 6))
+      continue;
+    const job = opening?.role ?? random(g, 6);
     const score = (id: number) =>
       g.people[id].skills[job] +
       (e.profiles[id].preference === job ? 20 : 0) -
       g.people[id].salary * 4;
-    const id = available.sort((a, b) => score(b) - score(a))[0];
-    const p = e.profiles[id];
-    const candidate = g.people[id];
+    const id = available.reduce((a, b) => (score(a) >= score(b) ? a : b));
     const offer =
       e.wage +
-      Number(e.firms[vacancy].history.at(-1)!.profit > 0) +
-      Number(job === p.preference);
-    if (offer >= candidate.salary) {
-      p.job = job;
-      p.employer = vacancy;
-      candidate.salary = offer;
-      p.satisfaction = 75;
-      p.loyalty = 55;
-      log(g, id, g.companies[vacancy].name + " 入社");
+      Number(f.history.at(-1)!.profit > 0) +
+      Number(job === e.profiles[id].preference);
+    if (offer >= minimum(g, id, job, company)) {
+      join(g, id, offer, job, company);
+      available.splice(available.indexOf(id), 1);
     }
   }
+  for (
+    let n = 0;
+    n < Math.min(1 + Math.floor(e.firms.length / 20), 40 - available.length);
+    n++
+  ) {
+    entrant(g, null);
+    e.profiles.at(-1)!.age = 20;
+  }
+  const work = new Map<number, { u: Unit; scope: Game }>(),
+    offices = new Map<number, Group>();
+  function index(scope: Game) {
+    for (const u of scope.units)
+      for (const id of u.ids) work.set(id, { u, scope });
+    for (const group of scope.economy.groups)
+      if (group.manager != null) offices.set(group.manager, group);
+  }
+  index(g);
+  for (const f of e.firms)
+    if (f.book.failed == null) {
+      const b = f.business!;
+      index({ ...g, units: b.units, economy: { ...e, groups: b.groups } });
+    }
   for (const [id, p] of e.profiles.entries()) {
     const person = g.people[id];
     if (p.retired || p.founder) continue;
@@ -183,16 +244,14 @@ export function careers(g: Game) {
         clamp(v + (p.age > 55 ? -1 : p.age < 30 ? 1 : 0)),
       );
     }
-    const office = managerOf(g, id);
-    const u = person.hired
-      ? g.units.find((u) => u.ids.includes(id))
-      : undefined;
+    const office = offices.get(id),
+      placement = work.get(id),
+      u = placement?.u;
     const working =
       office ||
-      (u?.task && !/不足|なし|解除待ち/.test(u.status || "")) ||
-      p.employer != null;
+      (u?.task && !/不足|なし|解除待ち|在庫充足|不成立/.test(u.status || ""));
     if (u) p.job = u.role;
-    if (!working && !person.hired && p.age < 65) {
+    if (!working && !person.hired && p.employer == null && p.age < 65) {
       person.salary = clamp(
         person.salary + Math.sign(e.wage - person.salary),
         2,
@@ -227,7 +286,7 @@ export function careers(g: Game) {
           p.diligence +
           50 -
           Math.abs(difficulty - person.skills[p.job])) *
-          (u ? leadership(g, u) : 1)) /
+          (u ? leadership(placement!.scope, u) : 1)) /
         25;
       if (random(g, 100) < chance) {
         if (office) p.management = clamp(p.management + 1);
@@ -240,7 +299,10 @@ export function careers(g: Game) {
       p.experience >= 52 && p.personality === "独立型" && random(g, 500) === 0;
     const quit = p.satisfaction < 35 && random(g, 10) === 0;
     const poach =
-      (!person.hired || p.experience >= 13) &&
+      p.experience >= 13 &&
+      vacancy !== g.controlledId &&
+      e.firms[vacancy].book.failed == null &&
+      e.wage + 2 >= minimum(g, id, p.job, vacancy) &&
       g.week % 4 === 0 &&
       p.employer !== vacancy &&
       random(g, 100) < 3 &&
@@ -252,6 +314,13 @@ export function careers(g: Game) {
         person.salary + Math.floor((p.loyalty + p.satisfaction) / 50);
     if (!retire && !independent && !quit && !poach) continue;
     const tracked = person.hired || p.former;
+    if (poach && !retire && !independent) {
+      join(g, id, e.wage + 2, p.job, vacancy);
+      if (tracked)
+        events.push(person.name + "　" + g.companies[vacancy].name + "へ転職");
+      continue;
+    }
+    if (p.employer != null) leaveFirm(g, id, p.employer);
     if (person.hired) {
       detach(g, id);
       person.hired = false;
@@ -265,12 +334,6 @@ export function careers(g: Game) {
     } else if (independent) {
       p.founder = person.name + "企画";
       event = "独立・" + p.founder;
-    } else if (poach) {
-      p.employer = vacancy;
-      person.salary = e.wage + 2;
-      p.satisfaction = 75;
-      p.loyalty = 50;
-      event = g.companies[vacancy].name + "へ転職";
     }
     log(g, id, event);
     if (tracked) events.push(person.name + "　" + event);

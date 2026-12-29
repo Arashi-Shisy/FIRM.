@@ -1,4 +1,11 @@
-﻿import { Directory } from "../components/Directory";
+﻿import {
+  forecast,
+  direction,
+  budgets,
+  type Effort,
+  throughput,
+} from "../engine/design";
+import { Directory } from "../components/Directory";
 import { visible, managerOf } from "../engine/economy";
 import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
@@ -269,6 +276,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const store = current?.role === 3 ? current : undefined;
   const ad = current?.role === 5 ? current : undefined;
   const dev = current?.role === 0 ? current : undefined;
+  const [focus, aim] = useState(dev?.focus ?? 0),
+    [effort, choose] = useState<Effort>(dev?.effort ?? 1);
   const groupList = Object.entries(groups).map(([key, s]) => [
     ...s.split(" "),
     ...items.filter((p) => !p.own && p.group === key).map((p) => p.name),
@@ -316,6 +325,17 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       ? selected
       : options.findIndex(Boolean);
   const p = items[item];
+  const keep =
+    dev?.item === item &&
+    (dev.focus ?? 0) === (p?.own ? 0 : focus) &&
+    (dev.effort ?? 1) === effort;
+  const spec =
+    role === 0 && p
+      ? forecast(p, skill(g, unit), focus, effort, keep ? dev : undefined)
+      : undefined;
+  const weeks = spec
+    ? Math.ceil((100 - (keep ? (dev?.progress ?? 0) : 0)) / spec.step)
+    : 0;
   const [count, setCount] = useState(trade?.count ?? 10),
     [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
@@ -336,8 +356,15 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       case 0:
         if (!p) throw Error("更新できる自社製品がありません");
         return p.own
-          ? { role, item, label: p.name + " 改良" }
-          : { role, item, name, label: name + " 開発" };
+          ? { role, item, effort, label: p.name + " 改良" }
+          : {
+              role,
+              item,
+              name,
+              focus,
+              effort,
+              label: name + " 開発・" + direction(focus),
+            };
       case 1:
         return { role, item, label: p.name + " 生産" };
       case 2:
@@ -421,16 +448,77 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               : "先に自社製品を開発してください"}
           </p>
           {dev && !!dev.progress && (
-            <p className={item !== dev.item ? "warn" : ""}>
-              {item === dev.item
+            <p className={!keep ? "warn" : ""}>
+              {keep
                 ? "進捗 " + dev.progress + "% を引き継ぎます。"
-                : "対象を変更すると開発進捗はリセットされます。"}
+                : "対象・配分・投資を変更すると開発進捗はリセットされます。"}
             </p>
           )}
-          <p>開発費 12 万円 / 週。進捗が100%になると完了します。</p>
+          {spec && (
+            <>
+              {!p.own && (
+                <div className="design-focus">
+                  <div>
+                    <span>
+                      生産効率 <b>{Math.round(spec.efficiency * 100)}%</b>
+                    </span>
+                    <span>{direction(focus)}</span>
+                    <span>
+                      性能 <Rating value={spec.q} />
+                    </span>
+                  </div>
+                  <input
+                    aria-label="生産効率と性能の配分"
+                    aria-valuetext={direction(focus) + " " + Math.abs(focus)}
+                    type="range"
+                    name="focus"
+                    min="-5"
+                    max="5"
+                    value={focus}
+                    onChange={(e) => aim(e.target.valueAsNumber)}
+                  />
+                </div>
+              )}
+              <Select
+                name="effort"
+                label="開発投資"
+                options={budgets.map(
+                  (d) => d.name + "　" + money(d.fee) + " / 週",
+                )}
+                value={effort}
+                onChange={(i) => choose(i as Effort)}
+              />
+              <p>
+                残り約 <b>{weeks} 週</b>　開発費見込{" "}
+                <b>{money(weeks * spec.fee)}</b>
+              </p>
+              {p.own ? (
+                <p>
+                  性能 <Rating value={p.q} /> → <Rating value={spec.q} />
+                  　生産効率 {Math.round(spec.efficiency * 100)}%
+                </p>
+              ) : (
+                <p>
+                  基準価格 <b>{money(spec.price)}</b>　標準比{" "}
+                  {Math.round((spec.price / p.price) * 100)}%
+                </p>
+              )}
+            </>
+          )}
         </>
       )}
-      {role === 1 && itemSelect("生産品目")}
+      {role === 1 && (
+        <>
+          {itemSelect("生産品目")}
+          {p && (
+            <p>
+              生産効率 {Math.round((p.efficiency ?? 1) * 100)}%　材料充足時{" "}
+              {throughput(p, skill(g, unit), g.book?.equipment.length ?? 0)} 個
+              / 週
+            </p>
+          )}
+        </>
+      )}
       {role === 2 && (
         <>
           <Select

@@ -1202,3 +1202,37 @@ section:has(.statement) td {
     margin-inline: 5px;
   }
 }
+.design-focus div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.design-focus span:first-child b {
+  color: var(--production);
+}
+.design-focus span:nth-child(2) {
+  font-size: 12px;
+  color: var(--sub);
+}
+.design-focus input::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    90deg,
+    var(--production),
+    var(--line),
+    var(--development)
+  );
+  height: 5px;
+  border-radius: var(--r);
+}
+.design-focus input::-webkit-slider-thumb {
+  margin-top: -5px;
+}
+.design-focus input[type="range"] {
+  width: 100%;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--development);
+  margin: 0;
+  height: 28px;
+  touch-action: pan-y;
+}

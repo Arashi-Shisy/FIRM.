@@ -12,7 +12,17 @@ function build(g: Game, week: number) {
     count: 0,
   }));
   for (const [i, f] of g.economy.firms.entries()) {
-    for (const id of f.products) sellers[id].push(i);
+    if (f.book.failed != null) continue;
+    const outputs = new Set<number>();
+    for (const u of f.business?.units ?? []) {
+      const task = u.task ?? u.vacancy;
+      if (task?.role !== 1) continue;
+      const product = f.business!.inventory[task.item];
+      outputs.add(
+        product?.own ? categories.get(product.category!)! : task.item,
+      );
+    }
+    for (const id of outputs) sellers[id].push(i);
     for (const id of g.companies[i].buys ?? []) buyers[id].push(i);
   }
   for (const [i, p] of g.economy.profiles.entries()) {
@@ -23,7 +33,7 @@ function build(g: Game, week: number) {
     a.productivity += (g.people[i].skills[p.job] + p.motivation) / 140;
   }
   const sales = new Map<number, { count: number; qty: number }>(),
-    relations = new Map<number, number>();
+    relations = new Map<string, number>();
   for (const t of g.economy.trades) {
     if (t.week >= week) continue;
     const key = t.item * g.companies.length;
@@ -34,11 +44,8 @@ function build(g: Game, week: number) {
       v.qty += t.qty;
       sales.set(key + seller, v);
     }
-    if (t.from === g.name || t.to === g.name) {
-      const id = seller ?? ids.get(t.to);
-      if (id != null)
-        relations.set(key + id, (relations.get(key + id) ?? 0) + 1);
-    }
+    const pair = relationKey(t.from, t.to, t.item);
+    relations.set(pair, (relations.get(pair) ?? 0) + 1);
   }
   const plants = sellers.map((list) =>
     list.reduce((s, i) => s + g.economy.firms[i].plants, 0),
@@ -70,3 +77,8 @@ export function indexFor(g: Game, week = g.week) {
   cache.set(g, data);
   return data;
 }
+export function shareIndex(g: Game, index: ReturnType<typeof build>) {
+  cache.set(g, index);
+}
+export const relationKey = (a: string, b: string, item: number) =>
+  JSON.stringify(a < b ? [a, b, item] : [b, a, item]);

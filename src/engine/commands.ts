@@ -1,4 +1,12 @@
-﻿import { A, invest, openBook, playerBook, playerPost } from "./accounting";
+﻿import { initializeBusinesses, firmState } from "./business";
+import {
+  assets,
+  A,
+  invest,
+  openBook,
+  playerBook,
+  playerPost,
+} from "./accounting";
 import { upgradeMarkets, upgradeCatalog } from "./exchange";
 import { syncStaff, join, personnel, organize, type Action } from "./careers";
 import { genderFor, managerOf, initialize, ipo, type Group } from "./economy";
@@ -9,6 +17,13 @@ export function assign(g: Game, u: Unit, t: Task) {
   if (!u.ids.length) throw Error("先にメンバーを配属してください");
   if (u.task) throw Error("先に割当を解除してください");
   if (t.role !== u.role) throw Error("部門が異なります");
+  if (
+    t.role === 0 &&
+    (![0, 1, 2].includes(t.effort ?? 1) ||
+      !Number.isInteger(t.focus ?? 0) ||
+      Math.abs(t.focus ?? 0) > 5)
+  )
+    throw Error("開発方針を確認してください");
   if (t.role === 2 && t.buy && g.items[t.item].own)
     throw Error("自社製品は仕入れできません");
   if (t.role === 2 && !canTrade(g, t.item, t.company, !!t.buy))
@@ -24,6 +39,7 @@ export function assign(g: Game, u: Unit, t: Task) {
   if (t.role === 1 && !g.items[t.item].mat && !g.items[t.item].own)
     throw Error("自社製品を指定してください");
   if (t.role === 3 && !t.list.length) throw Error("商品を選択してください");
+  delete u.vacancy;
   u.task = { ...t };
   u.status = "次週から稼働";
 }
@@ -76,7 +92,91 @@ function relocate(
       : a;
   });
 }
+// Project the selected company's roster only on interactive commands.
 export function apply(state: Game, c: Command): Game {
+  const id = state.controlledId ?? state.companies.length;
+  if (id === state.companies.length) return applyLocal(state, c);
+  const f = state.economy.firms[id];
+  if (!f?.business || f.book.failed != null)
+    throw Error("経営対象を確認してください");
+  const b = f.business;
+  if (c.type === "hire") {
+    const draft = structuredClone(state);
+    join(
+      draft,
+      c.id,
+      c.salary ?? draft.people[c.id].salary,
+      c.job ?? draft.economy.profiles[c.id].preference,
+      id,
+    );
+    return draft;
+  }
+  const view = firmState(state, id);
+  const units = new Map<number, string>();
+  for (const u of b.units) for (const i of u.ids) units.set(i, u.name);
+  const known = new Set(b.known);
+  view.people = state.people.map((p, i) => ({
+    ...p,
+    hired: view.economy.profiles[i].employer === id,
+    unit: units.get(i) ?? null,
+    known: known.has(i),
+  }));
+  view.economy.investors = state.economy.investors.map((x, i) => ({
+    ...x,
+    shares: b.shares?.[i] ?? 0,
+  }));
+  if (
+    (c.type === "assign" || c.type === "editTask") &&
+    c.task.role === 2 &&
+    c.task.company === id
+  )
+    throw Error("自社とは取引できません");
+  const result = applyLocal(view, c, f.history),
+    e = result.economy;
+  const firms = state.economy.firms.slice();
+  const business = {
+    ...b,
+    units: result.units,
+    groups: e.groups,
+    bank: e.bank,
+    known: result.people.flatMap((p, i) => (p.known ? [i] : [])),
+  };
+  if (e.listed)
+    Object.assign(business, {
+      listed: e.listed,
+      proceeds: e.proceeds,
+      shares: e.investors.map((x) => x.shares),
+    });
+  firms[id] = {
+    ...f,
+    business,
+    book: result.book!,
+    debt: result.debt,
+    assets: assets(result.book!.balance),
+  };
+  return {
+    ...state,
+    people: state.people.map((p, i) =>
+      p.salary === result.people[i].salary
+        ? p
+        : { ...p, salary: result.people[i].salary },
+    ),
+    economy: {
+      ...state.economy,
+      firms,
+      profiles: e.profiles,
+      investors: state.economy.investors.map((x, i) => ({
+        ...x,
+        budget: e.investors[i].budget,
+      })),
+    },
+  };
+}
+function applyLocal(
+  state: Game,
+  c: Command,
+  history: { sales: number }[] = state.history,
+): Game {
   const g: Game = {
     ...state,
     economy: { ...state.economy },
@@ -110,7 +210,16 @@ export function apply(state: Game, c: Command): Game {
   if (["ipo", "bank", "invest", "dividend"].includes(c.type))
     g.book = structuredClone(state.book ?? playerBook(state));
   switch (c.type) {
-    case "hire":
+    case "hire": {
+      const source = g.economy.profiles[c.id].employer;
+      if (source != null) {
+        g.economy.firms = state.economy.firms.slice();
+        const f = state.economy.firms[source];
+        g.economy.firms[source] = {
+          ...f,
+          business: structuredClone(f.business),
+        };
+      }
       join(
         g,
         c.id,
@@ -118,6 +227,7 @@ export function apply(state: Game, c: Command): Game {
         c.job ?? g.economy.profiles[c.id].preference,
       );
       break;
+    }
     case "invest": {
       const b = g.book!;
       if (g.cash < 260 || b.equipment.length >= 5)
@@ -150,7 +260,7 @@ export function apply(state: Game, c: Command): Game {
       break;
     }
     case "ipo":
-      ipo(g);
+      ipo(g, history);
       break;
     case "person":
       personnel(g, c.id, c.action, c.value ?? -1);
@@ -173,6 +283,7 @@ export function apply(state: Game, c: Command): Game {
       else playerPost(g, A.Loan, A.Cash, -c.amount);
       break;
     case "release":
+      delete g.units[c.index].vacancy;
       g.units[c.index].task = null;
       g.units[c.index].status = "待機中";
       break;
@@ -186,8 +297,16 @@ export function apply(state: Game, c: Command): Game {
       if (task.role === 0) {
         delete task.done;
         delete task.progress;
-        if (old.role === 0 && old.item === task.item)
-          task.progress = old.progress;
+        delete task.abilityWork;
+        if (
+          old.role === 0 &&
+          old.item === task.item &&
+          (old.focus ?? 0) === (task.focus ?? 0) &&
+          (old.effort ?? 1) === (task.effort ?? 1)
+        ) {
+          if (old.progress != null) task.progress = old.progress;
+          if (old.abilityWork != null) task.abilityWork = old.abilityWork;
+        }
       }
       if (
         task.role === 2 &&
@@ -288,7 +407,14 @@ export function restore(value: unknown): Game {
   upgradeMarkets(g);
   for (const f of g.economy.firms) {
     const plant = Math.min(Math.floor(f.assets / 2), f.plants * 1040);
-    f.book ??= openBook(f.assets - plant, f.debt, 0, plant);
+    if (!f.book) {
+      const stock = Object.values(f.business?.inventory ?? {}).reduce(
+        (n, p) => n + (p.book ?? 0),
+        0,
+      );
+      f.book = openBook(f.assets - plant - stock, f.debt, stock, plant);
+    }
   }
+  initializeBusinesses(g);
   return g;
 }

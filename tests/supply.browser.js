@@ -54,6 +54,15 @@ try {
   await click("割り当てる");
   await create("開発");
   await p.fill("[name=name]", "Arc One");
+  const slider = p.locator("input[name=focus]");
+  await slider.press("Home");
+  assert.match(await p.innerText("dialog"), /生産効率重視/);
+  await slider.press("End");
+  assert.match(await p.innerText("dialog"), /性能重視/);
+  for (let i = 0; i < 5; i++) await slider.press("ArrowLeft");
+  await sel("effort", 2);
+  assert.match(await p.innerText("dialog"), /開発費見込/);
+  await sel("effort", 1);
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
   await sel("chainProduct", 56);

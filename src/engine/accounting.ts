@@ -132,34 +132,6 @@ export function sell(
   playerPost(g, credit ? A.Receivable : A.Cash, A.Sales, amount);
   playerPost(g, A.Cost, A.Inventory, withdraw(p, n));
 }
-// NPC stock uses the same moving average method. Internal transfers keep
-// the carrying amount in inventory until a sale to an outside party.
-export function put(b: Book, id: number, n: number, cost: number) {
-  if (!n) return;
-  const lot = (b.stock[id] ??= [0, 0]);
-  lot[0] += n;
-  lot[1] += cost;
-}
-export function take(b: Book, id: number, n: number) {
-  if (!n) return 0;
-  const lot = b.stock[id];
-  if (!lot || lot[0] < n) throw Error("棚卸数量が不足しています");
-  const cost = Math.round((lot[1] * n) / lot[0]);
-  lot[0] -= n;
-  lot[1] -= cost;
-  if (!lot[0]) delete b.stock[id];
-  return cost;
-}
-export function ship(
-  b: Book,
-  id: number,
-  n: number,
-  amount: number,
-  credit: boolean,
-) {
-  post(b, credit ? A.Receivable : A.Cash, A.Sales, amount);
-  post(b, A.Cost, A.Inventory, take(b, id, n));
-}
 export const assets = (v: number[]) =>
   v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant];
 export const equity = (v: number[]) => -v[A.Capital] - v[A.Retained];
@@ -197,7 +169,7 @@ function append(
     last[A.Count + 1] = week;
   }
 }
-export function closeBook(b: Book, week: number, npc = false) {
+export function closeBook(b: Book, week: number) {
   for (const lot of b.equipment) {
     const charge = Math.round(lot[0] / lot[1]);
     post(b, A.Depreciation, A.Plant, charge);
@@ -209,9 +181,8 @@ export function closeBook(b: Book, week: number, npc = false) {
   post(b, A.Tax, A.Cash, tax);
   const short = -b.balance[A.Cash];
   if (short > 0) {
-    // A working capital loan for NPCs. A failed player leaves unpaid bills.
-    post(b, A.Cash, npc ? A.Loan : A.Unpaid, short);
-    if (!npc) b.failed = week;
+    post(b, A.Cash, A.Unpaid, short);
+    b.failed = week;
   }
   const result = earnings(b.delta);
   append(b.weeks, b.delta, week, 1, 104);

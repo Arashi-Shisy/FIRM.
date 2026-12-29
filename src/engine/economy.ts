@@ -1,15 +1,7 @@
-﻿import {
-  A,
-  assets,
-  closeBook,
-  openBook,
-  playerPost,
-  post,
-  settle,
-  invest,
-} from "./accounting";
+﻿import { initializeBusinesses, operate, type Business } from "./business";
+import { A, openBook, playerPost } from "./accounting";
 import { indexFor } from "./indexes";
-import { clearMarkets, type Market } from "./exchange";
+import { type Market } from "./exchange";
 import type { Game, Unit } from "./types";
 import { random, roles } from "./catalog";
 import { handles } from "./partners";
@@ -136,6 +128,7 @@ export function entrant(g: Game, employer: number | null) {
 function firm(g: Game, i: number) {
   const plants = g.companies[i].plants ?? [8, 16, 1, 4, 10, 3][i] ?? 3;
   return {
+    business: undefined as Business | undefined,
     ceo: {
       age: 35 + random(g, 25),
       strategy: ["技術重視", "販路重視", "堅実経営"][random(g, 3)],
@@ -202,44 +195,20 @@ export function initialize(base: Omit<Game, "economy">): Game {
   firms.forEach((f, i) => {
     for (let j = 0; j < 2 + Math.ceil(f.plants * 0.65); j++) entrant(g, i);
   });
+  initializeBusinesses(g, true);
   for (let w = g.week - 13; w < g.week; w++) markets(g, w);
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
 export function markets(g: Game, week: number) {
   const e = g.economy;
-  const lookup = indexFor(g, week);
+  operate(g, week);
   e.demand = clamp(e.demand + random(g, 9) - 4, 75, 130);
   e.rate = clamp(e.rate + random(g, 3) - 1, 14, 30);
-  const baseline = e.firms.map((f) => f.sold.slice());
-  for (const f of e.firms) settle(f.book);
-  clearMarkets(g, week);
-  e.firms.forEach((f, i) => {
-    const b = f.book;
-    post(b, A.Wages, A.Cash, lookup.staff[i].payroll);
-    post(b, A.Interest, A.Cash, Math.ceil((f.debt * e.rate) / 10000));
-    post(b, A.Admin, A.Cash, f.plants);
-    post(
-      b,
-      A.Research,
-      A.Cash,
-      f.plants * (f.ceo.strategy === "技術重視" ? 2 : 1),
-    );
-    post(b, A.Ads, A.Cash, f.ceo.strategy === "販路重視" ? f.plants : 0);
-    if (!b.equipment.length && b.balance[A.Cash] >= 1040 * f.plants)
-      invest(b, 1040 * f.plants);
-    const { sales, net: profit } = closeBook(b, week, true);
-    f.assets = assets(b.balance);
-    f.debt = -b.balance[A.Loan];
-    f.price = Math.max(1, f.price + Math.sign(profit) + random(g, 7) - 3);
-    if (week % 13 === 0 && profit > 0)
-      f.tech = Math.min(100, f.tech + (f.ceo.strategy === "技術重視" ? 2 : 1));
-    if (week > 0 && week % 52 === 0) f.ceo.age++;
-    f.lastSales = f.sold.map((v, j) => v - baseline[i][j]);
-    f.history.push({ week, sales, profit, price: f.price });
-    if (f.history.length > 52) f.history.shift();
-  });
   e.trades = e.trades.filter((t) => t.week > week - 13);
+  const listed = e.firms.filter(
+    (f) => f.business?.listed && f.book.failed == null,
+  );
   for (const [i, investor] of e.investors.entries()) {
     investor.budget = Math.max(
       0,
@@ -255,23 +224,31 @@ export function markets(g: Game, week: number) {
       investor.budget -= g.stock;
       g.stock++;
     }
+    for (const f of listed) {
+      const b = f.business!;
+      if (investor.budget >= f.price && f.price < e.demand + b.brand + 30) {
+        b.shares![i]++;
+        investor.budget -= f.price;
+        f.price++;
+      }
+    }
   }
 }
-export function listing(g: Game) {
+export function listing(g: Game, history: { sales: number }[] = g.history) {
   return [
     ["経過週", g.week - 1, 13],
     [
       "直近13週の売上（万円）",
-      g.history.slice(-13).reduce((sum, h) => sum + h.sales, 0),
+      history.slice(-13).reduce((sum, h) => sum + h.sales, 0),
       300,
     ],
     ["従業員数", g.people.filter((p) => p.hired).length, 5],
     ["純資金（万円）", g.cash - g.debt, 100],
   ] as const;
 }
-export function ipo(g: Game) {
+export function ipo(g: Game, history: { sales: number }[] = g.history) {
   const e = g.economy;
-  if (e.listed || listing(g).some(([, v, min]) => v < min))
+  if (e.listed || listing(g, history).some(([, v, min]) => v < min))
     throw Error("上場条件を確認してください");
   for (const i of e.investors) {
     const shares = Math.min(3, Math.floor(i.budget / g.stock));

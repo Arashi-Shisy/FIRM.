@@ -50,6 +50,8 @@ export function canTrade(g: Game, item: number, company: number, buy: boolean) {
     p = g.items[item];
   if (!c || !p || (buy && p.own)) return false;
   const id = p.own ? indexFor(g).categories.get(p.category!)! : item;
+  if (g.economy.firms[company].book.failed != null) return false;
+  if (buy && c.makes) return indexFor(g).sellers[id].includes(company);
   return (buy ? c.makes : c.buys)?.includes(id) ?? handles(c.name, p, buy);
 }
 export function offers(

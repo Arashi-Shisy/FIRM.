@@ -285,3 +285,46 @@ test("識別属性の旧セーブ補完と品目別実績は週次決算に一�
   assert.equal(restored.history[0].units, 2);
   assert.deepEqual(restored.people[0].previousSkills, g.people[0].skills);
 });
+import { design, throughput } from "../src/engine/design.ts";
+test("開発方針で生産効率と性能を配分し、開発力と投入量で両者の積が上がる", () => {
+  const { g, add } = setup();
+  const p = g.items[5];
+  const value = (x) => x.q * x.efficiency;
+  const low = design(p, 84, -5),
+    mid = design(p, 84),
+    high = design(p, 84, 5);
+  assert.ok(
+    throughput(low, 84, 0) > throughput(mid, 84, 0) &&
+      throughput(mid, 84, 0) > throughput(high, 84, 0),
+  );
+  assert.ok(low.q < mid.q && mid.q < high.q && low.price < high.price);
+  for (let i = -5; i <= 5; i++)
+    assert.ok(Math.abs(value(design(p, 84, i)) - value(mid)) < 1e-8);
+  assert.ok(
+    value(design(p, 90)) > value(mid) &&
+      value(design(p, 84, 0, 2)) > value(mid) &&
+      value(mid) > value(design(p, 84, 0, 0)),
+  );
+  const u = add(0, { item: 5, name: "X", focus: 5, effort: 2 });
+  advance(g);
+  const edit = (focus) =>
+    apply(g, { type: "editTask", index: 0, task: { ...u.task, focus } });
+  assert.equal(edit(5).units[0].task.progress, u.task.progress);
+  assert.equal(edit(-5).units[0].task.progress, undefined);
+  assert.throws(() => edit(6));
+  const saved = restore(JSON.parse(JSON.stringify(g)));
+  for (let i = 0; i < 6 && !saved.units[0].task.done; i++) advance(saved);
+  const x = saved.items.at(-1);
+  assert.equal(x.name, "X");
+  assert.ok(x.q > mid.q && x.efficiency < 1);
+});
+test("開発能力は実際に進めた割合で加重し、完成直前の増員で過去分が変わらない", () => {
+  const { g, add } = setup();
+  const t = add(0, { item: 5, name: "累積" }).task;
+  execute(g, t, 40);
+  const progress = t.progress;
+  while (!t.done) execute(g, t, 100);
+  const ability = (progress * 40 + (100 - progress) * 100) / 100;
+  assert.equal(g.items.at(-1).q, design(g.items[5], ability).q);
+});
+import { execute } from "../src/engine/index.ts";

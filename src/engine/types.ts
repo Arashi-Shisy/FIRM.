@@ -1,5 +1,6 @@
 ﻿import type { Economy } from "./economy";
 export interface Item {
+  efficiency?: number;
   weekly?: { sold: number; revenue: number };
   name: string;
   price: number;
@@ -22,7 +23,16 @@ export interface Item {
   ad?: number;
 }
 export type Task = { label: string; item?: number } & (
-  | { role: 0; item: number; name?: string; progress?: number; done?: boolean }
+  | {
+      role: 0;
+      abilityWork?: number;
+      focus?: number;
+      effort?: import("./design").Effort;
+      item: number;
+      name?: string;
+      progress?: number;
+      done?: boolean;
+    }
   | { role: 1; item: number }
   | {
       role: 2;
@@ -46,6 +56,7 @@ export interface Unit {
   ids: number[];
   status?: string;
   task?: Task | null;
+  vacancy?: Task;
 }
 export interface Person {
   gender: "male" | "female";
@@ -72,6 +83,7 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  controlledId?: number;
   book?: import("./accounting").Book;
   economy: Economy;
   id: string;

@@ -77,6 +77,12 @@ export function ProductDetails({
       <h3>
         {listing ? "前週の市場評価" : p.mat ? "品質" : "現在の製品ステータス"}
       </h3>
+      {(listing?.efficiency != null || (!listing && p.own)) && (
+        <p>
+          生産効率　
+          <b>{Math.round((listing?.efficiency ?? p.efficiency ?? 1) * 100)}%</b>
+        </p>
+      )}
       <div className="skills">
         {Object.entries(ratings).map(([label, v]) => (
           <div key={label}>

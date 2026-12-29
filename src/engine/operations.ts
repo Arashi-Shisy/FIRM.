@@ -1,4 +1,5 @@
-﻿import { A, playerPost, sell, withdraw } from "./accounting";
+﻿import { forecast, throughput } from "./design";
+import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
 import { capacity, materials, inputIds, inputQty } from "./catalog";
 import { negotiate, receive } from "./exchange";
@@ -18,22 +19,25 @@ function develop(g: Game, t: Extract<Task, { role: 0 }>, s: number) {
   const p = g.items[t.item];
 
   if (t.done) return "完了・解除待ち";
-  if (!pay(g, 12, A.Research)) return "開発費不足";
-  t.progress = (t.progress || 0) + Math.round(10 + s * 0.38);
+  const spec = forecast(p, s, t.focus, t.effort, t);
+  if (!pay(g, spec.fee, A.Research)) return "開発費不足";
+  t.abilityWork = spec.abilityWork;
+  t.progress = Math.min(100, (t.progress ?? 0) + spec.step);
   if (t.progress < 100) return "開発 " + t.progress + "%";
   if (p.own) {
-    p.q += Math.max(1, Math.round(s / 10));
+    p.q = spec.q;
     p.version = (p.version ?? 1) + 1;
   } else
     g.items.push({
-      price: p.price,
+      efficiency: spec.efficiency,
+      price: spec.price,
       inputs: p.inputs,
       group: p.group,
       launched: g.week,
       name: t.name!,
       category: p.name,
       own: true,
-      q: 40 + Math.round(s * 0.6),
+      q: spec.q,
       qty: 0,
       version: 1,
       ad: 0,
@@ -43,7 +47,7 @@ function develop(g: Game, t: Extract<Task, { role: 0 }>, s: number) {
 }
 function produce(g: Game, t: Extract<Task, { role: 1 }>, s: number) {
   const p = g.items[t.item];
-  const cap = 3 + Math.floor(s / 12) + 2 * (g.book?.equipment.length ?? 0);
+  const cap = throughput(p, s, g.book?.equipment.length ?? 0);
 
   const n = Math.min(cap, capacity(g, p));
   if (!n)
@@ -79,49 +83,6 @@ function produce(g: Game, t: Extract<Task, { role: 1 }>, s: number) {
   );
   p.batch = Math.round(((p.batch || 0) * (p.qty! - n) + s * n) / p.qty!);
   return n + " 個 生産";
-}
-function trade(g: Game, t: Extract<Task, { role: 2 }>, s: number) {
-  const p = g.items[t.item];
-  const cap = 3 + Math.floor(s / 12);
-
-  const offer = negotiate(g, t, s);
-  if (!offer.accepted) return "交渉不成立";
-  const used = g.economy.trades
-    .filter(
-      (x) =>
-        x.week === g.week &&
-        x.item === t.item &&
-        (t.buy ? x.from : x.to) === g.companies[t.company].name,
-    )
-    .reduce((sum, x) => sum + x.qty, 0);
-  const n = Math.min(
-    cap,
-    t.count,
-    Math.max(0, offer.capacity - used),
-    t.buy ? Infinity : p.qty || 0,
-  );
-  const sum = n * offer.price;
-  if (!n) return !t.buy && !p.qty ? "販売在庫なし" : "取引枠不足";
-  if (t.buy) {
-    if (t.credit) playerPost(g, A.Inventory, A.Payable, sum);
-    else if (!pay(g, sum)) return "仕入資金不足";
-    receive(p, n, offer.price, offer.quality);
-    p.supplier = t.company;
-  } else {
-    sell(g, p, n, sum, t.credit);
-  }
-  const partner = g.companies[t.company].name;
-  g.economy.trades.push({
-    week: g.week,
-    from: t.buy ? partner : g.name,
-    to: t.buy ? g.name : partner,
-    item: t.item,
-    qty: n,
-    amount: sum,
-    credit: t.credit ?? false,
-  });
-
-  return (t.buy ? "仕入 " : "売却 ") + n + " 個 / " + sum + "万円";
 }
 function recruit(g: Game, t: Extract<Task, { role: 4 }>, s: number) {
   let a = g.people
@@ -161,7 +122,7 @@ export function execute(g: Game, t: Task, s: number) {
     case 1:
       return produce(g, t, s);
     case 2:
-      return trade(g, t, s);
+      throw Error("企業間取引には取引先が必要です");
     case 3:
       return "市場集計中";
     case 4:
