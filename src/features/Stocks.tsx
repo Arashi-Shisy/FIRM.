@@ -1,3 +1,5 @@
+import { Crest, Delta } from "../components/Visual";
+import { longCandles } from "../engine/stocks";
 import { useState } from "react";
 import { Panel, Table, Modal, useGame, money } from "../components/ui";
 import { Directory } from "../components/Directory";
@@ -181,7 +183,7 @@ export function Order({
 export function Candles({ x }: { x: Stock }) {
   const [span, set] = useState(13),
     [selected, pick] = useState<number>();
-  const bars = x.bars.slice(-span),
+  const bars = span ? x.bars.slice(-span) : longCandles(x),
     last = bars.find((r) => r.week === selected) ?? bars.at(-1);
   if (!last) return <article>約定後にチャートを表示します。</article>;
   const max = Math.max(...bars.map((r) => r.high)),
@@ -193,7 +195,7 @@ export function Candles({ x }: { x: Stock }) {
   return (
     <>
       <div className="tabs">
-        {[13, 26, 52, 104].map((n) => (
+        {[13, 26, 52, 104, 0].map((n) => (
           <button
             key={n}
             className={n === span ? "on" : ""}
@@ -202,7 +204,11 @@ export function Candles({ x }: { x: Stock }) {
               pick(undefined);
             }}
           >
-            {n}週
+            {n
+              ? n + "週"
+              : (x.archive?.length ?? 0) > 92
+                ? "全期間・年足"
+                : "全期間・四半期足"}
           </button>
         ))}
       </div>
@@ -221,7 +227,7 @@ export function Candles({ x }: { x: Stock }) {
             : "約定なし"}
           　出来高 {fmt(last.volume)}株
         </div>
-        <svg viewBox="0 0 600 218" role="img" aria-label="週足ローソクと出来高">
+        <svg viewBox="0 0 600 218" role="img" aria-label="ローソク足と出来高">
           {[max, (max + min) / 2, min].map((v, i) => (
             <g key={i}>
               <path d={`M0 ${12 + i * 67}H534`} stroke="var(--line)" />
@@ -309,7 +315,7 @@ export function Details({
   return (
     <>
       <Panel
-        title={name + "　" + money(x.price) + (failed ? "　売買停止" : "")}
+        title={failed ? "売買停止" : "銘柄分析"}
         action={
           id !== home &&
           !failed && (
@@ -324,6 +330,21 @@ export function Details({
           )
         }
       >
+        <div className="identity">
+          <Crest name={name} />
+          <div>
+            <strong>{name}</strong>
+            {id === home ? "自社" : e.firms[id].ceo.strategy}
+          </div>
+          <aside />
+          <div>
+            <small>株価</small>
+            <strong>
+              {money(x.price)}{" "}
+              <Delta now={x.price} prev={x.bars.at(-2)?.close} />
+            </strong>
+          </div>
+        </div>
         <article>
           {x.report ? "決算公表 " + weekName(x.report.week) : "初回決算待ち"}
           　EPSは公表済み最大4四半期の年換算　BPSは開示後の資本政策を反映　利回りは直近52週
@@ -351,7 +372,7 @@ export function Details({
         />
       </Panel>
       <div className="grid">
-        <Panel title="週足・出来高　｜　分割調整済">
+        <Panel title="株価・出来高　｜　分割調整済">
           <Candles x={x} />
         </Panel>
         <Panel title="株主構成　｜　自己株式を除く">

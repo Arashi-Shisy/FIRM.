@@ -1,3 +1,8 @@
+import { ProductIcon } from "../components/Visual";
+import { PersonLink } from "./Personnel";
+import { CompanyLink } from "./Connections";
+import { Periods } from "../components/Periods";
+import { productPeriod } from "../engine/lifecycle";
 import { useState, type ReactNode } from "react";
 import { Chart, Table, useGame, money, Rating } from "../components/ui";
 import { Directory } from "../components/Directory";
@@ -89,14 +94,18 @@ export function ProfileView({
     people.map((i) => g.people[i]?.name ?? "不明").join("・");
   return (
     <div className="product-life">
-      <p>
-        <b>{p.name}</b>　{p.category}　v{p.version ?? 1}　
-        <span className={state === "販売中" ? "enough" : "warn"}>{state}</span>
-      </p>
-      <p>
-        開発元　{g.companies[company]?.name ?? g.name}　発売{" "}
-        {p.launched == null ? "不明" : date(p.launched)}
-      </p>
+      <div className="identity">
+        <ProductIcon p={p} />
+        <div>
+          <strong>{p.name}</strong>　{p.category}　v{p.version ?? 1}　
+          <span className={state === "販売中" ? "enough" : "warn"}>
+            {state}
+          </span>
+          <br /> 開発元　
+          <CompanyLink id={company} />
+          　発売 {p.launched == null ? "不明" : date(p.launched)}
+        </div>
+      </div>
       <div className="tabs">
         {["概要", "実績", "沿革", "比較", ...(own ? ["戦略"] : [])].map(
           (label, i) => (
@@ -113,7 +122,12 @@ export function ProfileView({
       </div>
       {tab === 0 && (
         <>
-          <p>開発・改良　{members(ids) || "担当記録なし"}</p>
+          <p>
+            開発・改良　
+            {ids.length
+              ? ids.map((id) => <PersonLink key={id} id={id} />)
+              : "担当記録なし"}
+          </p>
           {summary && (
             <p>
               累計販売 <b>{display(summary.total[2], 2)}</b>　累計売上{" "}
@@ -187,7 +201,9 @@ export function ProfileView({
               {e.text}
               {e.people && (
                 <div>
-                  <small>{members(e.people)}</small>
+                  {e.people.map((id) => (
+                    <PersonLink key={id} id={id} />
+                  ))}
                 </div>
               )}
             </div>,
@@ -206,7 +222,17 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
   const [index, plot] = useState(2);
   const data = own ? l : l.published;
   const rows = own ? l.rows : l.rows.filter((r) => r[0] <= cutoff(g.week));
-  const history = index >= 6 ? l.rows : rows;
+  const [period, change] = useState(13);
+  const weekly = index >= 6 ? l.rows : rows;
+  const quarters = (l.quarters ?? []).filter(
+    (r) => own || index >= 6 || r[0] <= cutoff(g.week),
+  );
+  const current = weekly.filter(
+    (r) => r[0] > (quarters.at(-1)?.[0] ?? -Infinity),
+  );
+  const history = period
+    ? weekly.slice(-period)
+    : [...quarters, ...(current.length ? [productPeriod(current)] : [])];
   const values = history.filter((r) => r[index] != null);
   const last = history.at(-1);
   const toValue = (r: Row) => (index === 7 ? -r[index]! : r[index]!);
@@ -244,6 +270,7 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
       <h3>
         {metrics[index]}　{display(last?.[index], index)}
       </h3>
+      <Periods value={period} onChange={change} weeks={[13, 52, 104]} />
       {values.length > 1 ? (
         <Chart
           data={values.map(toValue)}
@@ -255,15 +282,15 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
           ]}
         />
       ) : (
-        <p>記録が2週分揃うと推移を表示します。</p>
+        <p>記録が2期分揃うと推移を表示します。</p>
       )}
       <small>
-        販売は卸売と直販の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。推移は直近104週の記録がある週のみ。
+        販売は卸売と直販の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。四半期は数量・金額を合計し、在庫は期末、シェアは週平均、順位は期間最高位を表示。
       </small>
       <Directory
         limit={6}
         data={history.slice().reverse()}
-        titles={"対象週 " + metrics[index]}
+        titles={(period ? "対象週 " : "集計末週 ") + metrics[index]}
         search={(r) => date(r[0])}
         row={(r) => [date(r[0]), display(r[index], index)]}
       />

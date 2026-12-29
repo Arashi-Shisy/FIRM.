@@ -49,6 +49,9 @@ export interface Market {
   preference: number[];
   products: Product[];
   history: number[];
+  closes?: [number, number][];
+  quantities?: [week: number, demand: number, supply: number][];
+  quarterVolumes?: [week: number, demand: number, supply: number][];
 }
 type Order = {
   item: number;
@@ -473,6 +476,9 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       }
     }
     m.history = [...(previous?.history ?? []), m.average].slice(-52);
+    m.closes = previous?.closes ?? [];
+    m.quantities = previous?.quantities;
+    m.quarterVolumes = previous?.quarterVolumes;
     e.markets[id] = m;
   }
   for (const [u, amount] of revenues) u.status = "店頭売上 " + amount + "万円";
@@ -498,9 +504,27 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
         products: [],
         preference: [],
         history: [...(prev?.history ?? []), average].slice(-52),
+        closes: prev?.closes ?? [],
+        quantities: prev?.quantities,
+        quarterVolumes: prev?.quarterVolumes,
       };
     }
     const market = e.markets[category(g, id)];
+    if (!p.own) {
+      const recent = (market.quantities ??= []);
+      recent.push([week, market.demand, market.supply]);
+      if (recent.length > 52) recent.shift();
+      if (week % 13 === 0) {
+        market.closes!.push([week, market.average]);
+        const rows = recent.slice(-13);
+        if (rows.length === 13 && rows[0][0] === week - 12)
+          (market.quarterVolumes ??= []).push([
+            week,
+            rows.reduce((sum, r) => sum + r[1], 0),
+            rows.reduce((sum, r) => sum + r[2], 0),
+          ]);
+      }
+    }
     e.prices[id] = Math.round((100 * market.average) / p.price);
   });
   for (const c of all) {

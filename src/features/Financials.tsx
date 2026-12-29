@@ -101,6 +101,7 @@ const format = (n?: number | null) =>
     : (n || 0).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
 export function Financials({ company = -1 }: { company?: number }) {
   const { g } = useGame();
+  const [full, expand] = useState(false);
   const [span, setSpan] = useState<Period>(company < 0 ? 1 : 13),
     [tab, select] = useState(0),
     [week, pick] = useState<number>(),
@@ -145,7 +146,7 @@ export function Financials({ company = -1 }: { company?: number }) {
     (i) => i !== company && name(i).includes(query.trim()),
   );
   const trendData = series
-    .slice(index, index + 13)
+    .slice(index, full ? undefined : index + 13)
     .map((x, i) => ({ r: x, v: lines(x, tab, series[index + i + 1])[field] }));
   const missing = trendData.findIndex((p) => p.v == null);
   const points = trendData
@@ -172,6 +173,7 @@ export function Financials({ company = -1 }: { company?: number }) {
           value={span}
           onChange={(e) => {
             setSpan(+e.target.value as Period);
+            if (+e.target.value === 1) expand(false);
             pick(undefined);
           }}
         >
@@ -211,65 +213,83 @@ export function Financials({ company = -1 }: { company?: number }) {
         </select>
         <small>候補 {candidates.length} 社（先頭15社）</small>
       </div>
-      <Table
-        titles={[
-          "項目",
-          "対象期",
-          "前期",
-          name(peer).replace(/\s/g, "　") + "（同期間）",
-        ].join(" ")}
-        rows={Object.entries(current).map(([label, value]) => [
-          <button
-            type="button"
-            className={
-              "statement " +
-              (/合計|総利益|営業利益|当期純利益|活動によるCF|期末現金/.test(
-                label,
-              )
-                ? "subtotal "
-                : tab === 3
-                  ? ""
-                  : "indent ") +
-              (field === label ? "on" : "")
-            }
-            onClick={() => plot(label)}
-          >
-            {label}
-          </button>,
-          <b>
-            {format(value)}
-            {tab === 3 && (
-              <Delta
-                now={value ?? undefined}
-                prev={previous?.[label] ?? undefined}
-              />
-            )}
-          </b>,
-          format(previous?.[label]),
-          format(comparison?.[label]),
-        ])}
-      />
-      <article>
-        <small>
-          項目を選択すると推移を表示します。期間が異なる比較先や算出できない値は「—」で表示します。
-          {tab === 3 &&
-            "利益率・回転率は対象期間の実績で、年換算はしていません。"}
-        </small>
-      </article>
-      <h3>
-        {field}　{format(current[field])}
-      </h3>
-      {points.length > 1 && points.every((p) => p.v != null) ? (
-        <Chart
-          data={points.map((p) => p.v!)}
-          labels={[
-            periodName(points[0].r, span) + "　" + format(points[0].v),
-            periodName(r, span) + "　" + format(current[field]),
-          ]}
-        />
-      ) : (
-        <article>連続した実績が2期以上あるとグラフを表示します。</article>
-      )}
+      <div className="analysisPair ledger">
+        <div>
+          <Table
+            titles={[
+              "項目",
+              "対象期",
+              "前期",
+              name(peer).replace(/\s/g, "　") + "（同期間）",
+            ].join(" ")}
+            rows={Object.entries(current).map(([label, value]) => [
+              <button
+                type="button"
+                className={
+                  "statement " +
+                  (/合計|総利益|営業利益|当期純利益|活動によるCF|期末現金/.test(
+                    label,
+                  )
+                    ? "subtotal "
+                    : tab === 3
+                      ? ""
+                      : "indent ") +
+                  (field === label ? "on" : "")
+                }
+                onClick={() => plot(label)}
+              >
+                {label}
+              </button>,
+              <b>
+                {format(value)}
+                {tab === 3 && (
+                  <Delta
+                    now={value ?? undefined}
+                    prev={previous?.[label] ?? undefined}
+                  />
+                )}
+              </b>,
+              format(previous?.[label]),
+              format(comparison?.[label]),
+            ])}
+          />
+          <article>
+            <small>
+              項目を選択すると推移を表示します。期間が異なる比較先や算出できない値は「—」で表示します。
+              {tab === 3 &&
+                "利益率・回転率は対象期間の実績で、年換算はしていません。"}
+            </small>
+          </article>
+        </div>
+        <div>
+          <h3>
+            {field}　{format(current[field])}
+            <button
+              type="button"
+              onClick={() => {
+                if (!full && span === 1) {
+                  setSpan(13);
+                  pick(undefined);
+                }
+                expand(!full);
+              }}
+            >
+              {full ? "直近13期へ" : "全期間へ"}
+            </button>
+          </h3>
+          {points.length > 1 && points.every((p) => p.v != null) ? (
+            <Chart
+              data={points.map((p) => p.v!)}
+              labels={[
+                periodName(points[0].r, span) + "　" + format(points[0].v),
+                periodName(r, span) + "　" + format(current[field]),
+              ]}
+            />
+          ) : (
+            <article>連続した実績が2期以上あるとグラフを表示します。</article>
+          )}
+        </div>
+      </div>
     </Panel>
   );
 }

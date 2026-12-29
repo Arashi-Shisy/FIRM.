@@ -156,9 +156,8 @@ export function Chart({
   const id = useId();
   if (compact && data.length < 2) return null;
   const dx = 560 / Math.max(1, data.length - 1);
-  const y = data.map((n) =>
-    data.every((x) => x === min) ? 90 : 158 - ((n - min) / range) * 140,
-  );
+  const flat = data.every((x) => x === min);
+  const y = data.map((n) => (flat ? 90 : 158 - ((n - min) / range) * 140));
   // Horizontal tangents keep each segment within its two observed values.
   const line = y
     .map((v, i) =>
@@ -246,12 +245,14 @@ export function Modal({
     <dialog
       ref={ref}
       onCancel={(e) => {
+        e.stopPropagation();
         e.preventDefault();
         if (!busy) close();
       }}
     >
       <form
         onSubmit={async (e) => {
+          e.stopPropagation();
           e.preventDefault();
           if (!submit || busy) return;
           setBusy(true);

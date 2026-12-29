@@ -1,4 +1,4 @@
-﻿import type { Game, Unit } from "./types";
+import type { Game, Unit } from "./types";
 import { roles, random } from "./catalog";
 import {
   managerOf,
@@ -8,9 +8,74 @@ import {
   entrant,
   type Group,
 } from "./economy";
+export type Assignment = {
+  from: number;
+  to: number;
+  company: number;
+  place: string;
+  job: string;
+  active: number;
+  size?: number;
+};
+export function recordAssignments(g: Game, company: number) {
+  const groups = g.economy.groups;
+  function record(
+    id: number,
+    place: string,
+    job: string,
+    working: boolean,
+    size?: number,
+  ) {
+    const rows = (g.economy.profiles[id].assignments ??= []);
+    const last = rows.at(-1);
+    if (
+      last &&
+      last.to === g.week - 1 &&
+      last.company === company &&
+      last.place === place &&
+      last.job === job
+    ) {
+      last.to = g.week;
+      last.active += Number(working);
+      if (size != null) last.size = Math.max(last.size ?? 0, size);
+    } else
+      rows.push({
+        from: g.week,
+        to: g.week,
+        company,
+        place,
+        job,
+        active: Number(working),
+        ...(size != null ? { size } : {}),
+      });
+  }
+  const places = new Map<number, string>();
+  for (const [i, a] of groups.entries()) {
+    const parent =
+      !a.division && groups.find((b) => b.division && b.children.includes(i));
+    const name = parent ? parent.name + " / " + a.name : a.name;
+    if (!a.division) for (const index of a.children) places.set(index, name);
+    if (a.manager == null) continue;
+    const teams = a.division
+      ? a.children.flatMap((j) => groups[j].children)
+      : a.children;
+    const size =
+      teams.reduce((n, j) => n + g.units[j].ids.length, 0) +
+      (a.division
+        ? a.children.filter((j) => groups[j].manager != null).length
+        : 0);
+    record(a.manager, name, a.division ? "事業部長" : "部署長", true, size);
+  }
+  for (const [i, u] of g.units.entries()) {
+    const t = u.task;
+    const job = roles[u.role] + " / " + (t?.label ?? "待機");
+    const place = [places.get(i), u.name].filter(Boolean).join(" / ");
+    const active =
+      !!t && !/不足|なし|解除待ち|在庫充足|不成立/.test(u.status ?? "");
+    for (const id of u.ids) record(id, place, job, active);
+  }
+}
 function log(g: Game, id: number, event: string) {
-  if (g.economy.profiles[id].career.length >= 40)
-    g.economy.profiles[id].career.splice(1, 1);
   g.economy.profiles[id].career.push("第" + g.week + "週 " + event);
 }
 export function syncStaff(u: Unit) {
@@ -26,7 +91,10 @@ function detach(g: Game, id: number) {
       syncStaff(u);
     }
   const office = managerOf(g, id);
-  if (office) office.manager = null;
+  if (office) {
+    log(g, id, office.name + " 管理職退任");
+    office.manager = null;
+  }
   g.people[id].unit = null;
 }
 function leaveFirm(g: Game, id: number, employer: number) {
@@ -43,7 +111,11 @@ function leaveFirm(g: Game, id: number, employer: number) {
         u.vacancy = u.task;
       syncStaff(u);
     }
-  for (const a of b.groups) if (a.manager === id) a.manager = null;
+  for (const a of b.groups)
+    if (a.manager === id) {
+      log(g, id, a.name + " 管理職退任");
+      a.manager = null;
+    }
 }
 export function minimum(
   g: Game,
@@ -89,6 +161,12 @@ export function join(
     throw Error("採用対象外です");
   if (!Number.isInteger(salary) || salary < minimum(g, id, job, destination))
     throw Error("提示条件を見直してください");
+  if (p.employer != null || person.hired)
+    log(
+      g,
+      id,
+      (person.hired ? g.name : g.companies[p.employer!].name) + " 退社・転職",
+    );
   if (p.employer != null) leaveFirm(g, id, p.employer);
   if (person.hired) {
     detach(g, id);
@@ -103,7 +181,7 @@ export function join(
   log(
     g,
     id,
-    (destination == null ? "自社" : g.companies[destination].name) +
+    (destination == null ? g.name : g.companies[destination].name) +
       "入社・" +
       roles[job],
   );
@@ -171,9 +249,14 @@ export function organize(g: Game, index: number, group: Group) {
       groups.some((a, i) => i !== index && a.manager === manager)
     )
       throw Error("管理職を確認してください");
-    detach(g, manager);
-    log(g, manager, name + " 管理職就任");
+    if (groups[index]?.manager !== manager) {
+      detach(g, manager);
+      log(g, manager, name + " 管理職就任");
+    }
   }
+  const old = groups[index];
+  if (old?.manager != null && old.manager !== manager)
+    log(g, old.manager, old.name + " 管理職退任");
   groups[index] = { name: name.trim(), division, children, manager };
 }
 export function careers(g: Game) {
@@ -320,6 +403,11 @@ export function careers(g: Game) {
         events.push(person.name + "　" + g.companies[vacancy].name + "へ転職");
       continue;
     }
+    const formerCompany = person.hired
+      ? g.name
+      : p.employer != null
+        ? g.companies[p.employer].name
+        : "";
     if (p.employer != null) leaveFirm(g, id, p.employer);
     if (person.hired) {
       detach(g, id);
@@ -335,7 +423,7 @@ export function careers(g: Game) {
       p.founder = person.name + "企画";
       event = "独立・" + p.founder;
     }
-    log(g, id, event);
+    log(g, id, [formerCompany, event].filter(Boolean).join(" "));
     if (tracked) events.push(person.name + "　" + event);
   }
   return events;

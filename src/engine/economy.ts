@@ -73,6 +73,7 @@ function profile(g: Game, employer: number | null) {
     experience: 0,
     employer,
     job: random(g, 6),
+    assignments: [] as import("./careers").Assignment[],
     career: [
       employer == null ? "求職中" : g.companies[employer].name + " 入社",
     ],
@@ -139,6 +140,7 @@ function firm(g: Game, i: number) {
   return {
     business: undefined as Business | undefined,
     ceo: {
+      tenure: null as { from: number; to: number; peak: number } | null,
       age: 35 + random(g, 25),
       strategy: ["技術重視", "販路重視", "堅実経営"][random(g, 3)],
       name: g.companies[i].makes

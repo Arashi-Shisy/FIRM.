@@ -205,7 +205,7 @@ export function closeBook(b: Book, week: number) {
   }
   const result = earnings(b.delta);
   append(b.weeks, b.delta, week, 1, 104);
-  append(b.quarters, b.delta, week, 13, 40);
+  append(b.quarters, b.delta, week, 13, Infinity);
   b.balance[A.Retained] += b.delta[A.Dividend] - result.net;
   b.balance.fill(0, A.Sales, A.Securities);
   b.balance[A.Gain] = b.balance[A.Income] = 0;
@@ -218,11 +218,11 @@ export type Period = 1 | 13 | 52;
 export function statements(b: Book, span: Period, current?: number) {
   const rows: number[][] = [];
   for (const d of span === 1 ? b.weeks : b.quarters) {
-    append(rows, d, d[A.Count], span, 104);
+    append(rows, d, d[A.Count], span, Infinity);
     rows.at(-1)![A.Count + 1] = d[A.Count + 1];
   }
   if (current != null && (b.delta.some(Boolean) || !rows.length))
-    append(rows, b.delta, current, span, 105);
+    append(rows, b.delta, current, span, Infinity);
   else if (current == null && b.delta.some(Boolean))
     throw Error("未決算の週を指定してください");
   const balance = b.balance.slice();

@@ -154,6 +154,17 @@ try {
     await click(name);
   await sel("chainProduct", 56);
   assert.equal(await p.locator(".worker").count(), 8);
+  await p.locator(".worker button.entity").first().click();
+  await p.locator("dialog .portrait").first().click();
+  await click("担当歴・功績");
+  await p.getByText("担当履歴", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.getByText("ユニット詳細", { exact: false }).first().waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".worker .crest").first().click();
+  await p.getByText("在籍メンバー", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  assert.equal(await p.inputValue("[name=chainProduct]"), "56");
   await click("Arc One");
   await p.getByRole("dialog").getByText("現在の製品ステータス").waitFor();
   await click("×");
@@ -166,6 +177,8 @@ try {
     p.locator("dialog").getByRole("button", { name, exact: true }).click();
   await productButton("実績");
   await productButton("粗利益");
+  await productButton("全期間・四半期");
+  await p.getByText("集計末週", { exact: true }).waitFor();
   await productButton("沿革");
   assert.match(await p.innerText("dialog"), /開発完了/);
   await productButton("比較");

@@ -1,3 +1,4 @@
+import { CompanyLink } from "./Connections";
 import {
   forecast,
   direction,
@@ -73,7 +74,10 @@ function Pick({ step }: { step: Step }) {
                 data={offers(g, step.target, !!step.buy)}
                 titles="取引先 単価"
                 search={(c) => c.name}
-                row={(c) => [c.name, money(c.price) + " / 個"]}
+                row={(c) => [
+                  <CompanyLink id={c.company} />,
+                  money(c.price) + " / 個",
+                ]}
               />
             </div>
           )}

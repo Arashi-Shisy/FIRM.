@@ -1,4 +1,6 @@
-﻿import { useState, type DragEvent } from "react";
+import { UnitLink } from "./Connections";
+import { PersonLink } from "./Personnel";
+import { useState, type DragEvent } from "react";
 import {
   ChevronDown,
   GripVertical,
@@ -110,8 +112,8 @@ export function Units() {
           </button>
           <aside />
           <small>
-            {u.ids.length}名　能力{" "}
-            <Rating value={u.ids.length ? skill(g, u) : undefined} />
+            <UnitLink index={index} count />
+            　能力 <Rating value={u.ids.length ? skill(g, u) : undefined} />
           </small>
         </div>
         <div className="mission">
@@ -278,8 +280,8 @@ export function Units() {
           <small>{a.division ? "事業部" : "部署"}</small>
           <b>{a.name}</b>
           <small>
-            {manager == null ? "管理職未配置" : g.people[manager].name}　配下{" "}
-            {a.children.length}
+            {manager == null ? "管理職未配置" : <PersonLink id={manager} />}
+            　配下 {a.children.length}
             {manager != null && " / " + limit(g.economy.profiles[manager])}
           </small>
           <span className={bonus < 100 ? "warn" : bonus > 100 ? "enough" : ""}>

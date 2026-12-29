@@ -1,3 +1,5 @@
+import { UnitLink, CompanyLink } from "./Connections";
+import { PersonLink } from "./Personnel";
 import { ProductDetails } from "./ProductDetails";
 import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -121,28 +123,30 @@ export function Supply({
     };
     const units = g.units.filter((u) => u.task && test(u.task));
     return (
-      <button
-        className="crew pick"
-        data-role={role}
-        onClick={() => open({ kind: "pick", step })}
-      >
-        <span>
-          <RoleIcon role={role} />
-          {label}
-        </span>
-        <span className="pickAction">
-          {units.length ? (
-            <>
-              担当 {units.length}
-              <ChevronRight />
-            </>
-          ) : (
-            <>
-              選択
-              <Plus />
-            </>
-          )}
-        </span>
+      <>
+        <button
+          className="crew pick"
+          data-role={role}
+          onClick={() => open({ kind: "pick", step })}
+        >
+          <span>
+            <RoleIcon role={role} />
+            {label}
+          </span>
+          <span className="pickAction">
+            {units.length ? (
+              <>
+                担当 {units.length}
+                <ChevronRight />
+              </>
+            ) : (
+              <>
+                選択
+                <Plus />
+              </>
+            )}
+          </span>
+        </button>
         {units.map((u) => (
           <span
             key={u.name}
@@ -150,15 +154,24 @@ export function Supply({
               "worker " + (/不足|なし/.test(u.status || "") ? "blocked" : "")
             }
           >
-            <b>{u.name}</b>
-            <small>{u.task?.label}</small>
+            <UnitLink index={g.units.indexOf(u)} />
+            <span>
+              {u.task?.role === 2 ? (
+                <CompanyLink id={u.task.company} />
+              ) : (
+                u.ids.length > 0 && <PersonLink id={u.ids[0]} />
+              )}
+            </span>
+            <small style={{ gridColumn: "1/-1" }}>
+              {u.task?.label}　{u.ids.length}名
+            </small>
             <small>
               {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
               {u.status}
             </small>
           </span>
         ))}
-      </button>
+      </>
     );
   }
   const raw = materials(cat).map(({ id, name, count }) => {
@@ -167,7 +180,10 @@ export function Supply({
       <section key={id}>
         <h3>
           <ProductIcon p={items[id]} />
-          {name} × {count}
+          <button className="entity" onClick={() => show(id)}>
+            {name}
+          </button>{" "}
+          × {count}
           <aside />
           <Gauge value={qty} max={count} />
           <span className={qty < count ? "warn" : "enough"}>
@@ -343,7 +359,7 @@ export function Supply({
       </section>
       <div className="hint">
         <ProductIcon p={items[target]} />
-        生産可能 {capacity(g, cat)} 個 <aside />
+        <b>{items[target].name}</b>　生産可能 {capacity(g, cat)} 個 <aside />
         {materials(cat)
           .filter((m) => inputQty(g, m.id) < m.count)
           .map((m) => (

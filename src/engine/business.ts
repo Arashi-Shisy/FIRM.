@@ -1,3 +1,4 @@
+import { recordAssignments } from "./careers";
 import { addLots, recordWeek, type Origin } from "./lifecycle";
 import { design } from "./design";
 import {
@@ -451,6 +452,7 @@ export function operate(g: Game, week: number) {
     const a = c.state,
       b = a.book!;
     if (b.failed != null) continue;
+    if (week > 0) recordAssignments(a, c.id);
     const result = closeBook(b, week);
     a.cash = b.balance[A.Cash];
 
@@ -465,6 +467,11 @@ export function operate(g: Game, week: number) {
     if (a === g) continue;
     const f = g.economy.firms[c.id],
       business = f.business!;
+    if (week > 0) {
+      const tenure = (f.ceo.tenure ??= { from: week, to: week, peak: 0 });
+      tenure.to = week;
+      tenure.peak = Math.max(tenure.peak, c.employees.length);
+    }
     if (a.people !== g.people)
       business.known = a.people.flatMap((p, i) => (p.known ? [i] : []));
     business.brand = a.brand;

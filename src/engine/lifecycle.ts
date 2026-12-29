@@ -21,6 +21,7 @@ export interface Life {
   since: number;
   events: Milestone[];
   rows: Row[];
+  quarters?: Row[];
   total: number[];
   best: (number | null)[];
   bestWeek: number[];
@@ -65,6 +66,14 @@ export function migrateLife(g: Game, seed = false) {
     for (const r of catalogueOf(g, company)) {
       const p = itemAt(g, r)!;
       p.life ??= start(seed ? g.week - 13 : g.week);
+      if (!p.life.quarters && p.life.rows.some((r) => r[0] % 13 === 0)) {
+        const rows = p.life.rows;
+        p.life.quarters = rows.flatMap((r, i) =>
+          r[0] % 13 === 0
+            ? [productPeriod(rows.slice(Math.max(0, i - 12), i + 1))]
+            : [],
+        );
+      }
       if (p.launched != null && !p.life.events.length)
         note(p.life, p.launched, "発売");
     }
@@ -272,6 +281,10 @@ export function recordWeek(g: Game, companies: Company[], week: number) {
         }
       }
       l.rows.push(row);
+      if (week % 13 === 0) {
+        const period = l.rows.filter((r) => r[0] > week - 13);
+        (l.quarters ??= []).push(productPeriod(period));
+      }
       if (l.rows.length > 104) l.rows.shift();
       if (week % 13 === 0) publish(l);
     }
@@ -283,4 +296,20 @@ function publish(l: Life) {
     best: l.best.slice(),
     bestWeek: l.bestWeek.slice(),
   };
+}
+export function productPeriod(rows: Row[]): Row {
+  const end = rows.at(-1)!;
+  const result: Row = [end[0], 0, 0, 0, 0, end[5], null, null];
+  let count = 0,
+    share = 0;
+  for (const r of rows) {
+    for (let i = 1; i <= 4; i++) result[i] = result[i]! + r[i]!;
+    if (r[6] != null) {
+      share += r[6];
+      count++;
+    }
+    if (r[7] != null) result[7] = Math.min(result[7] ?? Infinity, r[7]);
+  }
+  if (count) result[6] = share / count;
+  return result;
 }

@@ -1,3 +1,4 @@
+import { CompanyPeople, Executive } from "./Connections";
 import { ProductLinks } from "./ProductDetails";
 import { useState } from "react";
 import { Crest, Delta, Gauge } from "../components/Visual";
@@ -48,10 +49,11 @@ export function World() {
   );
   const value = positions.reduce((n, { x, h }) => n + x.price * h.qty, 0),
     cost = positions.reduce((n, { h }) => n + h.cost, 0);
+  const [full, expand] = useState(false);
   const series = f
     ? statements(f.book, 13, g.week)
         .filter((r) => r.last <= cutoff(g.week))
-        .slice(0, 8)
+        .slice(0, full ? undefined : 8)
         .reverse()
     : [];
   const through = cutoff(g.week);
@@ -85,6 +87,32 @@ export function World() {
           )
         }
       >
+        <div className="identity">
+          <Crest name={g.name} />
+          <div>
+            <strong>{g.name}</strong>
+            {own.listed
+              ? "上場企業"
+              : "上場条件　" +
+                conditions.filter(([, v, min]) => v >= min).length +
+                " / " +
+                conditions.length +
+                " 達成"}
+          </div>
+          {!own.listed && (
+            <div className="steps">
+              {conditions.map(([label, v, min]) => (
+                <span
+                  key={label}
+                  title={label}
+                  className={v >= min ? "met" : ""}
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
         {own.listed ? (
           <article>
             第{e.listed}週上場　IPO調達額 {money(e.proceeds)}　創業者{" "}
@@ -132,6 +160,11 @@ export function World() {
         <article>
           {completed.length ? (
             <>
+              <span className="breadth">
+                <i style={{ flex: up }} />
+                <i style={{ flex: completed.length - up - down }} />
+                <i style={{ flex: down }} />
+              </span>
               {weekName(g.week - 1)}　<b className="enough">上昇 {up}</b>　
               <b className="warn">下落 {down}</b>　横ばい{" "}
               {completed.length - up - down}　平均騰落率{" "}
@@ -248,13 +281,18 @@ export function World() {
       {f && (
         <>
           <p>
-            経営者 {f.ceo.name}（{f.ceo.age}歳）　{f.ceo.strategy}　
+            経営者 <Executive id={id} />（{f.ceo.age}歳）　{f.ceo.strategy}　
             {f.plants === 1
               ? "スタートアップ"
               : f.plants >= 8
                 ? "大企業"
                 : "中堅企業"}
           </p>
+          {series.length > 1 && (
+            <button onClick={() => expand(!full)}>
+              {full ? "直近8四半期" : "公表業績・全期間"}
+            </button>
+          )}
           {series.length > 1 && (
             <div className="grid">
               {(["sales", "net"] as const).map((k, i) => (
@@ -275,6 +313,7 @@ export function World() {
               ))}
             </div>
           )}
+          <CompanyPeople id={id} key={"team" + id} />
           <ProductLinks company={id} key={"products" + id} />
           <Financials key={id} company={id} />
           {stocks[id].publicUnits && (

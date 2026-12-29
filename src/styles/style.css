@@ -1267,3 +1267,181 @@ dialog:has(.product-life) {
 .product-life .graph {
   margin: var(--s) 0;
 }
+
+.identity,
+.strip,
+.waterfall,
+.periods,
+.steps,
+.balanceBar,
+.breadth {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+}
+.identity,
+.strip,
+.waterfall {
+  padding: var(--s);
+  background: var(--head);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.strip .identity {
+  border: 0;
+  padding: 0;
+}
+.identity > div,
+.strip > div,
+.analysisPair > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.identity > .portrait,
+.identity > .crest,
+.identity > .glyph {
+  width: 38px;
+  height: 38px;
+  font-size: 21px;
+}
+.identity strong,
+.strip strong,
+.waterfall strong {
+  display: block;
+  font-size: 17px;
+  line-height: 1.45;
+}
+.identity strong .entity {
+  font-size: inherit;
+}
+.strip > div,
+.waterfall > div {
+  flex: 1 1 105px;
+}
+.strip > div:first-child,
+.strip > div:has(.spark) {
+  flex: 2 1 194px;
+}
+.strip .spark {
+  width: 100%;
+  height: 35px;
+}
+.waterfall > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: var(--s);
+}
+.waterfall strong {
+  font-size: 14px;
+}
+.waterfall > div:is(:first-child, :last-child) strong {
+  font-size: 18px;
+}
+.waterfall > div:last-child {
+  color: var(--chart-tip);
+}
+.steps {
+  flex: 1 1 300px;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.steps span {
+  flex: 1 1 auto;
+  border-bottom: 3px solid var(--line);
+  color: var(--sub);
+  text-align: center;
+  padding: 3px;
+  font-size: 12px;
+}
+.steps .met {
+  border-color: var(--production);
+  color: var(--production);
+}
+.breadth {
+  gap: 2px;
+  height: 5px;
+  margin-bottom: 6px;
+}
+.breadth i {
+  height: 100%;
+  background: var(--line);
+}
+.breadth i:first-child {
+  background: var(--production);
+}
+.breadth i:last-child {
+  background: var(--negative);
+}
+.periods {
+  gap: 3px;
+  margin: 5px var(--s);
+  flex-wrap: wrap;
+}
+.periods button {
+  min-height: 23px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.analysisPair {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+.analysisPair.ledger {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.analysisPair > div + div {
+  border-left: 1px solid var(--line);
+}
+.balanceBar {
+  margin: 5px 0;
+}
+.balanceBar span {
+  flex: 1;
+  background: var(--line);
+}
+.balanceBar i {
+  display: block;
+  height: 8px;
+  background: linear-gradient(90deg, var(--blue), var(--chart-tip));
+}
+.balanceBar:nth-child(2) i {
+  background: linear-gradient(90deg, #277764, var(--production));
+}
+.balanceBar b {
+  min-width: 70px;
+  text-align: right;
+}
+.worker {
+  margin: 0 var(--s) 4px;
+  gap: 2px;
+}
+.worker .entity {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.worker > span {
+  text-align: right;
+}
+dialog .tabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 910px) {
+  .analysisPair,
+  .analysisPair.ledger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .analysisPair > div + div {
+    border: 0;
+  }
+}
+dialog:has(.personnel) {
+  width: min(580px, 94vw);
+}
+.personnel > .portrait {
+  height: 52px;
+  width: 52px;
+}
+.personnel .entity {
+  font-size: inherit;
+}

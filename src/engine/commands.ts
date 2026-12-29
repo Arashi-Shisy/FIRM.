@@ -212,9 +212,9 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       c.type === "team"
         ? c.ids.concat(c.index == null ? [] : state.units[c.index].ids)
         : c.type === "group"
-          ? c.group.manager == null
-            ? []
-            : [c.group.manager]
+          ? [c.group.manager, state.economy.groups[c.index]?.manager].filter(
+              (id): id is number => id != null,
+            )
           : [c.id];
     for (const id of affected) {
       g.people[id] = { ...state.people[id] };
@@ -371,8 +371,6 @@ function applyLocal(state: Game, c: LocalCommand): Game {
         relocate(g, false, g.units.length - 1, c.parent);
       syncStaff(u ?? g.units.at(-1)!);
       c.ids.forEach((id) => {
-        if (g.economy.profiles[id].career.length >= 40)
-          g.economy.profiles[id].career.splice(1, 1);
         if (g.people[id].unit !== name)
           g.economy.profiles[id].career.push(
             "第" + g.week + "週 " + name + " 配属",
@@ -403,6 +401,7 @@ export function restore(value: unknown): Game {
   }
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
   upgradeMarkets(g);
+  for (const profile of g.economy.profiles) profile.assignments ??= [];
   for (const f of g.economy.firms) {
     const plant = Math.min(Math.floor(f.assets / 2), f.plants * 1040);
     if (!f.book) {
@@ -412,6 +411,14 @@ export function restore(value: unknown): Game {
       );
       f.book = openBook(f.assets - plant - stock, f.debt, stock, plant);
     }
+  }
+  for (const m of g.economy.markets) {
+    if (!m || m.closes) continue;
+    m.closes = [];
+    m.history?.forEach((price, i) => {
+      const w = g.week - m.history.length + i;
+      if (w % 13 === 0) m.closes!.push([w, price]);
+    });
   }
   initializeBusinesses(g);
   initializeStocks(g);

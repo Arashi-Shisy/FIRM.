@@ -265,14 +265,33 @@ export function ProductLinks({
         limit={6}
         data={refs}
         search={(r) => itemAt(g, r)!.name}
-        titles="製品 カテゴリ 状態"
+        titles={
+          person == null
+            ? "製品 カテゴリ 状態"
+            : "製品 カテゴリ 直近の参加記録 状態"
+        }
         row={(r) => {
           const p = itemAt(g, r)!;
+          const event =
+            person == null
+              ? undefined
+              : p.life?.events.findLast((e) => e.people?.includes(person));
           return [
             <button type="button" className="entity" onClick={() => set(r)}>
               {p.name}
             </button>,
             p.category,
+            ...(person != null
+              ? [
+                  event
+                    ? (event.week <= 0
+                        ? "開始" + (1 - event.week) + "週前"
+                        : "第" + event.week + "週") +
+                      "　" +
+                      event.text
+                    : "—",
+                ]
+              : []),
             p.life?.salesEnd != null
               ? "販売終了"
               : p.life?.productionEnd != null

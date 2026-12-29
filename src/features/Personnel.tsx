@@ -1,3 +1,5 @@
+import { CompanyLink } from "./Connections";
+import { createPortal } from "react-dom";
 import { ProductLinks } from "./ProductDetails";
 import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
 import { Directory } from "../components/Directory";
@@ -31,7 +33,7 @@ export function Personnel() {
       : p.founder ||
           (p.employer == null ? "求職中" : g.companies[p.employer].name);
   }
-  const tabs = ["労働市場", "他社人材", "退職者"];
+  const tabs = ["労働市場", "他社人材", "退職者", "引退・独立"];
   function rows(mode: number) {
     return (
       <Directory
@@ -57,11 +59,12 @@ export function Personnel() {
             active && a.employer != null,
             a.former,
             !!p.hired,
+            a.retired || !!a.founder,
           ][mode];
         }}
         row={(p, id) => [
           <button className="entity" onClick={() => inspect(id)}>
-            <Portrait person={p} />
+            <Portrait person={p} id={id} />
             {p.name}
           </button>,
           e.profiles[id].age,
@@ -77,7 +80,11 @@ export function Personnel() {
             <button onClick={() => dispatch({ type: "hire", id })}>雇用</button>
           ) : (
             <button onClick={() => inspect(id)}>
-              {mode === 1 ? "引き抜き" : mode === 2 ? "経歴" : "人事"}
+              {mode === 1
+                ? "引き抜き"
+                : mode === 2 || mode === 4
+                  ? "経歴"
+                  : "人事"}
             </button>
           ),
         ]}
@@ -127,7 +134,7 @@ export function Personnel() {
             a.children
               .map((j) => (a.division ? e.groups[j].name : g.units[j].name))
               .join("・"),
-            a.manager == null ? "未配置" : g.people[a.manager].name,
+            a.manager == null ? "未配置" : <PersonLink id={a.manager} />,
             a.children.length +
               " / " +
               (a.manager == null ? "—" : limit(e.profiles[a.manager])),
@@ -155,7 +162,7 @@ export function Personnel() {
             </button>
           ))}
         </div>
-        {rows(tab)}
+        {rows(tab === 3 ? 4 : tab)}
       </Panel>
       {person != null && (
         <Profile id={person} close={() => inspect(undefined)} />
@@ -259,6 +266,23 @@ export function Organization({
     </Modal>
   );
 }
+export function PersonLink({ id }: { id: number }) {
+  const { g } = useGame();
+  const [shown, show] = useState(false);
+  return (
+    <>
+      <button type="button" className="entity" onClick={() => show(true)}>
+        <Portrait id={id} person={g.people[id]} />
+        {g.people[id].name}
+      </button>
+      {shown &&
+        createPortal(
+          <Profile id={id} close={() => show(false)} />,
+          document.body,
+        )}
+    </>
+  );
+}
 function Profile({ id, close }: { id: number; close: () => void }) {
   const { g, dispatch } = useGame(),
     p = g.people[id],
@@ -266,126 +290,216 @@ function Profile({ id, close }: { id: number; close: () => void }) {
   const [job, setJob] = useState(a.preference),
     [unit, setUnit] = useState(-1);
   const required = minimum(g, id, job);
+  const firm = a.employer == null ? undefined : g.economy.firms[a.employer];
+  const units = firm?.business?.units ?? g.units;
+  const groups = firm?.business?.groups ?? g.economy.groups;
+  const team = units.find((u) => u.ids.includes(id));
+  const department =
+    team &&
+    groups.find((o) => !o.division && o.children.includes(units.indexOf(team)));
+  const office = groups.find((o) => o.manager === id);
+  const employer = p.hired
+    ? g.name
+    : a.employer != null
+      ? g.companies[a.employer].name
+      : a.retired
+        ? "引退"
+        : a.founder || "求職中";
+  const [section, select] = useState(a.retired || a.founder ? 2 : 0);
   return (
-    <Modal title={p.name + "　" + a.age + "歳　等級 " + a.rank} close={close}>
-      <p>
-        {managerOf(g, id)
-          ? "管理職・" + managerOf(g, id)?.name
-          : roles[a.job] + "職"}
-        　年俸 <Salary weekly={p.salary} />
-        　志向 {roles[a.preference]}　経験 {a.experience}週
-      </p>
-      <div className="skills">
-        {roles.map((r, i) => {
-          const v = visible(g, id, i);
-          return (
-            <div key={i}>
-              {r}　{v != null && <Gauge value={v} />}
-              <Rating value={v} />
-              <Delta now={v} prev={p.previousSkills?.[i]} />
-            </div>
-          );
-        })}
-      </div>
-      <Table
-        titles="特性 評価"
-        rows={[
-          ["性格", p.known ? a.personality : "未評価"],
-          ...Object.entries({
-            専門知識: a.knowledge,
-            管理能力: a.management,
-            管理適性: a.aptitude,
-            勤勉さ: a.diligence,
-            センス: a.sense,
-            成長性: a.growth,
-            意欲: a.motivation,
-            忠誠度: a.loyalty,
-            満足度: a.satisfaction,
-          }).map(([k, v]) => [
-            k,
-            <Rating
-              value={
-                p.known || (p.hired && ["意欲", "忠誠度", "満足度"].includes(k))
-                  ? v
-                  : undefined
-              }
-            />,
-          ]),
-        ]}
-      />
-      {p.hired ? (
-        <>
-          <div className="tabs">
-            {(["評価", "昇進", "昇給", "降格"] as const).map((action) => (
-              <button
-                type="button"
-                key={action}
-                disabled={
-                  (action === "昇進" && a.rank === 5) ||
-                  (action === "降格" && a.rank === 1) ||
-                  (action === "評価" && p.known)
-                }
-                onClick={() => dispatch({ type: "person", id, action })}
-              >
-                {action}
-              </button>
-            ))}
+    <Modal
+      title={"人物プロフィール　" + a.age + "歳　等級 " + a.rank}
+      close={close}
+    >
+      <div className="identity personnel">
+        <Portrait person={p} id={id} />
+        <div>
+          <strong>{p.name}</strong>
+          {a.employer != null ? <CompanyLink id={a.employer} /> : employer}　
+          {department?.name}
+          <div>
+            {office
+              ? office.name + " 管理職"
+              : team
+                ? roles[team.role] +
+                  "　" +
+                  team.name +
+                  "　" +
+                  (team.task?.label ?? "待機")
+                : p.hired || firm
+                  ? "未配属"
+                  : roles[a.job] + "職"}
           </div>
-          <label>
-            異動先
-            <select value={unit} onChange={(e) => setUnit(+e.target.value)}>
-              <option value={-1}>未配属</option>
-              {g.units.map((u, i) => (
-                <option key={i} value={i}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <small>
+            {a.retired || a.founder ? "最終年俸" : "年俸"}{" "}
+            <Salary weekly={p.salary} />
+            　志向 {roles[a.preference]}　経験 {a.experience}週
+          </small>
+        </div>
+      </div>
+      <div className="tabs">
+        {["能力・人事", "担当歴・功績", "経歴"].map((label, i) => (
           <button
             type="button"
-            onClick={() => {
-              dispatch({ type: "person", id, action: "異動", value: unit });
-              close();
-            }}
+            key={label}
+            className={section === i ? "on" : ""}
+            onClick={() => select(i)}
           >
-            異動
+            {label}
           </button>
-        </>
-      ) : (
-        !a.retired &&
-        !a.founder && (
-          <>
-            <Select
-              name="job"
-              label="採用時の職種"
-              options={roles}
-              value={job}
-              onChange={setJob}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                dispatch({ type: "hire", id, job, salary: required });
-                close();
-              }}
-            >
-              <span>
-                年俸 <Salary weekly={required} /> で
-              </span>
-              {a.employer == null ? "採用" : "引き抜き"}
-            </button>
-          </>
-        )
-      )}
-      <ProductLinks person={id} leave={close} />
-      <h3>経歴</h3>
-      {a.career
-        .slice()
-        .reverse()
-        .map((s, i) => (
-          <div key={i}>{s}</div>
         ))}
+      </div>
+      {section === 0 && (
+        <>
+          <div className="skills">
+            {roles.map((r, i) => {
+              const v = visible(g, id, i);
+              return (
+                <div key={i}>
+                  {r}　{v != null && <Gauge value={v} />}
+                  <Rating value={v} />
+                  <Delta now={v} prev={p.previousSkills?.[i]} />
+                </div>
+              );
+            })}
+          </div>
+          {!p.known && <article>性格・専門知識・管理適性などは未評価</article>}
+          {(p.hired || p.known) && (
+            <Table
+              titles="特性 評価"
+              rows={[
+                ["性格", p.known ? a.personality : "未評価"],
+                ...Object.entries({
+                  専門知識: a.knowledge,
+                  管理能力: a.management,
+                  管理適性: a.aptitude,
+                  勤勉さ: a.diligence,
+                  センス: a.sense,
+                  成長性: a.growth,
+                  意欲: a.motivation,
+                  忠誠度: a.loyalty,
+                  満足度: a.satisfaction,
+                })
+                  .filter(
+                    ([k]) =>
+                      p.known || ["意欲", "忠誠度", "満足度"].includes(k),
+                  )
+                  .map(([k, v]) => [
+                    k,
+                    <Rating
+                      value={
+                        p.known ||
+                        (p.hired && ["意欲", "忠誠度", "満足度"].includes(k))
+                          ? v
+                          : undefined
+                      }
+                    />,
+                  ]),
+              ]}
+            />
+          )}
+          {p.hired ? (
+            <>
+              <div className="tabs">
+                {(["評価", "昇進", "昇給", "降格"] as const).map((action) => (
+                  <button
+                    type="button"
+                    key={action}
+                    disabled={
+                      (action === "昇進" && a.rank === 5) ||
+                      (action === "降格" && a.rank === 1) ||
+                      (action === "評価" && p.known)
+                    }
+                    onClick={() => dispatch({ type: "person", id, action })}
+                  >
+                    {action}
+                  </button>
+                ))}
+              </div>
+              <label>
+                異動先
+                <select value={unit} onChange={(e) => setUnit(+e.target.value)}>
+                  <option value={-1}>未配属</option>
+                  {g.units.map((u, i) => (
+                    <option key={i} value={i}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch({ type: "person", id, action: "異動", value: unit });
+                  close();
+                }}
+              >
+                異動
+              </button>
+            </>
+          ) : (
+            !a.retired &&
+            !a.founder && (
+              <>
+                <Select
+                  name="job"
+                  label="採用時の職種"
+                  options={roles}
+                  value={job}
+                  onChange={setJob}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch({ type: "hire", id, job, salary: required });
+                    close();
+                  }}
+                >
+                  <span>
+                    年俸 <Salary weekly={required} /> で
+                  </span>
+                  {a.employer == null ? "採用" : "引き抜き"}
+                </button>
+              </>
+            )
+          )}
+        </>
+      )}
+      {section === 1 && (
+        <>
+          <ProductLinks person={id} leave={close} />
+          <h3>担当履歴</h3>
+          <Directory
+            data={a.assignments.slice().reverse()}
+            limit={8}
+            titles="期間 所属 業務 稼働・在任"
+            search={(r) =>
+              r.place + r.job + (g.companies[r.company]?.name ?? g.name)
+            }
+            row={(r) => [
+              r.from + "〜" + r.to + "週",
+              <>
+                <CompanyLink id={r.company} />
+                <br />
+                {r.place}
+              </>,
+              r.job,
+              <>
+                {r.active}週{r.size != null && "・最大" + r.size + "名"}
+              </>,
+            ]}
+          />
+        </>
+      )}
+      {section === 2 && (
+        <Directory
+          limit={10}
+          titles="経歴"
+          data={a.career.slice().reverse()}
+          search={(s) => s}
+          row={(s) => [s]}
+        />
+      )}
     </Modal>
   );
 }

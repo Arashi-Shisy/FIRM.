@@ -1,3 +1,6 @@
+import { Periods } from "../components/Periods";
+import { statements } from "../engine/accounting";
+import { longCandles } from "../engine/stocks";
 import { useState } from "react";
 import { Chart, Panel, useGame, money } from "../components/ui";
 import { Delta, Mix, Crest } from "../components/Visual";
@@ -16,8 +19,20 @@ export function state(u: Unit) {
 export function Overview() {
   const { g, go, open } = useGame();
   const [series, set] = useState(2);
-  const rows = g.history.slice(-13).filter((r) => series !== 1 || r.accrual);
-  const bars = g.economy.exchange!.at(-1)!.bars.slice(-13);
+  const [period, setPeriod] = useState(13);
+  const rows =
+    period || !g.book
+      ? g.history.slice(-period).filter((r) => series !== 1 || r.accrual)
+      : statements(g.book, 13, g.week)
+          .reverse()
+          .map((r) => ({
+            week: r.last,
+            sales: r.sales,
+            net: r.net,
+            cash: r.end[0],
+          }));
+  const stock = g.economy.exchange!.at(-1)!;
+  const bars = period ? stock.bars.slice(-period) : longCandles(stock);
   const data =
     series === 3
       ? bars.map((b) => b.close)
@@ -53,6 +68,15 @@ export function Overview() {
             </button>
           ))}
         </div>
+        <Periods
+          value={period}
+          onChange={setPeriod}
+          longLabel={
+            series === 3 && (stock.archive?.length ?? 0) > 92
+              ? "全期間・年足"
+              : "全期間・四半期"
+          }
+        />
         {data.length > 1 ? (
           <Chart
             data={data}

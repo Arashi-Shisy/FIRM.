@@ -2,7 +2,7 @@ import { Units } from "./Units";
 import { ProductDetails } from "./ProductDetails";
 import { Overview, important } from "./Overview";
 import { Delta, ProductIcon, Mix, Crest } from "../components/Visual";
-import { carrying } from "../engine/accounting";
+import { carrying, cashPlan } from "../engine/accounting";
 import { Financials, Capital } from "./Financials";
 import { useState } from "react";
 import { Directory } from "../components/Directory";
@@ -243,6 +243,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     case 3:
       return (
         <Panel title="製品・在庫">
+          <Portfolio show={show} />
           <Mix
             parts={["素材", "部品", "自社製品", "仕入製品"].map((label, i) => [
               label + "（個）",
@@ -448,8 +449,10 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     case 5:
       return (
         <>
+          <Liquidity />
           <Financials />
           <Capital />
+          <div id="bank" />
           <Panel title="銀行">
             <article>
               現預金　{money(g.cash)}　借入残高　{money(g.debt)}　週利
@@ -546,4 +549,107 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
           ))
         : "次週に進むと報告が届きます。";
   }
+}
+function Liquidity() {
+  const { g } = useGame();
+  const { receivable, payable, wages, interest, forecast } = cashPlan(g);
+  return (
+    <Panel
+      title="週末の資金見通し　｜　今週の新規取引・税金を除く"
+      action={
+        <button
+          onClick={() => document.getElementById("bank")?.scrollIntoView()}
+        >
+          銀行へ <ArrowRight />
+        </button>
+      }
+    >
+      <div className="waterfall">
+        {[g.cash, receivable, -payable, -wages, -interest, forecast].map(
+          (v, i) => (
+            <div key={i}>
+              <small>
+                {
+                  [
+                    "現預金",
+                    "売掛回収",
+                    "買掛支払",
+                    "給与",
+                    "利息",
+                    "見込残高",
+                  ][i]
+                }
+              </small>
+              <strong className={i === 1 ? "enough" : v < 0 ? "warn" : ""}>
+                {i === 1 && v > 0 ? "+" : ""}
+                {money(v || 0)}
+              </strong>
+            </div>
+          ),
+        )}
+      </div>
+    </Panel>
+  );
+}
+function Portfolio({ show }: { show: (id: number) => void }) {
+  const { g, go } = useGame();
+  const products = g.items.filter((p) => p.own && p.life?.salesEnd == null);
+  const lead = products.sort(
+    (a, b) =>
+      (b.weekly?.sold ?? 0) - (a.weekly?.sold ?? 0) ||
+      (b.life?.total[2] ?? 0) - (a.life?.total[2] ?? 0),
+  )[0];
+  const stock = g.items.reduce((n, p) => n + carrying(p), 0);
+  const dev = g.units.filter((u) => u.task?.role === 0 && !u.task.done);
+  const rows = lead?.life?.rows.slice(-13) ?? [];
+  return (
+    <div className="strip">
+      <div className="identity">
+        {lead ? (
+          <>
+            <ProductIcon p={lead} />
+            <div>
+              <small>
+                {lead.weekly?.sold ? "前週販売トップ" : "自社製品"}　／　
+                {lead.category}
+              </small>
+              <strong>
+                <button
+                  className="entity"
+                  onClick={() => show(g.items.indexOf(lead))}
+                >
+                  {lead.name}
+                </button>
+              </strong>
+              累計販売 {lead.life?.total[2] ?? "—"} 個　 在庫 {lead.qty ?? 0} 個
+            </div>
+          </>
+        ) : (
+          <div>
+            <small>製品開発</small>
+            <strong>{dev[0]?.task?.label ?? "販売中の自社製品なし"}</strong>
+            <button onClick={() => go(2)}>ユニット編成へ</button>
+          </div>
+        )}
+      </div>
+      {rows.length > 1 && (
+        <div>
+          <small>
+            直近{rows.length}週の販売数　／　最新 {rows.at(-1)![2]} 個
+          </small>
+          <Chart compact data={rows.map((r) => r[2])} />
+        </div>
+      )}
+      <div>
+        <small>販売中　／　開発中のユニット</small>
+        <strong>
+          {products.length} 品　／　{dev.length} 組
+        </strong>
+      </div>
+      <div>
+        <small>在庫評価額</small>
+        <strong>{money(stock)}</strong>
+      </div>
+    </div>
+  );
 }

@@ -37,6 +37,7 @@ export interface Stock {
   founderCash: number;
   funds: number[];
   holders: Record<number, Holding>;
+  archive?: Candle[];
   bars: Candle[];
   publicUnits?: [number, number, number][];
   adjustment?: number;
@@ -137,6 +138,30 @@ export function valuation(x: Stock, week: number) {
       x.price,
   };
 }
+export function addCandle(history: Candle[], next: Candle, span = 13) {
+  const last = history.at(-1);
+  if (
+    !last ||
+    Math.floor((last.week - 1) / span) !== Math.floor((next.week - 1) / span)
+  ) {
+    history.push({ ...next });
+    return;
+  }
+  last.week = next.week;
+  if (!next.volume) return;
+  if (!last.volume) last.open = last.high = last.low = next.open;
+  last.high = Math.max(last.high, next.high);
+  last.low = Math.min(last.low, next.low);
+  last.close = next.close;
+  last.volume += next.volume;
+}
+export function longCandles(x: Stock) {
+  const result: Candle[] = [];
+  const span = (x.archive?.length ?? 0) > 92 ? 52 : 13;
+  for (const bar of [...(x.archive ?? []), ...x.bars])
+    addCandle(result, bar, span);
+  return result;
+}
 function bar(x: Stock, w: number) {
   let row = x.bars.at(-1);
   if (!row || row.week !== w) {
@@ -149,7 +174,7 @@ function bar(x: Stock, w: number) {
       volume: 0,
     };
     x.bars.push(row);
-    if (x.bars.length > 104) x.bars.shift();
+    if (x.bars.length > 104) addCandle((x.archive ??= []), x.bars.shift()!);
   }
   return row;
 }
@@ -356,7 +381,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       x.founder = scale(x.founder);
       x.funds = x.funds.map(scale);
       for (const h of Object.values(x.holders)) h.qty = scale(h.qty);
-      for (const r of x.bars) {
+      for (const r of [...(x.archive ?? []), ...x.bars]) {
         r.open /= m;
         r.high /= m;
         r.low /= m;

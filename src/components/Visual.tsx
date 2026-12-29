@@ -1,4 +1,4 @@
-﻿import {
+import {
   FlaskConical,
   Factory,
   Handshake,
@@ -41,23 +41,58 @@ export function ProductIcon({ p }: { p: Item }) {
         )[group ?? ""] ?? Package);
   return <Icon className="glyph" aria-hidden />;
 }
-export function Portrait({ person }: { person: Person }) {
-  const female = person.gender === "female";
+export function Portrait({ person, id }: { person?: Person; id: number }) {
+  const seed = Math.imul(id + 19, 2654435761) >>> 0;
+  const skin = ["#e0a87f", "#f3c59d", "#b97858", "#cc9068"][seed % 4];
+  const hair = ["#202839", "#593732", "#353043", "#714b38", "#364657"][
+    seed % 5
+  ];
+  const eyes = 3 + (seed % 3) * 0.35;
+  const fringe = [
+    "M6 12Q4 2 12 3Q20 2 18 12L15 7L9 10L10 8Z",
+    "M5 12Q4 3 11 3Q19 2 19 11L16 10L12 6L10 9L9 7Z",
+    "M5 12Q4 3 12 3T19 12L16 8L7 9Z",
+  ][seed % 3];
   return (
     <svg
       className="portrait"
       viewBox="0 0 24 24"
       role="img"
-      aria-label={female ? "女性" : "男性"}
+      aria-label={
+        !person ? "経営者" : person.gender === "female" ? "女性" : "男性"
+      }
     >
-      <circle cx="12" cy="12" r="12" fill="currentColor" opacity=".14" />
+      <circle cx="12" cy="12" r="12" fill={`hsl(${seed % 360} 32% 35%)`} />
+      {person?.gender === "female" && (
+        <rect x="5" y="4" width="14" height="16" rx="6" fill={hair} />
+      )}
+      <path d="M3 21Q12 12 21 21Q12 27 3 21" fill="var(--link)" />
+      <path d="M9 17L12 22L15 17" fill="white" />
+      <rect
+        x="6"
+        y="5"
+        width="12"
+        height="13"
+        rx={5 + (seed % 2)}
+        fill={skin}
+      />
+      <path fill={hair} d={fringe} />
+      {[12 - eyes + 1, 12 + eyes - 1].map((x) => (
+        <circle key={x} cx={x} cy="12" r=".85" fill="#172332" />
+      ))}
+      {seed % 4 === 1 && (
+        <path
+          d="M7 11h4v3H7zM13 11h4v3h-4zM11 12h2"
+          stroke={hair}
+          strokeWidth=".65"
+          fill="none"
+        />
+      )}
       <path
-        fill="currentColor"
-        d={
-          female
-            ? "M12 3C6 3 7 10 5 14L10 15Q2 17 5 20H19Q22 17 14 15L19 14C17 10 18 3 12 3"
-            : "M7 8Q7 3 12 3T17 8Q17 14 12 14T7 8M4 20Q4 15 10 15L12 18L14 15Q20 15 20 20Z"
-        }
+        stroke="#89483d"
+        strokeWidth=".7"
+        fill="none"
+        d="M10.5 15Q12 16 13.5 15"
       />
     </svg>
   );
