@@ -36,6 +36,7 @@ export type Command =
   | { type: "group"; index: number; group: Group }
   | { type: "bank"; amount: number }
   | { type: "team"; index?: number; name: string; role: Role; ids: number[] }
+  | { type: "editTask"; index: number; task: Task }
   | { type: "assign"; index: number; task: Task }
   | { type: "deleteTeam"; index: number }
   | { type: "release"; index: number };
@@ -139,6 +140,30 @@ export function apply(state: Game, c: Command): Game {
       g.units[c.index].task = null;
       g.units[c.index].status = "待機中";
       break;
+    case "editTask": {
+      const unit = g.units[c.index],
+        old = unit?.task;
+      if (!old) throw Error("編集中の割当がありません");
+      if (old.role === 0 && old.done)
+        throw Error("完了した開発は編集できません");
+      const task = { ...c.task };
+      if (task.role === 0) {
+        delete task.done;
+        delete task.progress;
+        if (old.role === 0 && old.item === task.item)
+          task.progress = old.progress;
+      }
+      if (
+        task.role === 2 &&
+        (!Number.isInteger(task.count) || task.count < 1 || task.count > 999)
+      )
+        throw Error("週あたりの上限は1〜999個です");
+      // Only the draft is changed. Validate the replacement with the same rules as a new assignment.
+      unit.task = null;
+      assign(g, unit, task);
+      unit.status = "次週から変更";
+      break;
+    }
     case "assign":
       assign(g, g.units[c.index], c.task);
       break;

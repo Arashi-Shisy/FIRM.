@@ -58,6 +58,20 @@ try {
   )
     throw Error("buy");
   await click("割り当てる");
+  const editPurchase = async () => {
+    await p.locator(".pick").filter({ hasText: "仕入" }).nth(1).click();
+    await click("割当編集");
+  };
+  await editPurchase();
+  const supplier = await p.inputValue("[name=company]");
+  await p.fill("[name=count]", "3");
+  await click("変更を保存");
+  await editPurchase();
+  assert.equal(await p.inputValue("[name=count]"), "3");
+  assert.equal(await p.inputValue("[name=company]"), supplier);
+  assert.equal(await p.inputValue("[name=item]"), "4");
+  assert.equal(await p.inputValue("[name=buy]"), "1");
+  await click("×");
   for (let text of ["製品生産", "売却", "製品広告", "店舗", "企業広告"]) {
     await create(text);
     if (text === "店舗") await p.fill("[name=name]", "東京店");

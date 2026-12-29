@@ -75,7 +75,9 @@ function Units() {
           <RoleBadge role={u.role} />,
           u.ids.length,
           <Rating value={skill(g, u)} />,
-          u.task?.label || "未割当",
+          u.task?.role === 2
+            ? u.task.label + "　週" + u.task.count + "個まで"
+            : u.task?.label || "未割当",
           u.status || "待機中",
           <>
             <button
@@ -85,6 +87,13 @@ function Units() {
             >
               {u.task ? "解除" : "割当"}
             </button>
+            {u.task &&
+              u.task.role !== 4 &&
+              !(u.task.role === 0 && u.task.done) && (
+                <button onClick={() => open({ kind: "task", index })}>
+                  割当編集
+                </button>
+              )}
             <button onClick={() => open({ kind: "team", index })}>編成</button>
             <button onClick={() => open({ kind: "deleteTeam", index })}>
               削除

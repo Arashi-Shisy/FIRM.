@@ -100,6 +100,17 @@ function Pick({ step }: { step: Step }) {
                 <b>{u.name}</b>
                 <small>{u.task?.label}</small>
               </div>
+              {step.test(u.task!) &&
+                u.task &&
+                u.task.role !== 4 &&
+                !(u.task.role === 0 && u.task.done) && (
+                  <button
+                    type="button"
+                    onClick={() => open({ kind: "task", index: i })}
+                  >
+                    割当編集
+                  </button>
+                )}
               {step.test(u.task!) ? (
                 <button
                   type="button"
@@ -247,21 +258,30 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const { items, companies } = g,
     unit = g.units[index],
     role = unit.role;
+  const current = unit.task;
+  const trade = current?.role === 2 ? current : undefined;
+  const store = current?.role === 3 ? current : undefined;
+  const ad = current?.role === 5 ? current : undefined;
+  const dev = current?.role === 0 ? current : undefined;
   const groupList = Object.entries(groups).map(([key, s]) => [
     ...s.split(" "),
     ...items.filter((p) => !p.own && p.group === key).map((p) => p.name),
   ]);
   const [group, setGroup] = useState(
-    step?.specific
-      ? groupList.length
-      : step
-        ? groupList.findIndex((a) => a.includes(items[step.category].name))
-        : 0,
+    dev
+      ? items[dev.item].own
+        ? groupList.length
+        : groupList.findIndex((a) => a.includes(items[dev.item].name))
+      : step?.specific
+        ? groupList.length
+        : step
+          ? groupList.findIndex((a) => a.includes(items[step.category].name))
+          : 0,
   );
-  const [buy, setBuy] = useState(Number(step?.buy ?? false)),
-    [chosenCompany, setCompany] = useState<number>(),
-    [mode, setMode] = useState(step?.shared ? 1 : 0);
-  const [selected, setSelected] = useState<number>();
+  const [buy, setBuy] = useState(Number(trade?.buy ?? step?.buy ?? false)),
+    [chosenCompany, setCompany] = useState<number | undefined>(trade?.company),
+    [mode, setMode] = useState<number>(ad?.mode ?? (step?.shared ? 1 : 0));
+  const [selected, setSelected] = useState<number | undefined>(current?.item);
   const matches = (i: number) =>
     !step ||
     i === step.target ||
@@ -290,8 +310,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       ? selected
       : options.findIndex(Boolean);
   const p = items[item];
-  const [count, setCount] = useState(10),
-    [margin, setMargin] = useState(20);
+  const [count, setCount] = useState(trade?.count ?? 10),
+    [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
     role === 2 ? offers(g, item, !!buy, skill(g, unit), count, margin) : [];
   const company =
@@ -366,13 +386,13 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   );
   return (
     <Modal
-      title={unit.name + "　タスク割当"}
+      title={unit.name + (current ? "　割当編集" : "　タスク割当")}
       close={() => open(null)}
-      ok="割り当てる"
+      ok={current ? "変更を保存" : "割り当てる"}
       submit={(f) => {
         const task = build(f);
         if (step && !step.test(task)) throw Error("工程と割当が一致しません");
-        dispatch({ type: "assign", task, index });
+        dispatch({ type: current ? "editTask" : "assign", task, index });
         open(null);
       }}
     >
@@ -388,12 +408,19 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             onChange={setGroup}
           />
           {itemSelect(groupList[group] ? "製品カテゴリ" : "改良対象")}
-          {groupList[group] && <Field label="製品名" />}
+          {groupList[group] && <Field label="製品名" initial={dev?.name} />}
           <p>
             {p
               ? "生産1個分の材料　" + bill(p)
               : "先に自社製品を開発してください"}
           </p>
+          {dev && !!dev.progress && (
+            <p className={item !== dev.item ? "warn" : ""}>
+              {item === dev.item
+                ? "進捗 " + dev.progress + "% を引き継ぎます。"
+                : "対象を変更すると開発進捗はリセットされます。"}
+            </p>
+          )}
           <p>開発費 12 万円 / 週。進捗が100%になると完了します。</p>
         </>
       )}
@@ -415,7 +442,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           {itemSelect("品目")}
           <label>
             決済条件
-            <select name="settle">
+            <select
+              name="settle"
+              defaultValue={trade?.credit ? "credit" : "cash"}
+            >
               <option value="cash">即時決済</option>
               <option value="credit">
                 翌週決済（{buy ? "買掛金" : "売掛金"}）
@@ -504,7 +534,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       )}
       {role === 3 && (
         <>
-          <Field label="店舗名" />
+          <Field label="店舗名" initial={store?.name} />
           <label>
             販売価格（基準価格と原価の高い方に対する %）
             <input
@@ -513,11 +543,14 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               required
               min={100}
               max={160}
-              defaultValue={130}
+              defaultValue={store?.rate ?? 130}
             />
           </label>
           <p>取扱商品（複数選択可）</p>
-          <Checks options={options} chosen={step ? [step.target] : []} />
+          <Checks
+            options={options}
+            chosen={store?.list ?? (step ? [step.target] : [])}
+          />
         </>
       )}
       {role === 4 &&
@@ -540,7 +573,11 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           ) : mode === 1 ? (
             "企業ブランドを向上させます。"
           ) : (
-            <Field name="message" label="市場へのメッセージ" />
+            <Field
+              initial={ad?.mode === 2 ? ad.message : undefined}
+              name="message"
+              label="市場へのメッセージ"
+            />
           )}
         </>
       )}

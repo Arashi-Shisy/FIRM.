@@ -233,3 +233,32 @@ test("全品目の取引候補と自社製品の販路", () => {
     /取り扱っていません/,
   );
 });
+test("割当編集は取引先を保持し、同じ開発対象の進捗を維持する", () => {
+  const { g, add } = setup();
+  const u = add(2, {
+    item: 0,
+    buy: true,
+    company: offers(g, 0, true)[0].company,
+    count: 7,
+    credit: true,
+  });
+  const dev = add(0, { item: 5, name: "試作", progress: 42 });
+  const updated = apply(g, {
+    type: "editTask",
+    index: 0,
+    task: { ...u.task, count: 3 },
+  });
+  assert.deepEqual(updated.units[0].task, { ...u.task, count: 3 });
+  assert.equal(u.task.count, 7);
+  assert.throws(() =>
+    apply(g, { type: "editTask", index: 0, task: { ...u.task, count: 0 } }),
+  );
+  const edit = (item) =>
+    apply(g, {
+      type: "editTask",
+      index: 1,
+      task: { ...dev.task, item, name: "改名" },
+    }).units[1].task;
+  assert.equal(edit(5).progress, 42);
+  assert.equal(edit(6).progress, undefined);
+});

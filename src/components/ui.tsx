@@ -324,7 +324,7 @@ export function Field({
   label: string;
   name?: string;
   max?: number;
-  initial?: number;
+  initial?: number | string;
 }) {
   return (
     <label>
