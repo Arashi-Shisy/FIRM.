@@ -2,6 +2,19 @@
   box-sizing: border-box;
 }
 :root {
+  --font-ui: "Inter", "Noto Sans JP", sans-serif;
+  --title: 20px;
+  --section: 14px;
+  --kpi: 24px;
+  --body: 13px;
+  --label: 12px;
+  --note: 11px;
+  --compact-header: 10px;
+  --regular: 400;
+  --medium: 500;
+  --semibold: 600;
+  --bold: 700;
+  --leading: 1.5;
   color-scheme: dark;
   --bg: #0a141e;
   --panel: #101e2a;
@@ -28,11 +41,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font:
-    13px/1.5 Arial,
-    "Yu Gothic UI",
-    Meiryo,
-    sans-serif;
+  font: var(--regular) var(--body)/var(--leading) var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 header,
@@ -63,7 +72,10 @@ aside {
   flex: 1;
 }
 .logo {
-  font: bold 20px Arial;
+  /* Preserve the original wordmark. */
+  font:
+    var(--bold) var(--title) Arial,
+    sans-serif;
   letter-spacing: -1px;
   gap: 0;
 }
@@ -102,6 +114,8 @@ select {
   padding: 5px 10px;
 }
 button {
+  font-weight: var(--medium);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   white-space: nowrap;
   justify-content: center;
@@ -119,7 +133,7 @@ button.primary {
   background: var(--blue);
   border-color: var(--blue);
   color: white;
-  font-weight: bold;
+  font-weight: var(--semibold);
 }
 button.primary:hover {
   background: #3477e0;
@@ -155,8 +169,8 @@ h3 svg,
   margin: 12px 0 32px;
 }
 .eyebrow {
-  font: bold 11px Arial;
-  letter-spacing: 2px;
+  font: var(--semibold) var(--note)/var(--leading) var(--font-ui);
+  letter-spacing: normal;
 }
 .launch button {
   width: 100%;
@@ -185,7 +199,8 @@ h3 {
   background: var(--head);
   border-bottom: 1px solid var(--line);
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--section);
+  font-weight: var(--semibold);
   min-height: 38px;
 }
 h3 button {
@@ -193,11 +208,11 @@ h3 button {
   padding: 3px 8px;
 }
 h1 {
-  font-size: 20px;
+  font-size: var(--title);
   margin: 0 0 12px;
 }
 h2 {
-  font-size: 24px;
+  font-size: var(--kpi);
   margin: 4px 0;
 }
 small,
@@ -206,13 +221,12 @@ label,
 th {
   color: var(--sub);
 }
-small,
-th {
-  font-size: 11px;
+small {
+  font-size: var(--note);
 }
 em {
   color: #58cb91;
-  font: 12px Arial;
+  font: var(--medium) var(--label)/var(--leading) var(--font-ui);
 }
 .warn,
 #error {
@@ -223,7 +237,7 @@ em {
   margin-bottom: 12px;
 }
 .tabs button {
-  font-size: 12px;
+  font-size: var(--body);
   border: none;
 }
 .graph {
@@ -296,7 +310,8 @@ table {
   border-collapse: collapse;
   white-space: nowrap;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--body);
+  line-height: 1.4;
 }
 td,
 th {
@@ -304,7 +319,8 @@ th {
   border-bottom: 1px solid var(--line);
 }
 th {
-  font-weight: 400;
+  font-size: var(--label);
+  font-weight: var(--medium);
   background: var(--head);
 }
 td:first-child,
@@ -313,7 +329,7 @@ th:first-child {
 }
 td button {
   display: inline-flex;
-  font-size: 12px;
+  font-size: var(--body);
   margin-left: 4px;
   padding: 4px 10px;
 }
@@ -392,7 +408,7 @@ footer {
   }
   header strong {
     margin: 0 4px;
-    font-size: 12px;
+    font-size: var(--label);
   }
   .content {
     padding: 8px;
@@ -407,7 +423,7 @@ footer {
     height: 130px;
   }
   .hint {
-    font-size: 12px;
+    font-size: var(--label);
   }
   .launch .logo {
     font-size: 36px;
@@ -576,7 +592,7 @@ h1 svg {
 nav button.on {
   border-left: 3px solid var(--link);
   padding-left: 6px;
-  font-weight: bold;
+  font-weight: var(--semibold);
 }
 nav button:not(.on) svg,
 .metrics svg,
@@ -604,15 +620,15 @@ nav button:not(.on) svg,
   margin-bottom: 4px;
 }
 .stageNumber {
-  font: bold 11px Arial;
-  letter-spacing: 1px;
+  font: var(--semibold) var(--note)/var(--leading) var(--font-ui);
+  letter-spacing: normal;
   padding: 4px 6px;
   color: var(--link);
   background: var(--sel);
   border-radius: var(--r);
 }
 .flow h3 span {
-  font-size: 12px;
+  font-size: var(--label);
 }
 .pick {
   width: 100%;
@@ -632,7 +648,7 @@ nav button:not(.on) svg,
   outline-offset: -1px;
 }
 .pickAction {
-  font-size: 11px;
+  font-size: var(--note);
   color: var(--link);
   background: var(--sel);
   border-radius: var(--r);
@@ -746,7 +762,7 @@ h3 .glyph {
   flex: none;
 }
 .crest {
-  font-weight: bold;
+  font-weight: var(--semibold);
   background: color-mix(in srgb, currentColor 13%, transparent);
   border: 1px solid currentColor;
   border-radius: var(--r);
@@ -754,7 +770,7 @@ h3 .glyph {
 .delta {
   margin-left: 6px;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--medium);
 }
 .gauge,
 .mix > div {
@@ -813,7 +829,7 @@ button.entity:hover {
   border-top: 2px solid var(--line);
 }
 .metrics h2 {
-  font-size: clamp(16px, 1.5vw, 23px);
+  font-size: clamp(16px, 1.8vw, var(--kpi));
   letter-spacing: -0.4px;
 }
 nav button.on {
@@ -836,7 +852,7 @@ summary {
   padding: var(--s) 12px;
   background: var(--head);
   color: var(--link);
-  font-weight: bold;
+  font-weight: var(--semibold);
 }
 td button.statement {
   background: none;
@@ -855,10 +871,10 @@ td button.statement:hover {
 tr:has(.subtotal) {
   border-top: 1px solid var(--link);
   background: var(--head);
-  font-weight: bold;
+  font-weight: var(--semibold);
 }
 tr:has(.subtotal) button {
-  font-weight: bold;
+  font-weight: var(--semibold);
 }
 .hint {
   flex-wrap: wrap;
@@ -905,7 +921,7 @@ section:has(.statement) td {
   padding: var(--s) 12px;
   background: var(--head);
   border-left: 3px solid var(--accent);
-  font-size: 12px;
+  font-size: var(--label);
 }
 .quarter span:not(.crest) {
   display: flex;
@@ -949,7 +965,7 @@ section:has(.statement) td {
 }
 .metrics .delta {
   margin-left: 0;
-  font-size: 11px;
+  font-size: var(--note);
 }
 .graph circle:hover {
   r: 5px;
@@ -992,7 +1008,7 @@ section:has(.statement) td {
   width: 100%;
   fill: var(--text);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--semibold);
 }
 .preview {
   min-width: 0;
@@ -1001,7 +1017,7 @@ section:has(.statement) td {
   white-space: nowrap;
 }
 .salary small {
-  font-weight: 400;
+  font-weight: var(--regular);
   color: var(--sub);
 }
 .orgBoard {
@@ -1092,8 +1108,8 @@ section:has(.statement) td {
   gap: 10px;
 }
 .stationTop button.entity {
-  font-size: 14px;
-  font-weight: bold;
+  font-size: var(--section);
+  font-weight: var(--semibold);
   color: var(--text);
 }
 .stationTop > svg,
@@ -1110,7 +1126,7 @@ section:has(.statement) td {
 .stationOps button,
 .branchHead button {
   padding: 3px 7px;
-  font-size: 12px;
+  font-size: var(--label);
 }
 .stationOps button:last-child {
   margin-left: auto;
@@ -1119,7 +1135,7 @@ section:has(.statement) td {
   margin: 6px 0 2px;
 }
 .signal {
-  font-size: 12px;
+  font-size: var(--label);
   margin-bottom: 6px;
   color: var(--sub);
 }
@@ -1182,7 +1198,7 @@ section:has(.statement) td {
   border-left: 3px solid var(--role);
   gap: 12px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: var(--label);
 }
 .laneToggle[aria-expanded="false"] svg:first-child:not(.glyph) {
   transform: rotate(-90deg);
@@ -1211,7 +1227,7 @@ section:has(.statement) td {
   color: var(--production);
 }
 .design-focus span:nth-child(2) {
-  font-size: 12px;
+  font-size: var(--label);
   color: var(--sub);
 }
 .design-focus input::-webkit-slider-runnable-track {
@@ -1241,8 +1257,11 @@ section:has(.statement) td {
   width: 100%;
   max-height: 300px;
 }
+svg text,
 .candles text {
-  font-size: 13px;
+  font-family: var(--font-ui);
+  font-weight: var(--regular);
+  font-size: var(--note);
   fill: var(--sub);
 }
 #security {
@@ -1331,7 +1350,7 @@ dialog:has(.product-life) {
   padding-left: var(--s);
 }
 .waterfall strong {
-  font-size: 14px;
+  font-size: var(--section);
 }
 .waterfall > div:is(:first-child, :last-child) strong {
   font-size: 18px;
@@ -1350,7 +1369,7 @@ dialog:has(.product-life) {
   color: var(--sub);
   text-align: center;
   padding: 3px;
-  font-size: 12px;
+  font-size: var(--label);
 }
 .steps .met {
   border-color: var(--production);
@@ -1379,7 +1398,7 @@ dialog:has(.product-life) {
 .periods button {
   min-height: 23px;
   padding: 2px 7px;
-  font-size: 12px;
+  font-size: var(--label);
 }
 .analysisPair {
   display: grid;
@@ -1507,7 +1526,7 @@ button.headline[aria-pressed="true"] {
   margin: var(--s) 0;
 }
 .story p {
-  line-height: 1.8;
+  line-height: var(--leading);
   color: var(--text);
 }
 .byline {
@@ -1555,4 +1574,54 @@ dialog:has([name="market"]) {
 }
 .newsTrail small {
   font-variant-numeric: tabular-nums;
+}
+b,
+strong {
+  font-weight: var(--semibold);
+}
+h1,
+h2 {
+  font-weight: var(--bold);
+}
+.metrics small:not(.delta) {
+  font-size: var(--label);
+  font-weight: var(--regular);
+}
+.rating,
+.salary,
+td b,
+td strong,
+button.entity {
+  font-weight: var(--medium);
+}
+input,
+select,
+svg text {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1100px) {
+  table,
+  td button,
+  .tabs button {
+    font-size: var(--label);
+    line-height: var(--leading);
+  }
+  th {
+    font-size: var(--note);
+  }
+}
+@media (max-width: 850px) {
+  table:has(th:nth-child(7)) th {
+    font-size: var(--compact-header);
+    line-height: 1.75;
+  }
+  table:has(th:nth-child(7)),
+  .ledger table {
+    font-size: var(--note);
+    line-height: 1.6;
+  }
+  :is(table:has(th:nth-child(7)), .ledger table) td button {
+    font-size: inherit;
+    line-height: inherit;
+  }
 }

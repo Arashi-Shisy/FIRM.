@@ -1,3 +1,5 @@
+import "@fontsource-variable/inter/index.css";
+import "@fontsource-variable/noto-sans-jp/index.css";
 import { News } from "./features/News";
 import { materials } from "./engine";
 import { Crest } from "./components/Visual";
