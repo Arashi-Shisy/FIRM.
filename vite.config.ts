@@ -1,6 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 export default defineConfig({
+  // Wait for Windows editors to finish rewriting modules before Vite reads them.
+  server: {
+    watch: { awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 30 } },
+  },
   plugins: [
     react(),
     {

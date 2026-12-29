@@ -88,10 +88,12 @@ export const SessionContext = createContext<Session | null>(null);
 export const useGame = () => useContext(SessionContext)!;
 export const money = (n: number) => n.toLocaleString() + " 万円";
 export function Table({
+  headers,
   titles,
   rows,
 }: {
   titles: string;
+  headers?: ReactNode[];
   rows: ReactNode[][];
 }) {
   return (
@@ -99,8 +101,8 @@ export function Table({
       <table>
         <thead>
           <tr>
-            {titles.split(" ").map((t) => (
-              <th key={t}>{t}</th>
+            {titles.split(" ").map((t, i) => (
+              <th key={t}>{headers?.[i] ?? t}</th>
             ))}
           </tr>
         </thead>

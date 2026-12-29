@@ -1,4 +1,6 @@
 import { relationKey } from "./indexes";
+import { productionPlan, purchaseRoom } from "./planning";
+import { firmState } from "./business";
 import type { Company } from "./business";
 import { A, carrying, liabilities, sell, playerPost } from "./accounting";
 import { indexFor } from "./indexes";
@@ -40,6 +42,10 @@ export interface Market {
   id: number;
   size: number;
   growth: number;
+  trend?: number;
+  potential?: number;
+  driver?: string;
+  deferred?: number;
   demand: number;
   supply: number;
   average: number;
@@ -178,13 +184,19 @@ function supplier(g: Game, item: number, company: number, week: number) {
     history: history?.count ?? 0,
   };
 }
-export function negotiate(g: Game, t: Order, ability = 60, week = g.week) {
+export function negotiate(
+  g: Game,
+  t: Order,
+  ability = 60,
+  week = g.week,
+  peer?: Company,
+) {
   const id = category(g, t.item),
     p = g.items[t.item],
     m = g.economy.markets[id];
   const seller = supplier(g, id, t.company, week);
   const volume = Math.min(t.count ?? 10, seller.capacity);
-  const buyer = g.economy.firms[t.company];
+
   const relation =
     indexFor(g, week).relations.get(
       relationKey(g.name, g.companies[t.company].name, t.item),
@@ -216,9 +228,16 @@ export function negotiate(g: Game, t: Order, ability = 60, week = g.week) {
       0.001 * (seller.quality - 60));
   const sellPrice = (ask * 0.35 + bid * 0.65) * (1 + leverage);
   const price = Math.max(1, Math.round(t.buy ? buyPrice : sellPrice));
-  const capacity = t.buy
-    ? seller.capacity
-    : Math.min(10 + buyer.plants * 2, Math.floor(buyer.assets / price));
+  let capacity = seller.capacity;
+  if (!t.buy) {
+    const buyer = peer?.state ?? firmState(g, t.company, week);
+    capacity = purchaseRoom(
+      buyer,
+      peer?.plan ?? productionPlan(buyer),
+      id,
+      price,
+    );
+  }
   return {
     ...seller,
     capacity,
@@ -230,16 +249,31 @@ export function negotiate(g: Game, t: Order, ability = 60, week = g.week) {
 interface Listing extends Product {
   settle: (qty: number) => void;
 }
-function allocate(products: Listing[], demand: number, m: Market) {
+function allocate(
+  products: Listing[],
+  demand: number,
+  m: Market,
+  basePrice: number,
+) {
   let assigned = 0;
   for (let k = 0; k < 4; k++) {
     let left =
       k === 3 ? demand - assigned : Math.floor(demand * m.preference[k]);
     assigned += left;
     const scores = products.map((p) => {
+      // Consumers can defer a purchase even when competing lines sell out.
+      const premium =
+        (p.performance - 70) / 400 +
+        (p.brand - 40) / 500 -
+        Math.min(0.1, p.age / 1000);
+      const ceiling = [1.35, 1.55, 1.65, 1.5][k] + premium;
+      if (p.price > basePrice * ceiling) return 0;
       const value = [
         (-p.price / m.average) * 2.6,
-        p.performance / 32,
+        (p.performance -
+          Math.min(24, p.age / 8) -
+          Math.max(0, m.tech - p.performance) * 0.25) /
+          32,
         p.brand / 25,
         3 / (1 + p.age / 13),
       ][k];
@@ -263,7 +297,7 @@ function allocate(products: Listing[], demand: number, m: Market) {
       const n = left;
       let best = -1;
       products.forEach((p, i) => {
-        if (p.sold >= p.supply) return;
+        if (!scores[i] || p.sold >= p.supply) return;
         if (best < 0 || scores[i] > scores[best]) best = i;
         const qty = Math.min(
           p.supply - p.sold,
@@ -311,8 +345,7 @@ export function productStats(g: Pick<Game, "brand">, x: Item) {
   };
 }
 export function clearMarkets(g: Game, week: number, all: Company[]) {
-  const e = g.economy,
-    lookup = indexFor(g, week);
+  const e = g.economy;
   const listings = g.items.map(() => [] as Listing[]);
   const materialDemand = g.items.map(() => 0),
     materialSupply = g.items.map(() => 0);
@@ -322,6 +355,7 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
   for (const c of all) {
     const a = c.state;
     if (a.book?.failed != null) continue;
+    for (const [id, n] of c.plan?.orders ?? []) materialDemand[id] += n;
     const remaining = a.items.map((x) => x.qty ?? 0);
     for (const x of a.items)
       if (x.category && x.launched === week)
@@ -331,24 +365,29 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
     for (const u of a.units) {
       const t = u.task;
       if (!u.ids.length || !t) continue;
-      if (
-        t.role === 2 &&
-        t.buy &&
-        a.items[t.item].mat &&
-        u.status !== "在庫充足"
-      )
-        materialDemand[t.item] += Math.min(
-          t.count,
-          3 + Math.floor(skill(a, u) / 12),
-        );
       if (t.role !== 3) continue;
       revenues.set(u, 0);
       const cap = 3 + Math.floor(skill(a, u) / 12);
-      for (const item of t.list) {
+      const items = [...new Set(t.list)].filter(
+        (i) => a.items[i].life?.salesEnd == null,
+      );
+      const quota = new Map<number, number>();
+      let slots = cap;
+      while (slots) {
+        const before = slots;
+        for (const i of items) {
+          const used = quota.get(i) ?? 0;
+          if (used >= remaining[i]) continue;
+          quota.set(i, used + 1);
+          if (!--slots) break;
+        }
+        if (before === slots) break;
+      }
+      for (const item of items) {
         const x = a.items[item],
           id = category(a, item);
         if (x.life?.salesEnd != null) continue;
-        let n = Math.min(remaining[item], cap);
+        let n = quota.get(item) ?? 0;
         let offset = (x.qty ?? 0) - remaining[item];
         remaining[item] -= n;
         const lots = x.origins ?? [];
@@ -415,16 +454,45 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       products.reduce((s, x) => s + x.price * x.supply, 0) /
       Math.max(1, supply);
     const launches = launchCount.get(p.name) ?? 0;
-    const typical = lookup.plants[id] * 3;
-    const size = Math.max(
-      1,
+    const base =
+      14 +
+      ((id * 7) % 10) +
       Math.round(
-        (typical * 0.78 + 5) *
-          (e.demand / 100) *
-          (1 + tech / 500 + launches * 0.12 + preference[3] * 0.3) *
-          Math.pow(p.price / average, 0.2),
-      ),
+        preferences(
+          p.group
+            ? groups[p.group as keyof typeof groups].split(" ")[0]
+            : p.name,
+          0,
+        )[3] * 30,
+      );
+    const reference = previous?.average ?? p.price;
+    const innovation = Math.min(
+      1,
+      launches * 0.4 + Math.max(0, tech - (previous?.tech ?? tech)) / 20,
     );
+    const affordability = bound(1 - reference / (p.price * 1.25), -0.5, 0.5);
+    const signal = innovation + affordability + (e.demand - 100) / 150;
+    const trend = bound(
+      (previous?.trend ?? 0) * 0.88 + signal * 0.006,
+      -0.018,
+      0.018,
+    );
+    const potential = bound(
+      (previous?.potential ?? base) * (1 + trend),
+      base * 0.55,
+      base * 1.8,
+    );
+    const size = Math.round(potential);
+    const driver =
+      innovation > 0
+        ? "新製品・性能向上"
+        : Math.abs(affordability) > Math.abs((e.demand - 100) / 150)
+          ? affordability < 0
+            ? "成約単価の高止まり"
+            : "手頃な成約単価"
+          : e.demand >= 100
+            ? "景況の強さ"
+            : "景況の弱さ";
     const demand = Math.round(
       size *
         season *
@@ -436,6 +504,9 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
     const m: Market = {
       id,
       size,
+      trend,
+      potential,
+      driver,
       growth: previous ? round(100 * (size / previous.size - 1)) : 0,
       demand,
       supply,
@@ -447,7 +518,7 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       products: [],
       history: [],
     };
-    allocate(products, demand, m);
+    allocate(products, demand, m, p.price);
     let sold = 0,
       amount = 0;
     for (const { settle, ...x } of products) {
@@ -456,6 +527,7 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       amount += x.price * x.sold;
       m.products.push(x);
     }
+    m.deferred = Math.min(demand, supply) - sold;
     if (sold) m.average = round(amount / sold);
     if (previous) {
       const total = previous.products.reduce((v, x) => v + x.sold, 0);
@@ -489,7 +561,7 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       const qty = deals.reduce((s, t) => s + t.qty, 0);
       const amount = deals.reduce((s, t) => s + t.amount!, 0);
       const average = qty ? round(amount / qty) : (prev?.average ?? p.price);
-      const demand = materialDemand[id];
+      const demand = Math.max(qty, materialDemand[id]);
       materialSupply[id] += qty;
       e.markets[id] = {
         id,
@@ -530,6 +602,20 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
   for (const c of all) {
     const a = c.state;
     if (a.book?.failed) continue;
+    if (week > 0 && week % 4 === 0) {
+      let sales = 0,
+        score = 0;
+      for (const x of a.items) {
+        if (!x.own || !x.weekly?.sold) continue;
+        const m = e.markets[indexFor(a, week).categories.get(x.category!)!];
+        const n = x.weekly.sold;
+        sales += n;
+        score +=
+          n * ((x.quality ?? x.q) - 60 - Math.max(0, m.tech - x.q) * 0.6);
+      }
+      const target = sales ? bound(52 + score / sales, 10, 90) : 0;
+      a.brand = bound(a.brand + Math.sign(target - a.brand), 0, 100);
+    }
     for (const [id, p] of a.items.entries())
       if (p.qty) {
         const market = e.markets[category(a, id)];

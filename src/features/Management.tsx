@@ -1,3 +1,4 @@
+import { equipmentFor } from "../engine/planning";
 import { CompanyLink } from "./Connections";
 import {
   forecast,
@@ -378,7 +379,13 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               label: name + " 開発・" + direction(focus),
             };
       case 1:
-        return { role, item, label: p.name + " 生産" };
+        return {
+          role,
+          item,
+          label: p.name + " 生産",
+          ...(f.get("target") ? { target: Number(f.get("target")) } : {}),
+          ...(f.get("stock") ? { stock: Number(f.get("stock")) } : {}),
+        };
       case 2:
         return {
           role,
@@ -512,6 +519,12 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               {p.own ? (
                 <p>
                   性能 <Rating value={p.q} /> → <Rating value={spec.q} />
+                  {spec.q === p.q && (
+                    <strong className="warn">
+                      {" "}
+                      この条件では改良できません。後継開発を検討してください。
+                    </strong>
+                  )}
                   　生産効率 {Math.round(spec.efficiency * 100)}%
                 </p>
               ) : (
@@ -527,11 +540,40 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       {role === 1 && (
         <>
           {itemSelect("生産品目")}
+          <label>
+            週産目標（個）
+            <input
+              name="target"
+              type="number"
+              min="0"
+              max="999"
+              placeholder="自動・能力上限"
+              defaultValue={current?.role === 1 ? current.target : undefined}
+            />
+          </label>
+          <label>
+            目標在庫（個）
+            <input
+              name="stock"
+              type="number"
+              min="0"
+              max="999"
+              placeholder="自動・週産能力の2週分"
+              defaultValue={current?.role === 1 ? current.stock : undefined}
+            />
+          </label>
+          <p>
+            生産時点の全社在庫が目標に届くまで補充します。0で休止、空欄で自動に戻ります。
+          </p>
           {p && (
             <p>
               生産効率 {Math.round((p.efficiency ?? 1) * 100)}%　材料充足時{" "}
-              {throughput(p, skill(g, unit), g.book?.equipment.length ?? 0)} 個
-              / 週
+              {throughput(
+                p,
+                skill(g, unit),
+                equipmentFor(g, unit).get(unit) ?? 0,
+              )}{" "}
+              個 / 週
             </p>
           )}
         </>
@@ -637,7 +679,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                   　品質 {deal.quality}　納期 {deal.delivery} 日
                 </>
               ) : (
-                <>　原価 {money(p.cost ?? p.price)}</>
+                <>
+                  　原価 {money(p.cost ?? p.price)}
+                  。先方の生産計画・販売実績・在庫・資金で取引枠が変わります。
+                </>
               )}
             </p>
           )}
@@ -657,6 +702,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               defaultValue={store?.rate ?? 130}
             />
           </label>
+          <p>
+            店舗全体で週{3 + Math.floor(skill(g, unit) / 12)}
+            個まで。在庫のある商品に販売枠を均等に配分します。
+          </p>
           <p>取扱商品（複数選択可）</p>
           <Checks
             options={options}

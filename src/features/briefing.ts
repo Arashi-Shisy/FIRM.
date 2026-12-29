@@ -92,7 +92,7 @@ export function briefing(g: Game): Brief[] {
       mood: "worried",
       score: 100,
       text:
-        "社長、今週の支払いをご確認ください。売掛金の回収と買掛金・給与・利息の支払いを反映すると、" +
+        "社長、今週の支払いをご確認ください。売掛金の回収と買掛金・給与・利息・設備維持費の支払いを反映すると、" +
         yen(-forecast) +
         "不足する見込みです。新規取引と税金は含んでいません。",
       action: ["資金計画", 5],
@@ -122,7 +122,7 @@ export function briefing(g: Game): Brief[] {
       action: [
         ["採用へ", 1],
         ["新設へ", -1],
-        ["ユニットへ", 2],
+        ["組織へ", 2],
       ][step] as [string, number],
     });
   }
@@ -138,6 +138,36 @@ export function briefing(g: Game): Brief[] {
       continue;
     list.push(story(a));
   }
+  const limited = g.units.find(
+    (u) =>
+      u.task?.role === 2 &&
+      !u.task.buy &&
+      u.status?.startsWith("先方の") &&
+      !prior?.log.includes(u.name + "　" + u.status),
+  );
+  if (limited)
+    list.push({
+      label: "卸売",
+      score: 78,
+      mood: "serious",
+      text:
+        limited.name +
+        "の売却先に購入余力がありません。先方の在庫や資金に応じて、売却先か週産目標を見直せます。",
+      action: ["組織へ", 2],
+    });
+  if (last?.brand != null && prior?.brand != null && last.brand < prior.brand)
+    list.push({
+      label: "ブランド",
+      score: 64,
+      mood: "serious",
+      text:
+        "企業ブランドが" +
+        prior.brand +
+        "から" +
+        last.brand +
+        "に低下しました。自社製品の販売実績・品質・市場の最高性能との差を4週ごとに評価しています。",
+      action: ["製品・在庫", 3],
+    });
   const blocked = g.units.find(
     (u) =>
       u.task &&
@@ -157,7 +187,7 @@ export function briefing(g: Game): Brief[] {
         "」との報告です。担当は「" +
         blocked.task!.label +
         "」です。",
-      action: ["ユニットへ", 2],
+      action: ["組織へ", 2],
     });
   if (last && !list.some((b) => b.article?.key.startsWith("loss:"))) {
     const changed =
@@ -191,7 +221,7 @@ export function briefing(g: Game): Brief[] {
       mood: "normal",
       score: 1,
       text: "社長、ユニットの割当が整いました。次週に進めると業務の結果をご報告します。",
-      action: ["ユニットへ", 2],
+      action: ["組織へ", 2],
     });
   return list.sort((a, b) => b.score - a.score).slice(0, 4);
 }

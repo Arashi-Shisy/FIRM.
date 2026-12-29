@@ -44,7 +44,7 @@ const Cloud = lazy(() => import("./features/Cloud"));
 const titles = [
   "社長室",
   "人事・採用",
-  "ユニット",
+  "組織",
   "製品・在庫",
   "市場情報",
   "財務・銀行",
@@ -303,7 +303,7 @@ function App() {
                   タイトルへ
                 </button>
               </nav>
-              <div className="content">
+              <div className="content" key={page} data-page={page}>
                 <h1>
                   <Icon />
                   {titles[page]}
@@ -321,7 +321,7 @@ function App() {
                 )}
                 {!g.book?.failed && cashPlan(g).forecast < 0 && (
                   <p className="warn">
-                    今週の決済・給与・利息を差し引くと資金不足です。週末に現金が不足すると倒産します。
+                    今週の決済・給与・利息・設備維持費を差し引くと資金不足です。週末に現金が不足すると倒産します。
                     <button onClick={() => go(5)}>資金計画を確認</button>
                   </p>
                 )}

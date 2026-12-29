@@ -35,6 +35,7 @@ try {
   await click("ロードゲーム");
   await p.locator("dialog article button").first().click();
   await click("企業・IPO");
+  await click("銘柄分析");
   await click("26週");
   await p.locator(".candles svg").waitFor();
   async function execute(label, n) {
@@ -46,9 +47,12 @@ try {
     await p.locator("dialog").waitFor({ state: "hidden" });
   }
   await execute("買付", 2);
+  await click("株式市場");
   await click("保有資産");
   assert.match(await p.innerText("main"), /取得単価/);
+  await click("銘柄分析");
   await execute("売却", 1);
+  await click("資本政策");
   await execute("IPOを実行", 6);
   await click("社長室");
   await p.locator(".nagi[data-mood=happy]").waitFor();
@@ -56,6 +60,7 @@ try {
   await p.getByText("在籍メンバー", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
   await click("企業・IPO");
+  await click("資本政策");
   await execute("新株発行", 4);
   await execute("自社株買い", 2);
   await execute("自己株式の消却", 2);

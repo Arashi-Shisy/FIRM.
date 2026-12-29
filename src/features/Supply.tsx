@@ -94,6 +94,7 @@ export function Supply({
   selection: [number, number];
   set: (s: [number, number]) => void;
 }) {
+  const [stage, selectStage] = useState(0);
   const [detail, show] = useState<number>();
   const { g, go, open } = useGame();
   const [category, product] = selection,
@@ -354,7 +355,7 @@ export function Supply({
         </label>
         <button onClick={() => go(2)}>
           <Boxes />
-          ユニット管理
+          組織へ
         </button>
       </section>
       <div className="hint">
@@ -385,10 +386,21 @@ export function Supply({
             </button>
           ))}
       </div>
+      <div className="tabs stageTabs">
+        {["調達", "製品化・在庫", "販売・広報"].map((t, i) => (
+          <button
+            key={t}
+            className={stage === i ? "on" : ""}
+            onClick={() => selectStage(i)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
       <div className="chain">
         <Links />
         {[raw, production, sales].map((node, i) => (
-          <div className="stage" key={i}>
+          <div className="stage" key={i} data-active={i === stage}>
             <h3>
               <span className="stageNumber">0{i + 1}</span>
               {["材料調達 / 1個分", "製品化・在庫", "販売・広報"][i]}

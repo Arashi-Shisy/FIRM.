@@ -1,3 +1,4 @@
+import { productionPlan } from "./planning";
 import { removeLots, type Ref, type Origin } from "./lifecycle";
 import type { Game, Item } from "./types";
 
@@ -98,6 +99,9 @@ export function cashPlan(g: Game) {
   const interest = Math.ceil(
     (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
   );
+  const maintenance = g.book?.equipment.length
+    ? productionPlan(g).maintenance
+    : 0;
   const receivable = g.book?.balance[A.Receivable] ?? 0;
   const payable = 0 - (g.book?.balance[A.Payable] ?? 0);
   return {
@@ -105,7 +109,8 @@ export function cashPlan(g: Game) {
     interest,
     receivable,
     payable,
-    forecast: g.cash + receivable - payable - wages - interest,
+    maintenance,
+    forecast: g.cash + receivable - payable - wages - interest - maintenance,
   };
 }
 export function settle(b: Book) {

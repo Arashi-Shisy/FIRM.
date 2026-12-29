@@ -71,7 +71,10 @@ export function recordAssignments(g: Game, company: number) {
     const job = roles[u.role] + " / " + (t?.label ?? "待機");
     const place = [places.get(i), u.name].filter(Boolean).join(" / ");
     const active =
-      !!t && !/不足|なし|解除待ち|在庫充足|不成立/.test(u.status ?? "");
+      !!t &&
+      !/不足|なし|解除待ち|在庫充足|不成立|計画休止|改良限界/.test(
+        u.status ?? "",
+      );
     for (const id of u.ids) record(id, place, job, active);
   }
 }
@@ -138,6 +141,7 @@ export function minimum(
   return Math.max(
     1,
     salary +
+      Number(g.people[id].skills[job] >= 85 && g.economy.wage >= salary) +
       premium -
       (job === p.preference ? 1 : 0) -
       Math.floor((target?.brand ?? g.brand) / 40) -
@@ -342,6 +346,8 @@ export function careers(g: Game) {
       );
       continue;
     }
+    if (!working && u && g.week % 13 === 0 && person.skills[p.job] > 60)
+      person.skills[p.job]--;
     const fit = p.preference === p.job;
     const environment =
       person.salary -

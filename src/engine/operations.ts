@@ -26,6 +26,7 @@ function develop(
 
   if (t.done) return "完了・解除待ち";
   const spec = forecast(p, s, t.focus, t.effort, t);
+  if (p.own && spec.q === p.q) return "改良限界・後継開発を検討";
   if (!pay(g, spec.fee, A.Research)) return "開発費不足";
   if (t.started == null && !t.progress) {
     t.started = g.week;
@@ -75,9 +76,21 @@ function develop(
   t.done = true;
   return "開発完了";
 }
-function produce(g: Game, t: Extract<Task, { role: 1 }>, s: number) {
+function produce(
+  g: Game,
+  t: Extract<Task, { role: 1 }>,
+  s: number,
+  planned?: number,
+) {
   const p = g.items[t.item];
-  const cap = throughput(p, s, g.book?.equipment.length ?? 0);
+  const cap =
+    planned ??
+    Math.min(
+      throughput(p, s, 0),
+      t.target ?? Infinity,
+      Math.max(0, (t.stock ?? Infinity) - (p.qty ?? 0)),
+    );
+  if (!cap) return t.target === 0 ? "計画休止" : "在庫充足";
 
   const n = Math.min(cap, capacity(g, p));
   if (!n)
@@ -149,13 +162,19 @@ function publicity(g: Game, t: Extract<Task, { role: 5 }>, s: number) {
   }
   return "ブランド " + g.brand;
 }
-export function execute(g: Game, t: Task, s: number, ids: number[] = []) {
+export function execute(
+  g: Game,
+  t: Task,
+  s: number,
+  ids: number[] = [],
+  planned?: number,
+) {
   if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {
     case 0:
       return develop(g, t, s, ids);
     case 1:
-      return produce(g, t, s);
+      return produce(g, t, s, planned);
     case 2:
       throw Error("企業間取引には取引先が必要です");
     case 3:

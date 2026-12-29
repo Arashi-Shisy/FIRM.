@@ -1736,3 +1736,143 @@ svg text {
     display: none;
   }
 }
+.content {
+  height: calc(100dvh - 48px);
+  overflow: auto;
+  scroll-padding-top: 60px;
+  min-width: 0;
+}
+.content > * {
+  flex-shrink: 0;
+}
+.pane:not([hidden]) {
+  display: contents;
+}
+.workspaceTabs {
+  position: sticky;
+  top: -16px;
+  z-index: 3;
+  background: var(--bg);
+  padding-block: 4px;
+  flex-wrap: wrap;
+}
+.scroll {
+  max-height: clamp(180px, 48dvh, 640px);
+  scroll-padding-top: 40px;
+}
+.scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--head);
+}
+th:has(.colHead) {
+  padding: 0;
+}
+button.colHead {
+  font: inherit;
+  display: block;
+  width: 100%;
+  background: transparent;
+  text-align: inherit;
+  border: 0;
+  padding: 8px;
+}
+.colHead.on,
+.colHead:hover {
+  color: var(--chart-tip);
+  background: var(--sel);
+}
+.filterOptions {
+  max-height: 32dvh;
+  overflow: auto;
+}
+.filterOptions label,
+.columns label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.hierarchy {
+  max-height: calc(100dvh - 300px);
+  min-height: 140px;
+  overflow: auto;
+}
+.hierarchy .branch:not(.division),
+.hierarchy .roleLane {
+  margin-inline-start: 18px;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: var(--s);
+}
+dialog {
+  max-height: 90dvh;
+  overflow: auto;
+}
+dialog form > h3:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+.content[data-page="1"] .scroll,
+.content[data-page="3"] .scroll,
+.content[data-page="8"] .scroll {
+  max-height: clamp(180px, calc(100dvh - 380px), 75dvh);
+}
+@media (max-width: 850px) {
+  .content {
+    height: calc(100dvh - 94px);
+  }
+  .workspaceTabs {
+    top: -8px;
+  }
+  .hierarchy .branch:not(.division),
+  .hierarchy .roleLane {
+    margin-inline-start: 6px;
+    padding-inline-start: 4px;
+  }
+}
+.stageTabs {
+  display: none;
+}
+@media (max-width: 950px) {
+  .stageTabs {
+    display: flex;
+  }
+  .stage[data-active="false"] {
+    display: none;
+  }
+  .chain .stage + .stage > h3:before {
+    content: none;
+  }
+}
+@media (min-width: 851px) {
+  .hierarchy .branch:not(.division) {
+    margin-inline-start: 26px;
+    padding-inline-start: 16px;
+  }
+  .content[data-page="2"] .orgBoard {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 290px;
+  }
+  .content[data-page="2"] .hierarchy {
+    max-height: none;
+    flex: 1;
+  }
+}
+.content[data-page="1"] table :is(td, th):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--panel);
+  z-index: 1;
+}
+.content[data-page="1"] table th:first-child {
+  z-index: 2;
+  background: var(--head);
+}

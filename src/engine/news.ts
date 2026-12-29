@@ -542,6 +542,22 @@ function marketStories(g: Game, week: number, add: Add) {
   const e = g.economy;
   for (const m of e.markets) {
     if (!m) continue;
+    if (m.deferred && m.deferred >= Math.max(4, m.demand * 0.25)) {
+      add({
+        key: "market:" + m.id,
+        market: m.id,
+        companies: [],
+        section: "市場",
+        title: g.items[m.id].name + "、店頭価格が購入の壁に",
+        body:
+          "需要" +
+          fmt(m.demand) +
+          "個のうち、在庫があっても" +
+          fmt(m.deferred) +
+          "個分の購入が見送られた。性能やブランド、発売時期に対して店頭価格が顧客の予算を超えた。",
+      });
+      continue;
+    }
     const old = m.history.at(-2);
     if (!old || Math.abs(m.average / old - 1) < 0.15) {
       const prev = m.quantities?.at(-2);
@@ -570,7 +586,14 @@ function marketStories(g: Game, week: number, add: Add) {
           fmt(prev[2]) +
           "個から" +
           fmt(m.supply) +
-          "個へ変化した。",
+          "個へ変化した。" +
+          (m.driver
+            ? "潜在需要の変動要因は" +
+              m.driver +
+              "。週次傾向は" +
+              ((m.trend ?? 0) * 100).toFixed(2) +
+              "%。"
+            : "各社の生産計画と手持ち在庫が発注量に影響する。"),
       });
       continue;
     }
@@ -607,7 +630,7 @@ function managementStories(g: Game, me: number, add: Add) {
       body:
         "週末の現預金は" +
         fmt(g.cash) +
-        "万円。売掛金の回収、買掛金・給与・利息の支払いを反映すると" +
+        "万円。売掛金の回収、買掛金・給与・利息・設備維持費の支払いを反映すると" +
         fmt(-forecast) +
         "万円不足する見込み。新規取引と税金は含まない。",
     });

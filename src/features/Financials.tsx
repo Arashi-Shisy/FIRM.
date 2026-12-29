@@ -302,13 +302,13 @@ export function Capital() {
     <Panel title="資金計画・設備投資">
       <article>
         回収予定 {money(receivable)}　支払予定 {money(payable)}
-        　給与・利息支払後の見込残高 <b>{money(forecast)}</b>
+        　給与・利息・設備維持費支払後の見込残高 <b>{money(forecast)}</b>
         <p className={forecast < 0 ? "warn" : ""}>
           週末に現金が不足すると、黒字でも倒産します。見込残高には今週の取引・税金を含みません。
         </p>
         <p>
-          生産設備 {count} / 5 台　1台あたり各生産ユニットの週産上限
-          +2個、260週にわたり毎週1万円を償却します。
+          生産設備 {count} / 5
+          台　生産ユニットに順番に配分し、1台あたり週産能力を標準で2個増やします。生産を計画した週は維持費1万円、取得から260週は毎週1万円の償却が発生します。
         </p>
         <button
           disabled={!!b.failed || g.cash < 260 || count >= 5}

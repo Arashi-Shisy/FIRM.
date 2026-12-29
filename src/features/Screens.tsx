@@ -67,6 +67,21 @@ export function Screens({ page }: { page: number }) {
   const [detail, show] = useState<number>();
   const [range, scope] = useState(0);
   const selected = detail == null ? undefined : g.items[detail];
+  const [pane, switchPane] = useState(0);
+  const [week, setWeek] = useState<number>();
+  const sections = (...names: string[]) => (
+    <div className="tabs workspaceTabs">
+      {names.map((name, i) => (
+        <button
+          key={name}
+          className={pane === i ? "on" : ""}
+          onClick={() => switchPane(i)}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
   const prior = g.history.at(-2);
   const staff = g.people.filter((p) => p.hired),
     last = g.history.at(-1),
@@ -174,8 +189,8 @@ export function Screens({ page }: { page: number }) {
               ),
             )}
           </div>
-          <Overview />
-          <Units />
+          {sections("業績・稼働", "組織図")}
+          {pane === 0 ? <Overview /> : <Units />}
         </>
       );
     }
@@ -184,27 +199,30 @@ export function Screens({ page }: { page: number }) {
     case 2:
       return (
         <>
-          <Units />
-
-          <Panel
-            title="仕事の種類"
-            action={<button onClick={() => go(1)}>従業員を雇う</button>}
-          >
-            <Table
-              titles="部門 担当範囲"
-              rows={roles.map((_, i) => [
-                <RoleBadge role={i} />,
-                [
-                  "自社製品の開発・改良",
-                  "素材・製品の生産",
-                  "1社から仕入れ、または1社へ売却",
-                  "複数の商品を扱う1店舗の運営",
-                  "労働市場の調査",
-                  "製品広告・企業広告・IR",
-                ][i],
-              ])}
-            />
-          </Panel>
+          {sections("組織図", "業務一覧")}
+          {pane === 0 ? (
+            <Units />
+          ) : (
+            <Panel
+              title="仕事の種類"
+              action={<button onClick={() => go(1)}>従業員を雇う</button>}
+            >
+              <Table
+                titles="部門 担当範囲"
+                rows={roles.map((_, i) => [
+                  <RoleBadge role={i} />,
+                  [
+                    "自社製品の開発・改良",
+                    "素材・製品の生産",
+                    "1社から仕入れ、または1社へ売却",
+                    "複数の商品を扱う1店舗の運営",
+                    "労働市場の調査",
+                    "製品広告・企業広告・IR",
+                  ][i],
+                ])}
+              />
+            </Panel>
+          )}
         </>
       );
     case 3:
@@ -305,6 +323,33 @@ export function Screens({ page }: { page: number }) {
               在庫順: (p) => p.qty ?? 0,
               品質順: (p) => p.q,
             }}
+            values={(p) => [
+              p.name,
+              p.component
+                ? "部品"
+                : p.mat
+                  ? "素材"
+                  : p.own
+                    ? p.category
+                    : "他社製品",
+              p.qty ?? 0,
+              p.weekly?.sold,
+              p.weekly?.revenue,
+              p.price,
+              p.cost || null,
+              carrying(p),
+              p.q,
+              p.qty ? p.quality : null,
+              p.batch,
+              p.ad ?? 0,
+              p.component || p.own
+                ? materials(p)
+                    .map((m) => m.name)
+                    .join("・")
+                : p.mat
+                  ? "2 万円"
+                  : "仕入のみ",
+            ]}
             titles="品目 区分 在庫 前週販売 前週売上 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 広告効果 生産に必要なもの"
             row={(p, i) => [
               <button className="entity" onClick={() => show(i)}>
@@ -343,142 +388,170 @@ export function Screens({ page }: { page: number }) {
     case 4:
       return (
         <>
-          <ProductMarkets />
-          <Panel title="品目別の取引先　｜　今週の単価（万円 / 個）">
-            <div className="partner-list">
-              <Directory
-                data={g.items}
-                include={(p) => p.life?.salesEnd == null}
-                limit={6}
-                search={(p) => p.name}
-                titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"
-                row={(p, i) => [
-                  <>
-                    <ProductIcon p={p} />
-                    {p.name}
-                  </>,
-                  ...[true, false].map((buy) =>
-                    p.own && buy ? (
-                      "自社生産"
-                    ) : (
-                      <Prices key={i + "-" + buy} data={offers(g, i, buy)} />
+          {sections("市場分析", "取引先一覧", "経済・IR")}
+          <div className="pane" hidden={pane !== 0}>
+            <ProductMarkets />
+          </div>
+          <div className="pane" hidden={pane !== 1}>
+            <Panel title="品目別の取引先　｜　今週の単価（万円 / 個）">
+              <div className="partner-list">
+                <Directory
+                  data={g.items}
+                  include={(p) => p.life?.salesEnd == null}
+                  limit={6}
+                  search={(p) => p.name}
+                  titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"
+                  row={(p, i) => [
+                    <>
+                      <ProductIcon p={p} />
+                      {p.name}
+                    </>,
+                    ...[true, false].map((buy) =>
+                      p.own && buy ? (
+                        "自社生産"
+                      ) : (
+                        <Prices key={i + "-" + buy} data={offers(g, i, buy)} />
+                      ),
                     ),
-                  ),
-                ]}
-              />
-            </div>
-          </Panel>
-          <Panel title="取引先　｜　基準価格に対する今週の相場">
-            <Directory
-              data={g.companies}
-              search={(c) => c.name}
-              titles="企業名 価格倍率"
-              row={(c) => [
-                <>
-                  <Crest name={c.name} />
-                  {c.name}
-                </>,
-                c.rate + "%",
-              ]}
-            />
-          </Panel>
-          <Panel
-            title={
-              "株式市場　｜　" +
-              (g.economy.listed ? "自社株価 " + money(g.stock) : "未上場")
-            }
-            action={<button onClick={() => go(8)}>銘柄分析・売買</button>}
-          >
-            <article>
-              保有株式の時価　
-              {money(
-                g.economy.exchange!.reduce(
-                  (n, x) =>
-                    n + x.price * (x.holders[g.companies.length]?.qty ?? 0),
-                  0,
-                ),
-              )}
-              　次回決算 第{Math.ceil(g.week / 13) * 13}週末
-            </article>
-          </Panel>
-          <Panel title="市場への発信">
-            <Table
-              titles="週 IR"
-              rows={history.flatMap((x) =>
-                x.log
-                  .filter((l) => l.includes("市場に発信"))
-                  .map((l) => [x.week, l]),
-              )}
-            />
-          </Panel>
+                  ]}
+                />
+              </div>
+            </Panel>
+          </div>
+          {pane === 2 && (
+            <>
+              <Panel title="取引先　｜　基準価格に対する今週の相場">
+                <Directory
+                  data={g.companies}
+                  search={(c) => c.name}
+                  titles="企業名 価格倍率"
+                  row={(c) => [
+                    <>
+                      <Crest name={c.name} />
+                      {c.name}
+                    </>,
+                    c.rate + "%",
+                  ]}
+                />
+              </Panel>
+              <Panel
+                title={
+                  "株式市場　｜　" +
+                  (g.economy.listed ? "自社株価 " + money(g.stock) : "未上場")
+                }
+                action={<button onClick={() => go(8)}>銘柄分析・売買</button>}
+              >
+                <article>
+                  保有株式の時価　
+                  {money(
+                    g.economy.exchange!.reduce(
+                      (n, x) =>
+                        n + x.price * (x.holders[g.companies.length]?.qty ?? 0),
+                      0,
+                    ),
+                  )}
+                  　次回決算 第{Math.ceil(g.week / 13) * 13}週末
+                </article>
+              </Panel>
+              <Panel title="市場への発信">
+                <Table
+                  titles="週 IR"
+                  rows={history.flatMap((x) =>
+                    x.log
+                      .filter((l) => l.includes("市場に発信"))
+                      .map((l) => [x.week, l]),
+                  )}
+                />
+              </Panel>
+            </>
+          )}
         </>
       );
     case 5:
       return (
         <>
-          <Liquidity />
-          <Financials />
-          <Capital />
-          <div id="bank" />
-          <Panel title="銀行">
-            <article>
-              現預金　{money(g.cash)}　借入残高　{money(g.debt)}　週利
-              {((g.economy.rate - 3 * g.economy.bank) / 100).toFixed(2)}
-              %（万円単位で切り上げ）<p>借入限度額 5,000 万円</p>
-              <label>
-                借入先（完済後に変更可）
-                <select
-                  disabled={g.debt > 0 || !!g.book?.failed}
-                  value={g.economy.bank}
-                  onChange={(e) =>
-                    dispatch({ type: "lender", id: +e.target.value })
-                  }
+          <Liquidity bank={() => switchPane(1)} />
+          {sections("財務分析", "銀行・設備", "資金繰り")}
+          <div className="pane" hidden={pane !== 0}>
+            <Financials />
+          </div>
+          <div className="pane" hidden={pane !== 1}>
+            <Capital />
+            <div id="bank" />
+            <Panel title="銀行">
+              <article>
+                現預金　{money(g.cash)}　借入残高　{money(g.debt)}　週利
+                {((g.economy.rate - 3 * g.economy.bank) / 100).toFixed(2)}
+                %（万円単位で切り上げ）<p>借入限度額 5,000 万円</p>
+                <label>
+                  借入先（完済後に変更可）
+                  <select
+                    disabled={g.debt > 0 || !!g.book?.failed}
+                    value={g.economy.bank}
+                    onChange={(e) =>
+                      dispatch({ type: "lender", id: +e.target.value })
+                    }
+                  >
+                    {banks.map((b, i) => (
+                      <option key={b} value={i}>
+                        {b}　週利 {((g.economy.rate - 3 * i) / 100).toFixed(2)}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="primary"
+                  disabled={!!g.book?.failed}
+                  onClick={() => open({ kind: "loan" })}
                 >
-                  {banks.map((b, i) => (
-                    <option key={b} value={i}>
-                      {b}　週利 {((g.economy.rate - 3 * i) / 100).toFixed(2)}%
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="primary"
-                disabled={!!g.book?.failed}
-                onClick={() => open({ kind: "loan" })}
-              >
-                借り入れる
-              </button>
-              <button
-                disabled={!!g.book?.failed}
-                onClick={() => open({ kind: "repay" })}
-              >
-                返済する
-              </button>
-            </article>
-          </Panel>
-          <Panel
-            title={
-              <span>
-                資金繰り　｜　年俸総額{" "}
-                <Salary weekly={staff.reduce((a, p) => a + p.salary, 0)} />
-              </span>
-            }
-          >
-            <Table
-              titles="週 売上 給与支払額 利息 純利益 期末現金"
-              rows={history.map((x) => [
-                x.week,
-                ...[x.sales, x.wages, x.interest].map(money),
-                x.accrual ? money(x.net) : "—",
-                money(x.cash),
-              ])}
-            />
-          </Panel>
+                  借り入れる
+                </button>
+                <button
+                  disabled={!!g.book?.failed}
+                  onClick={() => open({ kind: "repay" })}
+                >
+                  返済する
+                </button>
+              </article>
+            </Panel>
+          </div>
+          {pane === 2 && (
+            <Panel
+              title={
+                <span>
+                  資金繰り　｜　年俸総額{" "}
+                  <Salary weekly={staff.reduce((a, p) => a + p.salary, 0)} />
+                </span>
+              }
+            >
+              <Table
+                titles="週 売上 給与支払額 利息 純利益 期末現金"
+                rows={history.map((x) => [
+                  x.week,
+                  ...[x.sales, x.wages, x.interest].map(money),
+                  x.accrual ? money(x.net) : "—",
+                  money(x.cash),
+                ])}
+              />
+            </Panel>
+          )}
         </>
       );
     default:
-      return history.length
-        ? history.map((x) => (
+      return history.length ? (
+        <>
+          <select
+            aria-label="報告週"
+            value={week ?? last?.week}
+            onChange={(e) => setWeek(+e.target.value)}
+          >
+            {history.map((x) => (
+              <option key={x.week} value={x.week}>
+                第{x.week}週　売上 {money(x.sales)}
+              </option>
+            ))}
+          </select>
+          {[history.find((x) => x.week === week) ?? history[0]].map((x) => (
             <Panel
               key={x.week}
               title={
@@ -513,26 +586,27 @@ export function Screens({ page }: { page: number }) {
                 )}
               </article>
             </Panel>
-          ))
-        : "次週に進むと報告が届きます。";
+          ))}
+        </>
+      ) : (
+        "次週に進むと報告が届きます。"
+      );
   }
 }
-function Liquidity() {
+function Liquidity({ bank }: { bank: () => void }) {
   const { g } = useGame();
-  const { receivable, payable, wages, interest, forecast } = cashPlan(g);
+  const { receivable, payable, wages, interest, maintenance, forecast } = cashPlan(g);
   return (
     <Panel
       title="週末の資金見通し　｜　今週の新規取引・税金を除く"
       action={
-        <button
-          onClick={() => document.getElementById("bank")?.scrollIntoView()}
-        >
+        <button onClick={bank}>
           銀行へ <ArrowRight />
         </button>
       }
     >
       <div className="waterfall">
-        {[g.cash, receivable, -payable, -wages, -interest, forecast].map(
+        {[g.cash, receivable, -payable, -wages, -interest - maintenance, forecast].map(
           (v, i) => (
             <div key={i}>
               <small>
@@ -542,7 +616,7 @@ function Liquidity() {
                     "売掛回収",
                     "買掛支払",
                     "給与",
-                    "利息",
+                    maintenance ? "利息・維持費" : "利息",
                     "見込残高",
                   ][i]
                 }

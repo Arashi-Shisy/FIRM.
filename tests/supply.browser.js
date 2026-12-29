@@ -28,6 +28,28 @@ try {
   await p.fill("[name=name]", "テスト産業");
   await click("設立する");
   await click("人事・採用");
+  await click("表示列");
+  await p.getByLabel("管理能力", { exact: true }).check();
+  await p.keyboard.press("Escape");
+  await click("組織");
+  await click("人事・採用");
+  await p.locator(".colHead").filter({ hasText: "管理能力" }).waitFor();
+  await p.locator(".colHead").filter({ hasText: "年齢" }).click();
+  await click("降順");
+  const ages = await p.locator("tbody tr td:nth-child(2)").allTextContents();
+  assert.deepEqual(
+    ages,
+    ages.slice().sort((a, b) => +b - +a),
+  );
+  await p.locator(".colHead").filter({ hasText: "年齢" }).click();
+  await p.getByLabel("最大値").fill("35");
+  await click("適用");
+  assert.ok(
+    (await p.locator("tbody tr td:nth-child(2)").allTextContents()).every(
+      (n) => +n <= 35,
+    ),
+  );
+  await click("列条件を解除");
   const salary = p.locator("tbody .salary").first();
   const [annual, weekly] = (await salary.innerText())
     .replaceAll(",", "")
@@ -43,9 +65,16 @@ try {
     await click("新設");
   }
   await create("内製", 1);
+  await p.fill("[name=target]", "6");
+  await p.fill("[name=stock]", "12");
   if ((await p.inputValue("[name=item]")) !== "4")
     throw Error("合金の選択に失敗");
   await click("割り当てる");
+  await p.locator(".pick").filter({ hasText: "内製" }).nth(1).click();
+  await click("割当編集");
+  assert.equal(await p.inputValue("[name=target]"), "6");
+  assert.equal(await p.inputValue("[name=stock]"), "12");
+  await click("×");
   await p.locator(".pick").filter({ hasText: "内製" }).nth(1).click();
   await click("解除");
   await click("解除する");
@@ -110,6 +139,7 @@ try {
   await click("経営指標");
   await p.getByLabel("集計単位").selectOption("52");
   await p.getByText("ROIC (%)", { exact: true }).first().waitFor();
+  await click("銀行・設備");
   await click("借り入れる");
   await p.fill("[name=amount]", "100");
   await click("確定");
@@ -143,9 +173,10 @@ try {
     .first()
     .waitFor();
   await click("財務・銀行");
+  await click("銀行・設備");
   assert.match(await p.innerText("main"), /借入残高\s+100 万円/);
   for (const name of [
-    "ユニット",
+    "組織",
     "製品・在庫",
     "市場情報",
     "週次報告",
@@ -197,10 +228,11 @@ try {
     .waitFor();
   await click("×");
   await click("市場情報");
+  await click("競合・シェア");
   await p.locator(".content button.entity").first().click();
   assert.match(await p.innerText("dialog"), /前週の市場評価/);
   await click("×");
-  await click("ユニット");
+  await click("組織");
   const lanes = p.locator(".roleLane");
   assert.deepEqual(
     await lanes.evaluateAll((nodes) => nodes.map((n) => n.dataset.role)),
@@ -217,6 +249,7 @@ try {
   await click("評価");
   await click("昇給");
   await click("×");
+  await click("組織・管理職");
   for (const [name, division, offset] of [
     ["第一部署", false, 0],
     ["第二部署", false, 0],
@@ -230,11 +263,15 @@ try {
     await click("保存");
     await p.getByText(name, { exact: true }).first().waitFor();
   }
-  await click("ユニット");
+  await click("組織");
   const branches = p.locator(".division > .branch");
   const first = branches.nth(0),
     second = branches.nth(1);
   const moved = await first.locator(".station .entity").first().innerText();
+  await first
+    .locator(".station")
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: "start" }));
   await first.locator(".station").first().dragTo(second.locator(".branchHead"));
   assert.equal(await second.locator(".station").count(), 3);
   await second
@@ -249,12 +286,16 @@ try {
   await click("新設");
   await second.getByText("予備班", { exact: true }).waitFor();
   await click("企業・IPO");
+  await click("資本政策");
   await p.getByText("上場条件").first().waitFor();
-  const company = p.locator(".content table").nth(1).locator("button").nth(1);
+  await click("株式市場");
+  const company = p.locator(".content table:visible tbody button").nth(1);
   const name = await company.innerText();
   await company.click();
+  await click("企業実績");
   await click("貸借対照表");
   await p.getByText("資産合計", { exact: true }).first().waitFor();
+  await click("販売・取引");
   await p.getByText(name + "　取引履歴", { exact: false }).waitFor();
   assert.equal(
     await p.evaluate(() =>
@@ -271,7 +312,7 @@ try {
   await p.getByLabel("比較企業", { exact: true }).selectOption({ label: name });
   await click("期末現金残高");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
-  await click("ユニット");
+  await click("組織");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("編成");
   await p.locator("dialog input:checked").first().uncheck();

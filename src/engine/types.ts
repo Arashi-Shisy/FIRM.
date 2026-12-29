@@ -38,7 +38,7 @@ export type Task = { label: string; item?: number } & (
       progress?: number;
       done?: boolean;
     }
-  | { role: 1; item: number }
+  | { role: 1; item: number; target?: number; stock?: number }
   | {
       role: 2;
       item: number;

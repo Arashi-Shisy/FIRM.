@@ -1,3 +1,4 @@
+import { productionPlan, purchaseRoom, type Plan } from "./planning";
 import { recordAssignments } from "./careers";
 import { addLots, recordWeek, type Origin } from "./lifecycle";
 import { design } from "./design";
@@ -37,6 +38,7 @@ export interface Company {
   state: Game;
   employees: number[];
   output: Map<number, number>;
+  plan?: Plan;
   controller: "human" | "policy";
 }
 export function categoryOf(c: Company, id: number) {
@@ -148,14 +150,29 @@ export function initializeBusinesses(g: Game, seed = false) {
       }
     for (const id of g.companies[i].buys ?? [])
       if (!base[id].mat && !needs.has(id)) list.push(id);
-    if (
-      list.length &&
-      f.ceo.strategy === "技術重視" &&
-      b.inventory[list[0]]?.own
-    )
-      add({ role: 0, item: list[0], effort: 2, label: "重点改良" });
-    if (list.length)
-      add({ role: 3, list, rate: 120, name: "直営", label: "直営" });
+    if (list.length && b.inventory[list[0]]?.own)
+      add({
+        role: 0,
+        item: list[0],
+        effort: f.ceo.strategy === "技術重視" ? 2 : 1,
+        label: "製品改良",
+      });
+    const owned = list.filter((id) => b.inventory[id]?.own);
+    const stores = Array.from(
+      { length: Math.max(1, Math.ceil(owned.length * 0.7)) },
+      () => [] as number[],
+    );
+    list.forEach((id, j) => stores[j % stores.length].push(id));
+    stores.forEach((items, j) => {
+      if (items.length)
+        add({
+          role: 3,
+          list: items,
+          rate: 120,
+          name: "直営" + (j + 1),
+          label: "直営" + (j + 1),
+        });
+    });
     for (const [key, [qty, book]] of Object.entries(f.book.stock)) {
       if (!qty) continue;
       const old = base[+key];
@@ -318,6 +335,118 @@ function plan(c: Company) {
       delete u.vacancy;
     }
 }
+// Give a profitable sell-out its own shop and consolidate the slower lines.
+function rebalanceStores(g: Game) {
+  const stores = g.units.flatMap((u) =>
+    u.ids.length && u.task?.role === 3 ? [u.task] : [],
+  );
+  if (stores.length < 2) return;
+  let best = 0,
+    focus = -1;
+  let source: (typeof stores)[number] | undefined;
+  for (const store of stores) {
+    if (store.list.length < 2) continue;
+    for (const id of store.list) {
+      const p = g.items[id],
+        w = p.weekly;
+      if (!p.own || p.qty || !w?.sold) continue;
+      const gross = w.revenue - (w.cost ?? 0);
+      if (gross > best) {
+        best = gross;
+        focus = id;
+        source = store;
+      }
+    }
+  }
+  if (!source) return;
+  const other = stores.find(
+    (t) =>
+      t !== source &&
+      t.list.length < 4 &&
+      !t.list.includes(focus) &&
+      t.list.some((id) => (g.items[id].qty ?? 0) > 3),
+  );
+  if (!other) return;
+  const rest = source.list.filter((id) => id !== focus);
+  if (rest.length + other.list.length > 6) return;
+  other.list = [...new Set([...other.list, ...rest])];
+  source.list = [focus];
+}
+function review(c: Company) {
+  const g = c.state,
+    f = g.economy.firms[c.id];
+  const tight = g.cash < c.employees.length * 12;
+  const loss = (f?.history.at(-1)?.profit ?? 0) < 0;
+  let candidate: number | undefined,
+    gap = 0;
+  for (const u of g.units) {
+    const t = u.task;
+    if (t?.role !== 1 || !u.ids.length) continue;
+    const x = g.items[t.item];
+    if (!x.own) continue;
+    const m = g.economy.markets[categoryOf(c, t.item)];
+    if (!m) continue;
+    const sold = x.weekly?.sold ?? 0,
+      stock = x.qty ?? 0;
+    const share = x.life?.rows.at(-1)?.[6] ?? 0;
+    const weak = share < 80 / Math.max(1, m.products.length);
+    const excess = stock > Math.max(3, sold * 2);
+    t.target = excess
+      ? 0
+      : tight || loss || weak
+        ? Math.max(2, sold + 1)
+        : Math.max(4, sold + 2);
+    if (weak && m.tech - x.q > gap && x.life?.salesEnd == null) {
+      gap = m.tech - x.q;
+      candidate = t.item;
+    }
+  }
+  if ((g.week + c.id) % 4) return;
+  rebalanceStores(g);
+  for (const u of g.units) {
+    const t = u.task;
+    if (t?.role === 3) {
+      const stocked = t.list.filter((id) => (g.items[id].qty ?? 0) > 0);
+      const surplus = stocked.some(
+        (id) =>
+          (g.items[id].qty ?? 0) > 2 * (g.items[id].weekly?.sold ?? 0) + 3,
+      );
+      t.rate = Math.max(
+        100,
+        Math.min(
+          155,
+          t.rate + (surplus || tight ? -5 : loss || !stocked.length ? 4 : 0),
+        ),
+      );
+      const margin = (id: number) => {
+        const x = g.items[id],
+          w = x.weekly;
+        return (
+          (w?.revenue ?? 0) -
+          (w?.cost ?? 0) -
+          (x.qty ?? 0) * (x.cost ?? 0) * 0.05
+        );
+      };
+      t.list.sort((a, b) => margin(b) - margin(a));
+    }
+    if (
+      u.role === 0 &&
+      (!t || (t.role === 0 && t.done)) &&
+      candidate != null &&
+      !tight &&
+      !loss &&
+      u.ids.length
+    ) {
+      u.task = {
+        role: 0,
+        item: candidate,
+        effort: gap > 15 ? 2 : 1,
+        label: g.items[candidate].name + " 改良",
+      };
+      candidate = undefined;
+    }
+  }
+}
 type Trade = Extract<Task, { role: 2 }>;
 function order(all: Company[], c: Company, t: Trade, s: number) {
   const g = c.state,
@@ -350,12 +479,16 @@ function order(all: Company[], c: Company, t: Trade, s: number) {
   const peer = all[t.company];
   if (!peer || peer === c || peer.state.book?.failed != null)
     return "取引先なし";
-  const offer = negotiate(g, t, s);
+  const offer = negotiate(g, t, s, g.week, peer);
+  if (!t.buy && !offer.capacity) return "先方の在庫充足・資金枠なし";
   if (!offer.accepted) return "交渉不成立";
   const [seller, buyer] = t.buy ? [peer, c] : [c, peer];
   const sku = t.buy ? seller.output.get(id) : t.item;
   if (sku == null) return "供給なし";
+  const room = purchaseRoom(buyer.state, buyer.plan!, id, offer.price);
+  if (!room) return "仕入資金不足";
   const n = Math.min(
+    room,
     t.count,
     3 + Math.floor(s / 12),
     offer.capacity,
@@ -399,17 +532,13 @@ export function operate(g: Game, week: number) {
       A.Cash,
       Math.ceil((a.debt * (g.economy.rate - 3 * a.economy.bank)) / 10000),
     );
+    if (c.controller === "policy" && week > 0) review(c);
+    const schedule = (c.plan = productionPlan(a));
+    if (schedule.maintenance)
+      playerPost(a, A.Admin, A.Cash, schedule.maintenance);
     for (const x of a.items)
       if (a === g || x.own || x.qty || x.weekly)
         x.weekly = { sold: 0, revenue: 0 };
-    const limits = new Map<number, number>();
-    for (const u of a.units)
-      if (u.task?.role === 1)
-        limits.set(u.task.item, (limits.get(u.task.item) ?? 0) + 12);
-    const demand = new Map<number, number>();
-    for (const u of a.units)
-      if (u.task?.role === 2 && u.task.buy)
-        demand.set(u.task.item, (demand.get(u.task.item) ?? 0) + 10);
     for (const u of a.units) {
       const t = u.task;
       if (!t || !u.ids.length || t.role === 3) continue;
@@ -423,25 +552,18 @@ export function operate(g: Game, week: number) {
             : 0;
       phases[stage].push(() => {
         if (
-          c.controller === "policy" &&
           t.role === 2 &&
           t.buy &&
-          (a.items[t.item].qty ?? 0) >= (demand.get(t.item) ?? 10)
-        ) {
-          u.status = "在庫充足";
-          return;
-        }
-        if (
-          c.controller === "policy" &&
-          t.role === 1 &&
-          (a.items[t.item].qty ?? 0) >= limits.get(t.item)!
+          (a.items[t.item].qty ?? 0) >= (schedule.needs.get(t.item) ?? 0)
         ) {
           u.status = "在庫充足";
           return;
         }
         const score = skill(a, u);
         u.status =
-          t.role === 2 ? order(all, c, t, score) : execute(a, t, score, u.ids);
+          t.role === 2
+            ? order(all, c, t, score)
+            : execute(a, t, score, u.ids, schedule.limits.get(u));
       });
     }
   }
@@ -479,7 +601,7 @@ export function operate(g: Game, week: number) {
     b.stock = {};
     f.lastSales.fill(0);
     for (const [id, x] of a.items.entries()) {
-      if (x.own || x.qty || x.ad) business.inventory[id] = x;
+      if (x.own || x.qty || x.ad || x.weekly?.sold) business.inventory[id] = x;
       if (x.qty) b.stock[id] = [x.qty, carrying(x)];
       const sold = x.weekly?.sold ?? 0;
       if (sold) {

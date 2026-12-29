@@ -18,7 +18,14 @@ export function design(
   const strength = (40 + Math.round(ability * 0.6)) * d.strength;
   const ratio = 1.3 ** (focus / 5);
   const q = p.own
-    ? p.q + Math.max(1, Math.round((ability * d.strength) / 10))
+    ? p.q +
+      Math.max(
+        0,
+        Math.round(
+          ((ability * d.strength) / (10 + 3 * ((p.version ?? 1) - 1))) *
+            Math.min(1, (160 - p.q) / 45),
+        ),
+      )
     : Math.max(1, Math.round(strength * ratio));
   const efficiency = p.own ? (p.efficiency ?? 1) : strength / q;
   return {

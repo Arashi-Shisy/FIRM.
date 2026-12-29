@@ -34,6 +34,63 @@ export function Personnel() {
       : p.founder ||
           (p.employer == null ? "求職中" : g.companies[p.employer].name);
   }
+  const [view, change] = useState(g.people.some((p) => p.hired) ? 0 : 1);
+  const [setting, configure] = useState(false);
+  const storage = "firm-person-columns-v1";
+  const traits = [
+    "性格",
+    "専門知識",
+    "管理能力",
+    "管理適性",
+    "勤勉さ",
+    "センス",
+    "成長性",
+    "意欲",
+    "忠誠度",
+    "満足度",
+    "志向",
+    "等級",
+    "経験週",
+  ];
+  const [hidden, hide] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(storage) ?? "null");
+      if (Array.isArray(v))
+        return v.filter((x) => x !== "氏名" && x !== "操作");
+    } catch {}
+    return traits;
+  });
+  const [warning, warn] = useState(false);
+  function save(v: string[]) {
+    hide(v);
+    try {
+      localStorage.setItem(storage, JSON.stringify(v));
+      warn(false);
+    } catch {
+      warn(true);
+    }
+  }
+  function attributes(i: number) {
+    const a = e.profiles[i],
+      p = g.people[i];
+    return [
+      a.personality,
+      a.knowledge,
+      a.management,
+      a.aptitude,
+      a.diligence,
+      a.sense,
+      a.growth,
+      a.motivation,
+      a.loyalty,
+      a.satisfaction,
+      roles[a.preference],
+      a.rank,
+      a.experience,
+    ].map((v, j) =>
+      p.known || j >= 10 || (p.hired && j >= 7) ? v : undefined,
+    );
+  }
   const tabs = ["労働市場", "他社人材", "退職者", "引退・独立"];
   function rows(mode: number) {
     return (
@@ -41,6 +98,15 @@ export function Personnel() {
         key={mode}
         data={g.people}
         titles={headings}
+        hidden={hidden}
+        values={(p, id) => [
+          p.name,
+          e.profiles[id].age,
+          employer(id),
+          p.salary * 52,
+          ...roles.map((_, r) => visible(g, id, r)),
+          ...attributes(id),
+        ]}
         search={(p, id) => p.name + " " + employer(id)}
         order={{
           年俸が低い順: (p) => -p.salary,
@@ -77,6 +143,9 @@ export function Personnel() {
               <Delta now={visible(g, id, r)} prev={p.previousSkills?.[r]} />
             </>
           )),
+          ...attributes(id).map((v, i) =>
+            typeof v === "number" && i < 10 ? <Rating value={v} /> : (v ?? "—"),
+          ),
           mode === 0 ? (
             <button onClick={() => dispatch({ type: "hire", id })}>雇用</button>
           ) : (
@@ -92,79 +161,138 @@ export function Personnel() {
       />
     );
   }
-  const headings = "氏名 年齢 所属 年俸 " + roles.join(" ") + " 操作";
+  const headings =
+    "氏名 年齢 所属 年俸 " + [...roles, ...traits].join(" ") + " 操作";
   return (
     <>
-      <Panel
-        title={"従業員　" + g.people.filter((p) => p.hired).length + " 名"}
-        action={
-          <button className="primary" onClick={() => open({ kind: "team" })}>
-            ユニット新設
+      <div className="tabs workspaceTabs">
+        {["従業員", "採用・経歴", "組織・管理職"].map((v, i) => (
+          <button
+            key={v}
+            className={view === i ? "on" : ""}
+            onClick={() => change(i)}
+          >
+            {v}
           </button>
-        }
-      >
-        <Mix
-          parts={[
-            ...roles.map((r, i): [string, number] => [
-              r,
-              g.units.reduce(
-                (n, u) => n + (u.role === i ? u.ids.length : 0),
-                0,
-              ),
-            ]),
-            [
-              "未配属",
-              g.people.filter((p, i) => p.hired && !p.unit && !managerOf(g, i))
-                .length,
-            ],
-          ]}
-        />
-        {rows(3)}
-      </Panel>
-      <Panel
-        title="組織・管理職"
-        action={
-          <button onClick={() => setEdit(e.groups.length)}>組織新設</button>
-        }
-      >
-        <Table
-          titles="組織 階層 配下 管理職 管理数/上限 能力補正 操作"
-          rows={e.groups.map((a, i) => [
-            a.name,
-            a.division ? "事業部" : "部署",
-            a.children
-              .map((j) => (a.division ? e.groups[j].name : g.units[j].name))
-              .join("・"),
-            a.manager == null ? "未配置" : <PersonLink id={a.manager} />,
-            a.children.length +
-              " / " +
-              (a.manager == null ? "—" : limit(e.profiles[a.manager])),
-            Math.round(multiplier(g, a) * 100) + "%",
-            <button onClick={() => setEdit(i)}>編集</button>,
-          ])}
-        />
-      </Panel>
-      <Panel
-        title={
-          <span>
-            人材　｜　市場年俸 <Salary weekly={e.wage} />
-            　氏名から経歴・評価を確認
-          </span>
-        }
-      >
-        <div className="tabs">
-          {tabs.map((t, i) => (
-            <button
-              key={t}
-              className={tab === i ? "on" : ""}
-              onClick={() => setTab(i)}
-            >
-              {t}
+        ))}
+        <aside />
+        <button onClick={() => configure(true)}>表示列</button>
+      </div>
+      {setting && (
+        <Modal title="人材一覧の表示列" close={() => configure(false)}>
+          <div className="columns">
+            {headings
+              .split(" ")
+              .slice(1, -1)
+              .map((k) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={!hidden.includes(k)}
+                    onChange={(e) =>
+                      save(
+                        e.target.checked
+                          ? hidden.filter((x) => x !== k)
+                          : [...hidden, k],
+                      )
+                    }
+                  />
+                  {k}
+                </label>
+              ))}
+          </div>
+          <div className="tabs">
+            <button type="button" onClick={() => save([])}>
+              全列表示
             </button>
-          ))}
-        </div>
-        {rows(tab === 3 ? 4 : tab)}
-      </Panel>
+            <button type="button" onClick={() => save(traits)}>
+              初期設定
+            </button>
+          </div>
+          <small>
+            {warning
+              ? "端末に保存できませんでした"
+              : "変更はこの端末に自動保存されます"}
+          </small>
+        </Modal>
+      )}
+      {view === 0 && (
+        <Panel
+          title={"従業員　" + g.people.filter((p) => p.hired).length + " 名"}
+          action={
+            <button className="primary" onClick={() => open({ kind: "team" })}>
+              ユニット新設
+            </button>
+          }
+        >
+          <Mix
+            parts={[
+              ...roles.map((r, i): [string, number] => [
+                r,
+                g.units.reduce(
+                  (n, u) => n + (u.role === i ? u.ids.length : 0),
+                  0,
+                ),
+              ]),
+              [
+                "未配属",
+                g.people.filter(
+                  (p, i) => p.hired && !p.unit && !managerOf(g, i),
+                ).length,
+              ],
+            ]}
+          />
+          {rows(3)}
+        </Panel>
+      )}
+      {view === 2 && (
+        <Panel
+          title="組織・管理職"
+          action={
+            <button onClick={() => setEdit(e.groups.length)}>組織新設</button>
+          }
+        >
+          <Table
+            titles="組織 階層 配下 管理職 管理数/上限 能力補正 操作"
+            rows={e.groups.map((a, i) => [
+              a.name,
+              a.division ? "事業部" : "部署",
+              a.children
+                .map((j) => (a.division ? e.groups[j].name : g.units[j].name))
+                .join("・"),
+              a.manager == null ? "未配置" : <PersonLink id={a.manager} />,
+              a.children.length +
+                " / " +
+                (a.manager == null ? "—" : limit(e.profiles[a.manager])),
+              Math.round(multiplier(g, a) * 100) + "%",
+              <button onClick={() => setEdit(i)}>編集</button>,
+            ])}
+          />
+        </Panel>
+      )}
+      {view === 1 && (
+        <Panel
+          title={
+            <span>
+              人材　｜　市場年俸 <Salary weekly={e.wage} />
+              　氏名から経歴・評価を確認
+            </span>
+          }
+        >
+          <div className="tabs">
+            {tabs.map((t, i) => (
+              <button
+                key={t}
+                className={tab === i ? "on" : ""}
+                onClick={() => setTab(i)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {rows(tab === 3 ? 4 : tab)}
+        </Panel>
+      )}
       {person != null && (
         <Profile id={person} close={() => inspect(undefined)} />
       )}

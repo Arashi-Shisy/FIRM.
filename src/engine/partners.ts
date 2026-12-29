@@ -78,5 +78,11 @@ export function offers(
       name: g.companies[company].name,
       ...negotiate(g, { item, company, buy, count, margin }, skill),
     }))
-    .sort((a, b) => (buy ? a.price - b.price : b.price - a.price));
+    .sort((a, b) =>
+      buy
+        ? a.price - b.price
+        : b.price - a.price ||
+          Number(b.accepted) - Number(a.accepted) ||
+          b.capacity - a.capacity,
+    );
 }

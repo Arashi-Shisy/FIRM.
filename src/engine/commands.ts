@@ -54,6 +54,13 @@ export function assign(g: Game, u: Unit, t: Task) {
       g.units.some((x) => x.task?.role === 0 && x.task.name === t.name))
   )
     throw Error("製品名を確認してください");
+  if (
+    t.role === 1 &&
+    [t.target, t.stock].some(
+      (n) => n !== undefined && (!Number.isInteger(n) || n < 0 || n > 999),
+    )
+  )
+    throw Error("生産目標・目標在庫は0〜999個です");
   if (t.role === 1 && !g.items[t.item].mat && !g.items[t.item].own)
     throw Error("自社製品を指定してください");
   if (t.role === 3 && !t.list.length) throw Error("商品を選択してください");
