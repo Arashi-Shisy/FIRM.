@@ -1,4 +1,5 @@
-﻿import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
+﻿import { ProductDetails } from "./ProductDetails";
+import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   Boxes,
@@ -9,7 +10,7 @@ import {
   Plus,
 } from "lucide-react";
 import { inputQty, materials, capacity, type Task } from "../engine";
-import { useGame, Select, type Step } from "../components/ui";
+import { useGame, Modal, Select, type Step } from "../components/ui";
 
 function Links() {
   const ref = useRef<SVGSVGElement>(null);
@@ -91,6 +92,7 @@ export function Supply({
   selection: [number, number];
   set: (s: [number, number]) => void;
 }) {
+  const [detail, show] = useState<number>();
   const { g, go, open } = useGame();
   const [category, product] = selection,
     items = g.items,
@@ -235,7 +237,9 @@ export function Supply({
         (p, i) =>
           matches(i) && (
             <div className="crew" key={i}>
-              {p.name}
+              <button className="entity" onClick={() => show(i)}>
+                {p.name}
+              </button>
               {p.own ? "" : "（他社）"} <b>在庫 {p.qty || 0}</b>
             </div>
           ),
@@ -288,6 +292,14 @@ export function Supply({
   );
   return (
     <>
+      {detail != null && (
+        <Modal
+          title={items[detail].name + "　製品詳細"}
+          close={() => show(undefined)}
+        >
+          <ProductDetails id={detail} />
+        </Modal>
+      )}
       <section className="filters">
         <Select
           label="製品カテゴリ"

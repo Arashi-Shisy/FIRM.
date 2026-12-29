@@ -165,7 +165,7 @@ export function Personnel() {
     </>
   );
 }
-function Organization({ index, close }: { index: number; close: () => void }) {
+export function Organization({ index, close }: { index: number; close: () => void }) {
   const { g, dispatch } = useGame(),
     { groups, profiles } = g.economy;
   const current = groups[index];
@@ -217,7 +217,7 @@ function Organization({ index, close }: { index: number; close: () => void }) {
           onChange={(n) => set(!!n)}
         />
       )}
-      <p>{division ? "部署" : "ユニット"}を2つ以上選択</p>
+      <p>{division ? "部署" : "ユニット"}を選択（後から組織図で追加できます）</p>
       <Checks
         key={String(division)}
         options={children}

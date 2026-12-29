@@ -145,6 +145,19 @@ try {
     await click(name);
   await sel("chainProduct", 56);
   assert.equal(await p.locator(".worker").count(), 8);
+  await click("Arc One");
+  await p.getByRole("dialog").getByText("現在の製品ステータス").waitFor();
+  await click("×");
+  assert.equal(await p.inputValue("[name=chainProduct]"), "56");
+  await click("製品・在庫");
+  await p.locator(".content input[type=search]").first().fill("Arc One");
+  await click("Arc One");
+  assert.match(await p.innerText("dialog"), /認知度/);
+  await click("×");
+  await click("市場情報");
+  await p.locator(".content button.entity").first().click();
+  assert.match(await p.innerText("dialog"), /前週の市場評価/);
+  await click("×");
   await click("人事・採用");
   await click("人事");
   await click("評価");
@@ -163,6 +176,23 @@ try {
     await click("保存");
     await p.getByText(name, { exact: true }).first().waitFor();
   }
+  await click("ユニット");
+  const branches = p.locator(".division > .branch");
+  const first = branches.nth(0),
+    second = branches.nth(1);
+  await first.locator(".station").first().dragTo(second.locator(".branchHead"));
+  assert.equal(await second.locator(".station").count(), 3);
+  await second
+    .locator(".station")
+    .last()
+    .getByRole("button", { name: "移動", exact: true })
+    .click();
+  await p.locator("dialog").getByText("第一部署", { exact: true }).click();
+  assert.equal(await first.locator(".station").count(), 2);
+  await second.locator(".addStation").click();
+  await p.fill("dialog [name=unitName]", "予備班");
+  await click("新設");
+  await second.getByText("予備班", { exact: true }).waitFor();
   await click("企業・IPO");
   await p.getByText("上場条件").first().waitFor();
   const company = p.locator(".content table").nth(1).locator("button").nth(1);
@@ -187,6 +217,7 @@ try {
   await click("期末現金残高");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("ユニット");
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("編成");
   await p.locator("dialog input:checked").first().uncheck();
   await click("編成を更新");

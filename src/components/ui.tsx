@@ -74,6 +74,7 @@ export type Popup = {
     | "load"
     | "cloud";
   index?: number;
+  parent?: number;
   step?: Step;
 };
 type Session = {

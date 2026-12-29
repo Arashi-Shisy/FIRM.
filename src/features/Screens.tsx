@@ -1,5 +1,7 @@
-﻿import { Overview, Tree, important, state } from "./Overview";
-import { Delta, Gauge, ProductIcon, Mix, Crest } from "../components/Visual";
+﻿import { Units } from "./Units";
+import { ProductDetails } from "./ProductDetails";
+import { Overview, important } from "./Overview";
+import { Delta, ProductIcon, Mix, Crest } from "../components/Visual";
 import { carrying } from "../engine/accounting";
 import { Financials, Capital } from "./Financials";
 import { useState } from "react";
@@ -13,10 +15,9 @@ import {
   ChartNoAxesCombined,
   Landmark,
   Users,
-  Plus,
   ArrowRight,
 } from "lucide-react";
-import { roles, materials, skill, type Item } from "../engine";
+import { roles, materials, type Item } from "../engine";
 import {
   useGame,
   Panel,
@@ -60,97 +61,6 @@ export const bill = (p: Item) =>
   materials(p)
     .map((x) => x.name + " × " + x.count)
     .join("、");
-function Units() {
-  const { g, open } = useGame();
-  return (
-    <Panel
-      title="ユニット稼働状況"
-      action={
-        <button className="primary" onClick={() => open({ kind: "team" })}>
-          <Plus />
-          ユニット新設
-        </button>
-      }
-    >
-      <Directory
-        data={g.units}
-        search={(u) =>
-          u.name + " " + roles[u.role] + " " + (u.task?.label ?? "")
-        }
-        titles="ユニット 部門 人数 能力 割当 直近の結果 操作"
-        row={(u, index) => [
-          <button
-            className="entity"
-            onClick={() => open({ kind: "team", index })}
-          >
-            {u.name}
-          </button>,
-          <RoleBadge role={u.role} />,
-          u.ids.length,
-          <Rating value={skill(g, u)} />,
-          u.task?.role === 2
-            ? u.task.label + "　週" + u.task.count + "個まで"
-            : u.task?.label || "未割当",
-          <span
-            className={state(u) === 2 ? "warn" : state(u) === 0 ? "enough" : ""}
-          >
-            {u.task?.role === 0 && !u.task.done && (
-              <Gauge value={u.task.progress ?? 0} />
-            )}
-            {u.status || "待機中"}
-          </span>,
-          <>
-            <button
-              disabled={!u.ids.length}
-              className={u.task || !u.ids.length ? "" : "primary"}
-              onClick={() => open({ kind: u.task ? "release" : "task", index })}
-            >
-              {u.task ? "解除" : "割当"}
-            </button>
-            {u.task &&
-              u.task.role !== 4 &&
-              !(u.task.role === 0 && u.task.done) && (
-                <button onClick={() => open({ kind: "task", index })}>
-                  割当編集
-                </button>
-              )}
-            {u.task?.role === 0 && u.task.done && (
-              <button
-                onClick={() => {
-                  const t = u.task;
-                  if (t?.role !== 0) return;
-                  const id = g.items[t.item].own
-                    ? t.item
-                    : g.items.findIndex((x) => x.own && x.name === t.name);
-                  if (id >= 0)
-                    open({
-                      kind: "pick",
-                      step: {
-                        label: "製品生産",
-                        role: 1,
-                        target: id,
-                        category: g.items.findIndex(
-                          (x) => x.name === g.items[id].category,
-                        ),
-                        specific: true,
-                        test: (a) => a.role === 1 && a.item === id,
-                      },
-                    });
-                }}
-              >
-                生産へ
-              </button>
-            )}
-            <button onClick={() => open({ kind: "team", index })}>編成</button>
-            <button onClick={() => open({ kind: "deleteTeam", index })}>
-              削除
-            </button>
-          </>,
-        ]}
-      />
-    </Panel>
-  );
-}
 export function Screens({ page, next }: { page: number; next: () => void }) {
   const { g, open, go, dispatch } = useGame();
   const [detail, show] = useState<number>();
@@ -307,7 +217,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
       return (
         <>
           <Units />
-          <Tree />
+
           <Panel
             title="仕事の種類"
             action={<button onClick={() => go(1)}>従業員を雇う</button>}
@@ -347,18 +257,10 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
           />
           {selected && detail != null && (
             <Modal
-              title={selected.name + "　取引先"}
+              title={selected.name + "　品目詳細"}
               close={() => show(undefined)}
             >
-              <p>
-                在庫 {selected.qty ?? 0} 個　評価額 {money(carrying(selected))}
-              </p>
-              {selected.weekly && (
-                <p>
-                  前週販売 {selected.weekly.sold} 個　売上{" "}
-                  {money(selected.weekly.revenue)}
-                </p>
-              )}
+              <ProductDetails id={detail} />
               {!selected.own && (
                 <>
                   <h3>仕入先・単価（万円）</h3>

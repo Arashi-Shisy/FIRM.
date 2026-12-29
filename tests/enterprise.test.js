@@ -126,3 +126,49 @@ test("空のユニットと削除時の部署・雇用の維持", () => {
   assert.equal(g.people[1].unit, "工場1");
   assert.deepEqual(g.economy.groups[0].children, [0, 1, 2]);
 });
+test("組織図で直接新設・移動しても割当と元データを保持", () => {
+  let g = staffed();
+  for (const [index, name] of ["第一", "第二", "事業部"].entries())
+    g = apply(g, {
+      type: "group",
+      index,
+      group: { division: index === 2, name, children: [], manager: null },
+    });
+  g = apply(g, { type: "team", parent: 0, name: "開発", role: 0, ids: [0] });
+  g = apply(g, {
+    type: "assign",
+    index: 0,
+    task: { role: 0, name: "製品A", item: 5, label: "開発" },
+  });
+  advance(g);
+  const moved = apply(g, {
+    type: "move",
+    department: false,
+    index: 0,
+    parent: 1,
+  });
+  assert.deepEqual(moved.units[0], g.units[0]);
+  assert.deepEqual(g.economy.groups[0].children, [0]);
+  assert.deepEqual(
+    moved.economy.groups.map((x) => x.children),
+    [[], [0], []],
+  );
+  const divided = apply(moved, {
+    type: "move",
+    department: true,
+    index: 1,
+    parent: 2,
+  });
+  assert.deepEqual(divided.economy.groups[2].children, [1]);
+  assert.throws(() =>
+    apply(g, { type: "move", department: false, index: 0, parent: 2 }),
+  );
+  assert.throws(() =>
+    apply(g, { type: "move", department: true, index: 1, parent: 0 }),
+  );
+  assert.deepEqual(
+    apply(divided, { type: "move", department: false, index: 0, parent: null })
+      .economy.groups[1].children,
+    [],
+  );
+});

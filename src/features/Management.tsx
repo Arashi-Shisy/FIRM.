@@ -190,13 +190,19 @@ export function Management({ popup }: { popup: Popup }) {
     );
     return (
       <Modal
-        title={u?.name || "ユニット新設"}
+        title={
+          u?.name ||
+          (popup.parent == null
+            ? "ユニット新設"
+            : g.economy.groups[popup.parent].name + " に新設")
+        }
         close={close}
         ok={u ? "編成を更新" : "新設"}
         submit={(f) => {
           const role = u?.role ?? step?.role ?? (Number(f.get("role")) as Role);
           dispatch({
             type: "team",
+            parent: popup.parent,
             index,
             role,
             name: String(f.get("unitName")),

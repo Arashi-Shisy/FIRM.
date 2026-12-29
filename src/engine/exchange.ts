@@ -27,7 +27,7 @@ export const segments = [
   "ブランド重視",
   "最新製品重視",
 ];
-interface Product {
+export interface Product {
   previousShare?: number;
   previousRank?: number;
   name: string;
@@ -302,6 +302,14 @@ function preferences(name: string, week: number) {
   return adjusted.map((v) => v / adjusted.reduce((a, b) => a + b));
 }
 
+export function productStats(g: Game, x: Item) {
+  return {
+    performance: x.q,
+    reliability: Math.round(x.quality ?? x.q),
+    brand: x.own ? g.brand : 60,
+    awareness: Math.min(100, 35 + (x.ad ?? 0) * 2 + g.brand * 0.3),
+  };
+}
 export function clearMarkets(g: Game, week: number) {
   const e = g.economy;
   const lookup = indexFor(g, week);
@@ -541,10 +549,7 @@ export function clearMarkets(g: Game, week: number) {
         maker: channel,
         price,
         age: Math.max(0, week - (x.launched ?? 1)),
-        performance: x.q,
-        reliability: Math.round(x.quality ?? x.q),
-        brand: x.own ? g.brand : 60,
-        awareness: Math.min(100, 35 + (x.ad ?? 0) * 2 + g.brand * 0.3),
+        ...productStats(g, x),
         supply,
         sold: 0,
         bySegment: [0, 0, 0, 0],

@@ -1,8 +1,11 @@
-﻿import { Delta, Mix, ProductIcon, Gauge } from "../components/Visual";
+﻿import { ProductDetails } from "./ProductDetails";
+import type { Product } from "../engine/exchange";
+import { Delta, Mix, ProductIcon, Gauge } from "../components/Visual";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
 import {
   Chart,
+  Modal,
   Panel,
   Select,
   Table,
@@ -14,6 +17,7 @@ import { segments } from "../engine/exchange";
 const percent = (n: number) => (n * 100).toFixed(1) + "%";
 export function ProductMarkets() {
   const { g } = useGame();
+  const [detail, show] = useState<Product>();
   const [id, setId] = useState(g.items.findIndex((p) => !p.mat && !p.own));
   const m = g.economy.markets[id];
   const sold = m?.products.reduce((sum, p) => sum + p.sold, 0) ?? 0;
@@ -25,6 +29,11 @@ export function ProductMarkets() {
   const leaders = ranked.slice(0, 4);
   return (
     <Panel title="市場分析　｜　前週の成約実績">
+      {detail && (
+        <Modal title={detail.name + "　製品詳細"} close={() => show(undefined)}>
+          <ProductDetails id={id} listing={detail} />
+        </Modal>
+      )}
       <article>
         <Select
           name="market"
@@ -84,10 +93,10 @@ export function ProductMarkets() {
                 search={(p) => p.name + " " + p.maker}
                 titles="製品 順位 メーカー・販路 価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
                 row={(p) => [
-                  <>
+                  <button className="entity" onClick={() => show(p)}>
                     <ProductIcon p={g.items[id]} />
                     {p.name}
-                  </>,
+                  </button>,
                   sold ? (
                     <>
                       {ranks.get(p.sold)}位

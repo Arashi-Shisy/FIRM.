@@ -1,5 +1,5 @@
 ﻿import { useState } from "react";
-import { Chart, Panel, useGame, RoleBadge, money } from "../components/ui";
+import { Chart, Panel, useGame, money } from "../components/ui";
 import { Delta, Mix, Crest } from "../components/Visual";
 import type { Unit } from "../engine";
 export const important = (s: string) =>
@@ -111,57 +111,5 @@ export function Overview() {
         </article>
       </Panel>
     </div>
-  );
-}
-export function Tree() {
-  const { g, open } = useGame();
-  const [expanded, set] = useState(false);
-  const groups = g.economy.groups;
-  const attached = new Set(
-    groups.filter((a) => !a.division).flatMap((a) => a.children),
-  );
-  const departments = new Set(
-    groups.filter((a) => a.division).flatMap((a) => a.children),
-  );
-  const unit = (id: number) => {
-    const u = g.units[id];
-    return (
-      <li key={"u" + id}>
-        <button
-          className="entity"
-          onClick={() => open({ kind: "team", index: id })}
-        >
-          <RoleBadge role={u.role} />
-          {u.name}　{u.ids.length}名
-        </button>
-      </li>
-    );
-  };
-  function branch(i: number): React.ReactNode {
-    const a = groups[i];
-    return (
-      <li key={"g" + i}>
-        <b>{a.name}</b>　
-        {a.manager == null ? "管理職未配置" : g.people[a.manager].name}
-        <ul>{a.children.map((j) => (a.division ? branch(j) : unit(j)))}</ul>
-      </li>
-    );
-  }
-  return (
-    <details onToggle={(e) => set(e.currentTarget.open)}>
-      <summary>
-        組織図　{groups.length} 組織 / {g.units.length} ユニット
-      </summary>
-      {expanded && (
-        <article className="tree">
-          <Crest name={g.name} />
-          {g.name}
-          <ul>
-            {groups.map((_, i) => !departments.has(i) && branch(i))}
-            {g.units.map((_, i) => !attached.has(i) && unit(i))}
-          </ul>
-        </article>
-      )}
-    </details>
   );
 }

@@ -109,7 +109,6 @@ export function organize(g: Game, index: number, group: Group) {
     index > groups.length ||
     index < 0 ||
     (groups[index] && groups[index].division !== division) ||
-    children.length < 2 ||
     new Set(children).size !== children.length ||
     children.some(
       (id) =>
@@ -120,7 +119,7 @@ export function organize(g: Game, index: number, group: Group) {
         ),
     )
   )
-    throw Error("未所属の組織を2つ以上選択してください");
+    throw Error("配下には未所属の組織を選択してください");
   if (manager != null) {
     if (
       !g.people[manager]?.hired ||

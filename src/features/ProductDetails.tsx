@@ -1,0 +1,177 @@
+﻿import { Gauge, Mix, ProductIcon } from "../components/Visual";
+import { Table, Rating, useGame, money, RoleBadge } from "../components/ui";
+import { materials, inputQty, capacity } from "../engine";
+import { productStats, segments, type Product } from "../engine/exchange";
+import { carrying } from "../engine/accounting";
+
+export function ProductDetails({
+  id,
+  listing,
+}: {
+  id: number;
+  listing?: Product;
+}) {
+  const { g } = useGame();
+  const p = g.items[id];
+  const category = p.own
+    ? g.items.findIndex((x) => !x.own && x.name === p.category)
+    : id;
+  const market = g.economy.markets[category];
+  const age = listing
+    ? listing.age
+    : p.launched == null
+      ? undefined
+      : g.week - p.launched;
+  const stats = listing ?? productStats(g, p);
+  const ratings: Record<string, number | undefined> =
+    listing || !p.mat
+      ? {
+          性能: stats.performance,
+          信頼性: stats.reliability,
+          ブランド力: stats.brand,
+          認知度: stats.awareness,
+        }
+      : { 基準品質: p.q };
+  if (!listing) {
+    ratings.在庫品質 = p.qty ? p.quality : undefined;
+    ratings.生産技能 = p.batch;
+  }
+  const inputs = materials(p);
+  const products = market?.products ?? [];
+  const total = products.reduce((s, x) => s + x.sold, 0);
+  const rows = listing
+    ? [listing]
+    : products.filter(
+        (x) => x.name === p.name && x.maker.startsWith(g.name + " / "),
+      );
+  const sold = rows.reduce((n, x) => n + x.sold, 0);
+  const units = listing
+    ? []
+    : g.units.filter((u) => {
+        const t = u.task;
+        return (
+          t &&
+          (t.role === 3
+            ? t.list.includes(id)
+            : (t.role === 0 && t.name === p.name) || t.item === id)
+        );
+      });
+  return (
+    <>
+      <p>
+        <ProductIcon p={p} />
+        <b>
+          {listing
+            ? listing.maker
+            : p.own
+              ? g.name + "　v" + (p.version ?? 1)
+              : p.component
+                ? "部品"
+                : p.mat
+                  ? "素材"
+                  : "仕入品"}
+        </b>
+        　{p.category ?? p.name}
+        {age != null && "　発売から " + age + " 週"}
+      </p>
+      <h3>
+        {listing ? "前週の市場評価" : p.mat ? "品質" : "現在の製品ステータス"}
+      </h3>
+      <div className="skills">
+        {Object.entries(ratings).map(([label, v]) => (
+          <div key={label}>
+            {label}　{v != null && <Gauge value={v} />}
+            <Rating value={v} />
+          </div>
+        ))}
+      </div>
+      {!listing && (
+        <>
+          <Table
+            titles="基準価格 原価/個 在庫 評価額"
+            rows={[
+              [
+                money(p.price),
+                p.cost == null ? "—" : money(p.cost),
+                (p.qty ?? 0) + " 個",
+                money(carrying(p)),
+              ],
+            ]}
+          />
+          <p>
+            {!p.mat && "広告効果 " + (p.ad ?? 0) + "　"}
+            {p.supplier != null &&
+              "直近仕入先 " + g.companies[p.supplier]?.name}
+          </p>
+          {p.weekly && (
+            <p>
+              前週販売 {p.weekly.sold} 個　売上 {money(p.weekly.revenue)}
+            </p>
+          )}
+        </>
+      )}
+      {market && (
+        <p>
+          前週の{g.items[category].name}市場　平均単価 {money(market.average)}
+          　需要 {market.demand} ／ 供給 {market.supply}
+        </p>
+      )}
+      {!!rows.length && (
+        <>
+          <h3>
+            前週の{listing ? "販売実績" : "自社店舗実績"}　市場シェア{" "}
+            {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
+          </h3>
+          <Table
+            titles="販路 販売価格 供給 販売 順位"
+            rows={rows.map((x) => [
+              x.maker,
+              money(x.price),
+              x.supply,
+              x.sold,
+              total
+                ? 1 + products.filter((y) => y.sold > x.sold).length + "位"
+                : "—",
+            ])}
+          />
+          {sold > 0 && (
+            <Mix
+              parts={segments.map((label, i) => [
+                label,
+                rows.reduce((n, x) => n + x.bySegment[i], 0),
+              ])}
+            />
+          )}
+        </>
+      )}
+      {!listing && !!inputs.length && (
+        <>
+          <h3>必要材料　｜　在庫から生産可能 {capacity(g, p)} 個</h3>
+          <Table
+            titles="品目 1個あたり 在庫"
+            rows={inputs.map((m) => {
+              const qty = inputQty(g, m.id);
+              return [
+                m.name,
+                m.count,
+                <span className={qty < m.count ? "warn" : "enough"}>
+                  {qty}
+                </span>,
+              ];
+            })}
+          />
+        </>
+      )}
+      {!!units.length && (
+        <>
+          <h3>担当ユニット</h3>
+          {units.map((u) => (
+            <p key={u.name}>
+              <RoleBadge role={u.role} />　{u.name}　{u.status}
+            </p>
+          ))}
+        </>
+      )}
+    </>
+  );
+}

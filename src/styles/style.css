@@ -838,26 +838,6 @@ summary {
   color: var(--link);
   font-weight: bold;
 }
-.tree ul {
-  margin: 0 0 0 10px;
-  padding: 0;
-  list-style: none;
-  border-left: 1px solid var(--line);
-}
-.tree li {
-  padding: 4px 0 0 16px;
-}
-.tree li:before {
-  content: "";
-  display: inline-block;
-  vertical-align: middle;
-  margin-left: -16px;
-  width: 16px;
-  border-top: 1px solid var(--line);
-}
-.tree .role-badge {
-  margin: 0 10px;
-}
 td button.statement {
   background: none;
   border: 0;
@@ -1023,4 +1003,168 @@ section:has(.statement) td {
 .salary small {
   font-weight: 400;
   color: var(--sub);
+}
+.orgBoard {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--line) 0.8px, transparent 0.8px);
+  background-size: 16px 16px;
+}
+.orgBoard .directory {
+  background: var(--panel);
+}
+.orgRoot,
+.branchHead,
+.stationTop,
+.stationOps,
+.signal,
+.addStation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s);
+}
+.orgRoot,
+.branchHead {
+  padding: 6px 10px;
+  background: var(--head);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.orgRoot {
+  margin: 10px 12px 0;
+  border-color: var(--blue);
+  background: var(--sel);
+}
+.orgRoot b,
+.branchHead b,
+.stationTop button,
+.mission {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.hierarchy {
+  padding: 0 12px 12px;
+}
+.branch {
+  position: relative;
+  margin-left: 14px;
+  padding: 12px 0 0 18px;
+  border-left: 1px solid var(--chart);
+}
+.branch:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  width: 18px;
+  height: 18px;
+  border-left: 1px solid var(--chart);
+  border-bottom: 1px solid var(--chart);
+  border-radius: 0 0 0 10px;
+}
+.branchHead {
+  border-left: 3px solid var(--chart-tip);
+}
+.division > .branchHead {
+  border-left-color: var(--sales);
+  background: color-mix(in srgb, var(--sales) 10%, var(--panel));
+}
+.stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: var(--s);
+  padding-top: var(--s);
+}
+.station {
+  border-top: 2px solid var(--role);
+  padding: var(--s);
+  min-width: 0;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--role) 8%, var(--panel)),
+    var(--panel) 55%
+  );
+}
+.station:hover {
+  border-color: var(--role);
+}
+.stationTop {
+  gap: 10px;
+}
+.stationTop button.entity {
+  font-size: 14px;
+  font-weight: bold;
+  color: var(--text);
+}
+.stationTop > svg,
+.branchHead > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--sub);
+}
+.stationOps {
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.stationOps button,
+.branchHead button {
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.stationOps button:last-child {
+  margin-left: auto;
+}
+.mission {
+  margin: 6px 0 2px;
+}
+.signal {
+  font-size: 12px;
+  margin-bottom: 6px;
+  color: var(--sub);
+}
+.signal[data-mode="0"] {
+  color: var(--positive);
+}
+.signal[data-mode="2"] {
+  color: var(--negative);
+}
+.signal i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.addStation {
+  justify-content: center;
+  min-height: 58px;
+  color: var(--link);
+  background: var(--bg);
+  border: 1px dashed var(--chart);
+}
+.orgBoard [draggable="true"] {
+  cursor: grab;
+}
+.orgBoard [data-drop="ready"] > .branchHead,
+.orgRoot[data-drop="ready"] {
+  border-color: var(--accent);
+}
+.orgBoard [data-drop="active"] {
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+@media (max-width: 560px) {
+  .branch {
+    margin-left: 4px;
+    padding-left: 8px;
+  }
+  .branch:before {
+    width: 8px;
+  }
+  .hierarchy {
+    padding: 0 5px 8px;
+  }
+  .stationTop {
+    gap: 7px;
+  }
 }

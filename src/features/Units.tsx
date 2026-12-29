@@ -1,0 +1,346 @@
+﻿import { useState, type DragEvent } from "react";
+import { GripVertical, Plus, Network, Layers3 } from "lucide-react";
+import { Crest, Gauge } from "../components/Visual";
+import { Modal, RoleBadge, Rating, useGame } from "../components/ui";
+import { roles, skill } from "../engine";
+import { multiplier, limit } from "../engine/economy";
+import { Organization } from "./Personnel";
+import { state } from "./Overview";
+type Source = { department: boolean; index: number };
+const size = 12;
+export function Units() {
+  const { g, open, dispatch } = useGame();
+  const groups = g.economy.groups;
+  const [edit, setEdit] = useState<number>();
+  const [moving, select] = useState<Source>();
+  const [drag, setDrag] = useState<Source>();
+  const [hover, highlight] = useState<number>();
+  const [query, search] = useState("");
+  const [pages, page] = useState<Record<number, number>>({});
+  const [notice, announce] = useState("");
+  const assigned = new Set(
+    groups.filter((a) => !a.division).flatMap((a) => a.children),
+  );
+  const nested = new Set(
+    groups.filter((a) => a.division).flatMap((a) => a.children),
+  );
+  const root = g.units.flatMap((_, i) => (assigned.has(i) ? [] : [i]));
+  const counts = [0, 0, 0];
+  for (const u of g.units) counts[state(u)]++;
+  function title(s: Source) {
+    return s.department ? groups[s.index].name : g.units[s.index].name;
+  }
+  function move(s: Source, parent: number) {
+    const dest = parent < 0 ? null : parent;
+    dispatch({ type: "move", ...s, parent: dest });
+    announce(
+      title(s) + " → " + (dest == null ? "本社直轄" : groups[dest].name),
+    );
+    select(undefined);
+    search("");
+    page({});
+  }
+  function stop() {
+    setDrag(undefined);
+    highlight(undefined);
+  }
+  function source(index: number, department = false) {
+    return {
+      draggable: !g.book?.failed,
+      onDragStart: (e: DragEvent) => {
+        e.stopPropagation();
+        e.dataTransfer.setData("text/plain", title({ index, department }));
+        e.dataTransfer.effectAllowed = "move";
+        setDrag({ index, department });
+      },
+      onDragEnd: stop,
+    };
+  }
+  function target(index: number) {
+    const valid =
+      drag && (index < 0 || groups[index].division === drag.department);
+    return {
+      "data-drop": valid ? (hover === index ? "active" : "ready") : undefined,
+      onDragOver: (e: DragEvent) => {
+        if (valid) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "move";
+          highlight(index);
+        }
+      },
+      onDrop: (e: DragEvent) => {
+        if (valid && drag) {
+          e.preventDefault();
+          e.stopPropagation();
+          move(drag, index);
+          stop();
+        }
+      },
+    };
+  }
+  function card(index: number) {
+    const u = g.units[index],
+      t = u.task,
+      mode = state(u);
+    return (
+      <section
+        key={index}
+        className="station"
+        data-role={u.role}
+        {...source(index)}
+      >
+        <div className="stationTop">
+          <GripVertical />
+          <RoleBadge role={u.role} />
+          <button
+            className="entity"
+            onClick={() => open({ kind: "team", index })}
+          >
+            {u.name}
+          </button>
+          <aside />
+          <small>
+            {u.ids.length}名　能力{" "}
+            <Rating value={u.ids.length ? skill(g, u) : undefined} />
+          </small>
+        </div>
+        <div className="mission">
+          {t?.label ?? "未割当"}
+          {t?.role === 2 && "　週" + t.count + "個まで"}
+        </div>
+        <div className="signal" data-mode={mode}>
+          <i />
+          {u.status || "待機中"}
+          {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
+        </div>
+        <div className="stationOps">
+          <button
+            disabled={!u.ids.length}
+            className={u.task || !u.ids.length ? "" : "primary"}
+            onClick={() => open({ kind: u.task ? "release" : "task", index })}
+          >
+            {u.task ? "解除" : "割当"}
+          </button>
+          {u.task &&
+            u.task.role !== 4 &&
+            !(u.task.role === 0 && u.task.done) && (
+              <button onClick={() => open({ kind: "task", index })}>
+                割当編集
+              </button>
+            )}
+          {u.task?.role === 0 && u.task.done && (
+            <button
+              onClick={() => {
+                const t = u.task;
+                if (t?.role !== 0) return;
+                const id = g.items[t.item].own
+                  ? t.item
+                  : g.items.findIndex((x) => x.own && x.name === t.name);
+                if (id >= 0)
+                  open({
+                    kind: "pick",
+                    step: {
+                      label: "製品生産",
+                      role: 1,
+                      target: id,
+                      category: g.items.findIndex(
+                        (x) => x.name === g.items[id].category,
+                      ),
+                      specific: true,
+                      test: (a) => a.role === 1 && a.item === id,
+                    },
+                  });
+              }}
+            >
+              生産へ
+            </button>
+          )}
+          <button onClick={() => open({ kind: "team", index })}>編成</button>
+          <button onClick={() => open({ kind: "deleteTeam", index })}>
+            削除
+          </button>
+
+          <button onClick={() => select({ index, department: false })}>
+            移動
+          </button>
+        </div>
+      </section>
+    );
+  }
+  function lane(id: number, children: number[]) {
+    const ids = children.filter((i) => {
+      const u = g.units[i];
+      return [u.name, roles[u.role], u.task?.label, u.status]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase());
+    });
+    const last = Math.max(0, Math.ceil(ids.length / size) - 1);
+    const current = Math.min(pages[id] ?? (query ? 0 : last), last);
+    return (
+      <>
+        <div className="stations">
+          {ids.slice(current * size, (current + 1) * size).map(card)}
+          {!query && (
+            <button
+              className="addStation"
+              onClick={() =>
+                open({ kind: "team", parent: id < 0 ? undefined : id })
+              }
+            >
+              <Plus />
+              ユニット新設
+            </button>
+          )}
+          {!ids.length && query && <small>一致するユニットなし</small>}
+        </div>
+        {last > 0 && (
+          <div className="directory">
+            <button
+              disabled={!current}
+              onClick={() => page({ ...pages, [id]: current - 1 })}
+            >
+              前へ
+            </button>
+            {current + 1} / {last + 1}
+            <button
+              disabled={current === last}
+              onClick={() => page({ ...pages, [id]: current + 1 })}
+            >
+              次へ
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+  function branch(id: number): React.ReactNode {
+    const a = groups[id],
+      manager = a.manager,
+      bonus = Math.round(multiplier(g, a) * 100);
+    return (
+      <div
+        key={id}
+        className={a.division ? "division branch" : "branch"}
+        {...target(id)}
+      >
+        <div className="branchHead" {...(!a.division ? source(id, true) : {})}>
+          {a.division ? <Layers3 /> : <GripVertical />}
+          <small>{a.division ? "事業部" : "部署"}</small>
+          <b>{a.name}</b>
+          <small>
+            {manager == null ? "管理職未配置" : g.people[manager].name}　配下{" "}
+            {a.children.length}
+            {manager != null && " / " + limit(g.economy.profiles[manager])}
+          </small>
+          <span className={bonus < 100 ? "warn" : bonus > 100 ? "enough" : ""}>
+            能力 {bonus}%
+          </span>
+          <aside />
+          <button onClick={() => setEdit(id)}>編集</button>
+          {!a.division && (
+            <button onClick={() => select({ index: id, department: true })}>
+              部署を移動
+            </button>
+          )}
+        </div>
+        {a.division ? (
+          a.children.length ? (
+            a.children.map(branch)
+          ) : (
+            <article>部署をここに移動</article>
+          )
+        ) : (
+          lane(id, a.children)
+        )}
+      </div>
+    );
+  }
+  return (
+    <section
+      className="orgBoard"
+      onDragLeave={(e) => {
+        if (
+          !(e.relatedTarget instanceof Node) ||
+          !e.currentTarget.contains(e.relatedTarget)
+        )
+          highlight(undefined);
+      }}
+    >
+      <h3>
+        <Network />
+        組織図・稼働状況
+        <aside />
+        <button onClick={() => setEdit(groups.length)}>組織新設</button>
+      </h3>
+      <div className="directory">
+        <input
+          type="search"
+          aria-label="ユニット検索"
+          placeholder="ユニット・部門・仕事を検索"
+          value={query}
+          onChange={(e) => {
+            search(e.target.value);
+            page({});
+          }}
+        />
+        <span className="enough">稼働 {counts[0]}</span>
+        <small>待機・完了 {counts[1]}</small>
+        <span className="warn">要確認 {counts[2]}</span>
+        <small role="status">
+          {notice || "ドラッグまたは「移動」で所属変更"}
+        </small>
+      </div>
+      <div className="orgRoot" {...target(-1)}>
+        <Crest name={g.name} />
+        <b>{g.name}</b>
+        <small>本社直轄</small>
+        <aside />
+        <button className="primary" onClick={() => open({ kind: "team" })}>
+          <Plus />
+          ユニット新設
+        </button>
+      </div>
+      <div className="hierarchy">
+        {groups.map((_, i) => !nested.has(i) && branch(i))}
+        <div className="branch" {...target(-1)}>
+          <div className="branchHead">本社直轄　{root.length} ユニット</div>
+          {lane(-1, root)}
+        </div>
+      </div>
+      {edit != null && (
+        <Organization index={edit} close={() => setEdit(undefined)} />
+      )}
+      {moving && (
+        <Modal
+          title={title(moving) + " の移動先"}
+          close={() => select(undefined)}
+        >
+          {[
+            -1,
+            ...groups.flatMap((a, i) =>
+              a.division === moving.department ? [i] : [],
+            ),
+          ].map((i) => {
+            const current =
+              i < 0
+                ? !(moving.department ? nested : assigned).has(moving.index)
+                : groups[i].children.includes(moving.index);
+            return (
+              <button
+                key={i}
+                type="button"
+                disabled={current}
+                onClick={() => move(moving, i)}
+              >
+                {i < 0 ? "本社直轄" : groups[i].name}
+                {current && "（現在）"}
+              </button>
+            );
+          })}
+        </Modal>
+      )}
+    </section>
+  );
+}

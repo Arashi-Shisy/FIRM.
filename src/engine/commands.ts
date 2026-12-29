@@ -35,11 +35,47 @@ export type Command =
   | { type: "person"; id: number; action: Action; value?: number }
   | { type: "group"; index: number; group: Group }
   | { type: "bank"; amount: number }
-  | { type: "team"; index?: number; name: string; role: Role; ids: number[] }
+  | { type: "move"; department: boolean; index: number; parent: number | null }
+  | {
+      type: "team";
+      parent?: number;
+      index?: number;
+      name: string;
+      role: Role;
+      ids: number[];
+    }
   | { type: "editTask"; index: number; task: Task }
   | { type: "assign"; index: number; task: Task }
   | { type: "deleteTeam"; index: number }
   | { type: "release"; index: number };
+function relocate(
+  g: Game,
+  department: boolean,
+  index: number,
+  parent: number | null,
+) {
+  const { groups } = g.economy;
+  if (
+    !Number.isInteger(index) ||
+    (department ? groups[index]?.division !== false : !g.units[index])
+  )
+    throw Error("移動対象を確認してください");
+  if (
+    parent !== null &&
+    (!Number.isInteger(parent) || groups[parent]?.division !== department)
+  )
+    throw Error("移動先の階層が違います");
+  g.economy.groups = groups.map((a, i) => {
+    if (a.division !== department) return a;
+    if (parent === i)
+      return a.children.includes(index)
+        ? a
+        : { ...a, children: [...a.children, index] };
+    return a.children.includes(index)
+      ? { ...a, children: a.children.filter((x) => x !== index) }
+      : a;
+  });
+}
 export function apply(state: Game, c: Command): Game {
   const g: Game = {
     ...state,
@@ -186,6 +222,9 @@ export function apply(state: Game, c: Command): Game {
       );
       break;
     }
+    case "move":
+      relocate(g, c.department, c.index, c.parent);
+      break;
     case "team": {
       const u = c.index == null ? undefined : g.units[c.index];
       if (
@@ -211,6 +250,8 @@ export function apply(state: Game, c: Command): Game {
         u.name = name;
         u.ids = c.ids;
       } else g.units.push({ role: c.role, name, ids: c.ids });
+      if (!u && c.parent != null)
+        relocate(g, false, g.units.length - 1, c.parent);
       syncStaff(u ?? g.units.at(-1)!);
       c.ids.forEach((id) => {
         if (g.economy.profiles[id].career.length >= 40)
