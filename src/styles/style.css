@@ -1625,3 +1625,114 @@ svg text {
     line-height: inherit;
   }
 }
+.office {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) 150px;
+  gap: 12px;
+  margin-bottom: var(--s);
+  background: var(--panel);
+}
+.nagi {
+  align-self: end;
+  aspect-ratio: 3/4;
+  background:
+    url("../assets/nagi.webp") left bottom/400% auto no-repeat,
+    linear-gradient(135deg, var(--hover), var(--panel));
+}
+.nagi[data-mood="happy"] {
+  background-position:
+    33.333% bottom,
+    center;
+}
+.nagi[data-mood="serious"] {
+  background-position:
+    66.666% bottom,
+    center;
+}
+.nagi[data-mood="worried"] {
+  background-position:
+    right bottom,
+    center;
+}
+.brief {
+  padding: 12px 0;
+  align-self: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.briefHead,
+.briefList button {
+  display: flex;
+  gap: var(--s);
+  align-items: center;
+}
+.briefHead strong {
+  font-size: 17px;
+}
+.briefHead small {
+  color: var(--sub);
+}
+.brief p {
+  font-size: var(--section);
+  line-height: 1.75;
+  margin: var(--s) 0;
+}
+.brief .byline {
+  margin-bottom: var(--s);
+}
+.briefList {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: var(--s);
+  border-left: 1px solid var(--line);
+}
+.briefList button {
+  justify-content: start;
+  background: transparent;
+  border-color: transparent;
+}
+.briefList button:hover {
+  background: var(--hover);
+}
+.briefList button[aria-pressed="true"] {
+  background: var(--sel);
+  border-left-color: var(--link);
+}
+.briefList small {
+  color: var(--link);
+}
+@media (max-width: 850px) {
+  .office {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: var(--s);
+  }
+  .nagi {
+    align-self: center;
+  }
+  .brief {
+    padding: var(--s) var(--s) 0 0;
+  }
+  .briefHead {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .briefHead button,
+  .brief p {
+    font-size: var(--body);
+  }
+  .briefList {
+    grid-column: 1/-1;
+    display: flex;
+    flex-wrap: wrap;
+    border-left: 0;
+    padding-top: 0;
+  }
+  .briefList button {
+    padding: 3px 5px;
+    font-size: var(--label);
+  }
+  .briefList small {
+    display: none;
+  }
+}

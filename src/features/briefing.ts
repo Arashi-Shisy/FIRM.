@@ -1,0 +1,197 @@
+import type { Game } from "../engine/types";
+import { visibleNews, type Article } from "../engine/news";
+import { cashPlan } from "../engine/accounting";
+type Mood = "normal" | "happy" | "serious" | "worried";
+type Brief = {
+  label: string;
+  text: string;
+  mood: Mood;
+  score: number;
+  article?: Article;
+  action?: [string, number];
+};
+const yen = (n: number) => n.toLocaleString("ja-JP") + "万円";
+function story(a: Article): Brief {
+  const own = a.relations.includes("自社"),
+    partner = a.relations.includes("取引先");
+  const kind = a.key.split(":")[0];
+  const bad =
+    ["failed", "loss"].includes(kind) || (own && a.title.endsWith("赤字転落"));
+  const good =
+    own &&
+    (["ipo", "launch", "sales", "rank", "promotion", "improve"].includes(
+      kind,
+    ) ||
+      a.title.endsWith("黒字転換"));
+  const mood = bad
+    ? "worried"
+    : good
+      ? "happy"
+      : own && kind === "manager"
+        ? "normal"
+        : "serious";
+  const label = own
+    ? a.section
+    : partner
+      ? "取引先"
+      : a.relations.includes("競合")
+        ? "競合"
+        : a.section;
+  const intro = good
+    ? "社長、うれしいご報告です。"
+    : bad
+      ? "社長、気がかりな動きがあります。"
+      : partner
+        ? "取引先の動きです。"
+        : label === "競合"
+          ? "競合の動きをお伝えします。"
+          : "社長、こちらをご確認ください。";
+  const body = a.body
+    .replace(/だった。$/, "でした。")
+    .replace(/となった。$/, "となりました。")
+    .replace(/(転職|退職|引退|独立|参入|獲得|倒産)した。/g, "$1しました。")
+    .replace(/上がった。$/, "上がりました。")
+    .replace(/された。$/, "されました。");
+  const message = kind === "ipo" ? "上場が完了しました。" + body : body;
+  return {
+    article: a,
+    label,
+    mood,
+    text: intro + message,
+    score:
+      (own ? 60 : partner ? 40 : 30) +
+      a.importance * 5 +
+      (bad ? 16 : good ? 10 : 0),
+    ...(["決算", "経営"].includes(a.section) && own
+      ? { action: ["財務諸表", 5] as [string, number] }
+      : {}),
+  };
+}
+export function briefing(g: Game): Brief[] {
+  const list: Brief[] = [];
+  const last = g.history.at(-1),
+    prior = g.history.at(-2);
+  const failed = g.book?.failed;
+  const { forecast } = cashPlan(g);
+  if (failed != null)
+    return [
+      {
+        label: "倒産",
+        mood: "worried",
+        score: 100,
+        text:
+          "社長、第" +
+          failed +
+          "週の決済で資金が不足し、当社は倒産しました。最終決算をご確認ください。",
+        action: ["最終決算", 5],
+      },
+    ];
+  if (forecast < 0)
+    list.push({
+      label: "資金繰り",
+      mood: "worried",
+      score: 100,
+      text:
+        "社長、今週の支払いをご確認ください。売掛金の回収と買掛金・給与・利息の支払いを反映すると、" +
+        yen(-forecast) +
+        "不足する見込みです。新規取引と税金は含んでいません。",
+      action: ["資金計画", 5],
+    });
+  const staff = g.people.some((p) => p.hired);
+  if (
+    (!last ||
+      last.staff !== g.people.filter((p) => p.hired).length ||
+      last.units !== g.units.length) &&
+    (!staff || !g.units.length || g.units.some((u) => !u.task))
+  ) {
+    const step = !staff ? 0 : !g.units.length ? 1 : 2;
+    list.push({
+      label: ["採用", "編成", "配属"][step],
+      mood: "normal",
+      score: g.week === 1 ? 65 : 15,
+      text:
+        step === 0
+          ? g.week === 1
+            ? "社長、会社の設立おめでとうございます。秘書の凪です。まずは、最初の事業を一緒に始める仲間を探しましょう。"
+            : "社長、現在の従業員は0名です。労働市場で採用候補を確認できます。"
+          : step === 1
+            ? "社長、採用した方の得意分野を見ながら、最初のユニットを編成しましょう。"
+            : "社長、仕事の割当を待っているユニットが" +
+              g.units.filter((u) => !u.task).length +
+              "組あります。編成と担当業務をご確認ください。",
+      action: [
+        ["採用へ", 1],
+        ["新設へ", -1],
+        ["ユニットへ", 2],
+      ][step] as [string, number],
+    });
+  }
+  for (const a of visibleNews(g)) {
+    if (a.week < g.week - 1) break;
+    if (a.week < g.week && /^(promotion|manager|ipo|end|stop):/.test(a.key))
+      continue;
+    if (
+      a.key === "founding" ||
+      a.key.startsWith("cash:") ||
+      (a.relations.includes("その他") && a.importance < 3)
+    )
+      continue;
+    list.push(story(a));
+  }
+  const blocked = g.units.find(
+    (u) =>
+      u.task &&
+      /不足|不成立/.test(u.status ?? "") &&
+      !prior?.log.includes(u.name + "　" + u.status),
+  );
+  if (blocked)
+    list.push({
+      label: "稼働状況",
+      score: 76,
+      mood: "serious",
+      text:
+        "社長、「" +
+        blocked.name +
+        "」から「" +
+        blocked.status +
+        "」との報告です。担当は「" +
+        blocked.task!.label +
+        "」です。",
+      action: ["ユニットへ", 2],
+    });
+  if (last && !list.some((b) => b.article?.key.startsWith("loss:"))) {
+    const changed =
+      prior && prior.week === last.week - 1 && prior.sales !== last.sales;
+    const profit =
+      last.accrual && prior?.accrual && last.net > 0 && last.net > prior.net;
+    list.push({
+      label: "週次業績",
+      score: changed || profit ? 55 : 20,
+      mood: profit ? "happy" : last.net < 0 ? "serious" : "normal",
+      text:
+        "社長、第" +
+        last.week +
+        "週の売上は" +
+        yen(last.sales) +
+        (changed
+          ? "で、前の週から" +
+            yen(Math.abs(last.sales - prior.sales)) +
+            (last.sales > prior.sales ? "増えました。" : "減りました。")
+          : "でした。") +
+        (last.accrual ? "純利益" : "収支") +
+        "は" +
+        yen(last.net) +
+        "です。",
+      action: ["週次報告", 6],
+    });
+  }
+  if (!list.length)
+    list.push({
+      label: "業務開始",
+      mood: "normal",
+      score: 1,
+      text: "社長、ユニットの割当が整いました。次週に進めると業務の結果をご報告します。",
+      action: ["ユニットへ", 2],
+    });
+  return list.sort((a, b) => b.score - a.score).slice(0, 4);
+}

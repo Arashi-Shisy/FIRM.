@@ -50,6 +50,12 @@ try {
   assert.match(await p.innerText("main"), /取得単価/);
   await execute("売却", 1);
   await execute("IPOを実行", 6);
+  await click("社長室");
+  await p.locator(".nagi[data-mood=happy]").waitFor();
+  await p.locator(".brief .crest").first().click();
+  await p.getByText("在籍メンバー", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await click("企業・IPO");
   await execute("新株発行", 4);
   await execute("自社株買い", 2);
   await execute("自己株式の消却", 2);

@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { apply, advance, world, restore } from "../src/engine/index.ts";
+import { briefing } from "../src/features/briefing.ts";
+test("凪の報告は発令・週次損益・支払見通しに追随し、旧セーブでも閲覧できる", () => {
+  let g = world("社長室", 42);
+  assert.equal(briefing(g)[0].mood, "normal");
+  g = apply(g, { type: "hire", id: 0, salary: 400 });
+  g = apply(g, { type: "person", id: 0, action: "昇進" });
+  assert.equal(briefing(g)[0].mood, "happy");
+  assert.deepEqual(briefing(g)[0].article.people, [0]);
+  advance(g);
+  assert.equal(briefing(g)[0].mood, "serious");
+  assert.ok(!briefing(g).some((r) => r.article?.key.startsWith("promotion:")));
+  advance(g);
+  assert.equal(briefing(g)[0].mood, "worried");
+  delete g.news;
+  const loaded = restore(g);
+  assert.equal(briefing(loaded)[0].action[1], 5);
+  advance(loaded);
+  assert.match(briefing(loaded)[0].text, /倒産/);
+});

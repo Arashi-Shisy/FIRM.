@@ -86,10 +86,6 @@ function Earlier({ a }: { a: Article }) {
   );
 }
 function Story({ a, archive = false }: { a: Article; archive?: boolean }) {
-  const { g } = useGame();
-  const [detail, show] = useState<"product" | "market">();
-  const p = a.product && itemAt(g, a.product);
-  const close = () => show(undefined);
   return (
     <div className="story">
       <small>
@@ -104,51 +100,7 @@ function Story({ a, archive = false }: { a: Article; archive?: boolean }) {
         <small>発生　{date(a.occurred)}</small>
       )}
       <p>{a.body}</p>
-      <div className="byline">
-        {a.companies.map((id) => (
-          <CompanyLink key={id} id={id} />
-        ))}
-        {p && (
-          <button
-            type="button"
-            className="entity"
-            onClick={() => show("product")}
-          >
-            {p.name}
-          </button>
-        )}
-        {a.market != null && (
-          <button
-            type="button"
-            className="entity"
-            onClick={() => show("market")}
-          >
-            {g.items[a.market].name}市場
-          </button>
-        )}
-        {a.people?.map((id) => (
-          <PersonLink key={id} id={id} />
-        ))}
-      </div>
-      {!archive && <Earlier a={a} />}
-      {detail &&
-        createPortal(
-          <Modal
-            title={detail === "product" ? p!.name + "　製品詳細" : "市場情報"}
-            close={close}
-          >
-            {detail === "product" ? (
-              <ProductDetails
-                source={a.product}
-                id={a.product!.sku}
-                close={close}
-              />
-            ) : (
-              <ProductMarkets initial={a.market} />
-            )}
-          </Modal>,
-          document.body,
-        )}
+      <ArticleLinks a={a} /> {!archive && <Earlier a={a} />}
     </div>
   );
 }
@@ -308,5 +260,60 @@ export function News({ target }: { target?: Target }) {
         )}
       </Panel>
     </div>
+  );
+}
+export function ArticleLinks({ a }: { a: Article }) {
+  const { g } = useGame();
+  const [detail, show] = useState<"product" | "market">();
+  const p = a.product && itemAt(g, a.product);
+  const close = () => show(undefined);
+  return (
+    <>
+      {" "}
+      <div className="byline">
+        {a.companies.map((id) => (
+          <CompanyLink key={id} id={id} />
+        ))}
+        {p && (
+          <button
+            type="button"
+            className="entity"
+            onClick={() => show("product")}
+          >
+            {p.name}
+          </button>
+        )}
+        {a.market != null && (
+          <button
+            type="button"
+            className="entity"
+            onClick={() => show("market")}
+          >
+            {g.items[a.market].name}市場
+          </button>
+        )}
+        {a.people?.map((id) => (
+          <PersonLink key={id} id={id} />
+        ))}
+      </div>
+      {detail &&
+        createPortal(
+          <Modal
+            title={detail === "product" ? p!.name + "　製品詳細" : "市場情報"}
+            close={close}
+          >
+            {detail === "product" ? (
+              <ProductDetails
+                source={a.product}
+                id={a.product!.sku}
+                close={close}
+              />
+            ) : (
+              <ProductMarkets initial={a.market} />
+            )}
+          </Modal>,
+          document.body,
+        )}
+    </>
   );
 }

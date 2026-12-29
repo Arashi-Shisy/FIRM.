@@ -42,7 +42,7 @@ import { Screens } from "./features/Screens";
 import { run } from "./workers/simulation";
 const Cloud = lazy(() => import("./features/Cloud"));
 const titles = [
-  "経営概況",
+  "社長室",
   "人事・採用",
   "ユニット",
   "製品・在庫",
@@ -332,7 +332,7 @@ function App() {
                 ) : page === 7 ? (
                   <Supply selection={selection} set={setSelection} />
                 ) : (
-                  <Screens page={page} next={next} />
+                  <Screens page={page} />
                 )}
               </div>
             </div>

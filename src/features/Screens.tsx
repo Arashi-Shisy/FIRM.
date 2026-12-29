@@ -1,3 +1,4 @@
+import { Office } from "./Office";
 import { Units } from "./Units";
 import { ProductDetails } from "./ProductDetails";
 import { Overview, important } from "./Overview";
@@ -61,7 +62,7 @@ export const bill = (p: Item) =>
   materials(p)
     .map((x) => x.name + " × " + x.count)
     .join("、");
-export function Screens({ page, next }: { page: number; next: () => void }) {
+export function Screens({ page }: { page: number }) {
   const { g, open, go, dispatch } = useGame();
   const [detail, show] = useState<number>();
   const [range, scope] = useState(0);
@@ -73,13 +74,6 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     history = g.history.slice().reverse();
   switch (page) {
     case 0: {
-      const needs = !staff.length
-        ? 0
-        : !g.units.length
-          ? 1
-          : g.units.some((u) => !u.task)
-            ? 2
-            : 3;
       const metrics = [
         money(g.cash),
         last ? money(last.sales) : "—",
@@ -91,48 +85,21 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
       ];
       return (
         <>
-          {needs < 3 ? (
-            <div className="hint">
-              <ArrowRight />
-              {
-                [
-                  "労働市場で最初の従業員を雇いましょう。",
-                  "従業員を選んでユニットを新設しましょう。",
-                  "未割当のユニットに仕事を割り当てましょう。",
-                  "次週に進むと、割り当てた仕事が実行されます。",
-                ][needs]
-              }
-              <aside />
-              <button
-                disabled={!!g.book?.failed}
-                onClick={
-                  [
-                    () => go(1),
-                    () => open({ kind: "team" }),
-                    () => go(2),
-                    next,
-                  ][needs]
-                }
-              >
-                {["採用へ", "新設へ", "ユニットへ", "次週へ"][needs]}
-              </button>
-            </div>
-          ) : (
-            <div className="quarter">
-              <Crest name={g.name} />
-              <b>{g.name}</b>　{g.economy.listed ? "上場" : "非上場"}
-              <aside />Q{1 + Math.floor(((g.week - 1) % 52) / 13)}
-              <span>
-                {Array.from({ length: 13 }, (_, i) => (
-                  <i
-                    key={i}
-                    className={i <= (g.week - 1) % 13 ? "elapsed" : ""}
-                  />
-                ))}
-              </span>
-              第{((g.week - 1) % 13) + 1}週 / 13
-            </div>
-          )}
+          <Office key={g.week} />
+          <div className="quarter">
+            <Crest name={g.name} />
+            <b>{g.name}</b>　{g.economy.listed ? "上場" : "非上場"}
+            <aside />Q{1 + Math.floor(((g.week - 1) % 52) / 13)}
+            <span>
+              {Array.from({ length: 13 }, (_, i) => (
+                <i
+                  key={i}
+                  className={i <= (g.week - 1) % 13 ? "elapsed" : ""}
+                />
+              ))}
+            </span>
+            第{((g.week - 1) % 13) + 1}週 / 13
+          </div>
           <div className="metrics">
             {[Landmark, ChartNoAxesCombined, Activity, Users, Building2].map(
               (Icon, i) => (
