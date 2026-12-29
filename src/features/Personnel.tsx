@@ -1,3 +1,4 @@
+import { RelatedNews } from "./News";
 import { CompanyLink } from "./Connections";
 import { createPortal } from "react-dom";
 import { ProductLinks } from "./ProductDetails";
@@ -348,6 +349,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
             {label}
           </button>
         ))}
+        <RelatedNews target={{ person: id }} />
       </div>
       {section === 0 && (
         <>

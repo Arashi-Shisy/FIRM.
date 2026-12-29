@@ -1,4 +1,5 @@
-﻿import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
+import { founding } from "./news";
+import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
 import { genderFor, initialize, leadership } from "./economy";
 import type { Item, Game, Unit } from "./types";
 export const roles = ["開発", "生産", "営業", "小売", "採用", "広報"];
@@ -112,21 +113,23 @@ export function world(
     skills: roles.map(() => 30 + rand(70)),
     salary: 3 + rand(4),
   }));
-  return initialize({
-    id,
-    name,
-    week: 1,
-    cash: 1000,
-    debt: 0,
-    brand: 0,
-    stock: 100,
-    people,
-    items,
-    units: [],
-    history: [],
-    companies: generateCompanies(items, rng, settings.companies, name),
-    seed: rng.seed,
-  });
+  return founding(
+    initialize({
+      id,
+      name,
+      week: 1,
+      cash: 1000,
+      debt: 0,
+      brand: 0,
+      stock: 100,
+      people,
+      items,
+      units: [],
+      history: [],
+      companies: generateCompanies(items, rng, settings.companies, name),
+      seed: rng.seed,
+    }),
+  );
 }
 export function skill(g: Game, u: Unit) {
   if (!u.ids.length) return 0;

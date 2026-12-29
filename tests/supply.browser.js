@@ -306,6 +306,34 @@ try {
   assert.match(await p.innerText("dialog"), /販売終了/);
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("×");
+  await click("ニュース");
+  await p.selectOption("[aria-label=ニュース分類]", "製品");
+  await p.selectOption("[aria-label=関係性]", "自社");
+  await p.fill("[aria-label=記事を検索]", "Arc One");
+  await p.locator(".newsTrail button").first().click();
+  await p.locator("dialog .story").waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".headline").filter({ hasText: "を発売" }).first().click();
+  await p.locator(".story .portrait").first().click();
+  await click("関連記事");
+  await p
+    .locator("dialog .headline")
+    .filter({ hasText: "Arc One" })
+    .first()
+    .waitFor();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Escape");
+  await p.locator(".story .crest").first().click();
+  await p.getByText("在籍メンバー", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".story").getByText("Arc One", { exact: true }).click();
+  await p.locator("dialog .product-life").waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".story button").filter({ hasText: "市場" }).first().click();
+  await p.locator("dialog [name=market]").waitFor();
+  await p.keyboard.press("Escape");
+  assert.equal(await p.inputValue("[aria-label=記事を検索]"), "Arc One");
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   assert.deepEqual(errors, []);
 } finally {
   await server.close();

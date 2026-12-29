@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { CompanyLink } from "./Connections";
 import { Periods } from "../components/Periods";
 import { calendar } from "../engine/economy";
@@ -19,10 +20,12 @@ import {
 } from "../components/ui";
 import { segments } from "../engine/exchange";
 const percent = (n: number) => (n * 100).toFixed(1) + "%";
-export function ProductMarkets() {
+export function ProductMarkets({ initial }: { initial?: number }) {
   const { g } = useGame();
   const [detail, show] = useState<Product>();
-  const [id, setId] = useState(g.items.findIndex((p) => !p.mat && !p.own));
+  const [id, setId] = useState(
+    initial ?? g.items.findIndex((p) => !p.mat && !p.own),
+  );
   const m = g.economy.markets[id];
   const [period, change] = useState(13);
   const [metric, plot] = useState(0);
@@ -45,15 +48,20 @@ export function ProductMarkets() {
   const leaders = ranked.slice(0, 4);
   return (
     <Panel title="市場分析　｜　前週の成約実績">
-      {detail && (
-        <Modal title={detail.name + "　製品詳細"} close={() => show(undefined)}>
-          <ProductDetails
+      {detail &&
+        createPortal(
+          <Modal
+            title={detail.name + "　製品詳細"}
             close={() => show(undefined)}
-            id={id}
-            listing={detail}
-          />
-        </Modal>
-      )}
+          >
+            <ProductDetails
+              close={() => show(undefined)}
+              id={id}
+              listing={detail}
+            />
+          </Modal>,
+          document.body,
+        )}
       <article>
         <Select
           name="market"

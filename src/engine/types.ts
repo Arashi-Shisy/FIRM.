@@ -88,6 +88,7 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  news?: import("./news").Article[];
   controlledId?: number;
   book?: import("./accounting").Book;
   economy: Economy;

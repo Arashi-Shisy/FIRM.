@@ -1,4 +1,5 @@
-﻿import { cashPlan, earnings } from "./accounting";
+import { staffSnapshot, weeklyNews } from "./news";
+import { cashPlan, earnings } from "./accounting";
 import { markets } from "./economy";
 import { careers } from "./careers";
 import type { Game } from "./types";
@@ -15,6 +16,7 @@ export function advance(g: Game) {
   for (const p of g.people)
     if (p.hired) p.previousSkills = p.skills.slice();
     else if (p.previousSkills) delete p.previousSkills;
+  const staff = staffSnapshot(g);
   const events = careers(g);
   if (g.history.length >= 104) g.history.splice(0, g.history.length - 103);
   g.history.push({
@@ -31,6 +33,7 @@ export function advance(g: Game) {
     stock: g.stock,
     log: active.map((u) => u.name + "　" + u.status).concat(events),
   });
+  weeklyNews(g, staff);
 }
 export function nextWeek(state: Game): Game {
   const draft = {

@@ -67,6 +67,9 @@ try {
   await click("財務・銀行");
   await click("貸借対照表");
   await p.getByText("有価証券", { exact: true }).waitFor();
+  await click("ニュース");
+  await click("重要のみ");
+  await p.locator(".headline").filter({ hasText: "株式を新規上場" }).waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

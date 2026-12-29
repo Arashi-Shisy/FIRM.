@@ -1,3 +1,4 @@
+import { RelatedNews } from "./News";
 import { CompanyPeople, Executive } from "./Connections";
 import { ProductLinks } from "./ProductDetails";
 import { useState } from "react";
@@ -313,6 +314,7 @@ export function World() {
               ))}
             </div>
           )}
+          <RelatedNews target={{ company: id }} />
           <CompanyPeople id={id} key={"team" + id} />
           <ProductLinks company={id} key={"products" + id} />
           <Financials key={id} company={id} />

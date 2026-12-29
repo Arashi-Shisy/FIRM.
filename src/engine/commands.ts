@@ -1,3 +1,4 @@
+import { commandNews } from "./news";
 import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
 import { initializeStocks, stockOrder, type StockCommand } from "./stocks";
 import { initializeBusinesses, firmState } from "./business";
@@ -125,6 +126,9 @@ function financial(c: Command): c is StockCommand {
   ].includes(c.type);
 }
 export function apply(state: Game, c: Command): Game {
+  return commandNews(state, executeCommand(state, c), c);
+}
+function executeCommand(state: Game, c: Command): Game {
   if (financial(c)) return stockOrder(state, c);
   const id = state.controlledId ?? state.companies.length;
   if (id === state.companies.length) return applyLocal(state, c);

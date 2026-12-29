@@ -1,3 +1,4 @@
+import { RelatedNews } from "./News";
 import { ProductIcon } from "../components/Visual";
 import { PersonLink } from "./Personnel";
 import { CompanyLink } from "./Connections";
@@ -119,6 +120,7 @@ export function ProfileView({
             </button>
           ),
         )}
+        <RelatedNews target={{ product: source }} />
       </div>
       {tab === 0 && (
         <>

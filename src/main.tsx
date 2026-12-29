@@ -1,4 +1,5 @@
-﻿import { materials } from "./engine";
+import { News } from "./features/News";
+import { materials } from "./engine";
 import { Crest } from "./components/Visual";
 import { cashPlan } from "./engine/accounting";
 import { World } from "./features/World";
@@ -14,6 +15,7 @@ import {
   Landmark,
   ChartNoAxesCombined,
   Newspaper,
+  ClipboardList,
   Workflow,
   Cloud as CloudIcon,
   Play,
@@ -47,6 +49,7 @@ const titles = [
   "週次報告",
   "サプライチェーン",
   "企業・IPO",
+  "ニュース",
 ];
 const icons = [
   LayoutDashboard,
@@ -55,9 +58,10 @@ const icons = [
   Package,
   ChartNoAxesCombined,
   Landmark,
-  Newspaper,
+  ClipboardList,
   Workflow,
   ChartNoAxesCombined,
+  Newspaper,
 ];
 const logo = (
   <strong className="logo">
@@ -319,7 +323,9 @@ function App() {
                     <button onClick={() => go(5)}>資金計画を確認</button>
                   </p>
                 )}
-                {page === 8 ? (
+                {page === 9 ? (
+                  <News />
+                ) : page === 8 ? (
                   <World />
                 ) : page === 7 ? (
                   <Supply selection={selection} set={setSelection} />

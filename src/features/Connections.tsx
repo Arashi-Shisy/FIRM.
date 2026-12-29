@@ -1,3 +1,4 @@
+import { RelatedNews } from "./News";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Directory } from "../components/Directory";
@@ -68,6 +69,7 @@ export function CompanyLink({ id }: { id: number }) {
                 </div>
               </div>
             </div>
+            <RelatedNews target={{ company: id }} />
             <ProductLinks company={id} />
             <CompanyPeople id={id} />
           </Modal>,
