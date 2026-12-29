@@ -158,6 +158,18 @@ try {
   await p.locator(".content button.entity").first().click();
   assert.match(await p.innerText("dialog"), /前週の市場評価/);
   await click("×");
+  await click("ユニット");
+  const lanes = p.locator(".roleLane");
+  assert.deepEqual(
+    await lanes.evaluateAll((nodes) => nodes.map((n) => n.dataset.role)),
+    ["0", "1", "2", "3", "5"],
+  );
+  const sales = lanes.filter({ has: p.locator('.laneToggle [data-role="2"]') });
+  await sales.locator(".laneToggle").click();
+  assert.equal(await sales.locator(".station").count(), 0);
+  assert.ok(await lanes.first().locator(".station").count());
+  await sales.locator(".laneToggle").click();
+  assert.equal(await sales.locator(".station").count(), 2);
   await click("人事・採用");
   await click("人事");
   await click("評価");
@@ -180,11 +192,12 @@ try {
   const branches = p.locator(".division > .branch");
   const first = branches.nth(0),
     second = branches.nth(1);
+  const moved = await first.locator(".station .entity").first().innerText();
   await first.locator(".station").first().dragTo(second.locator(".branchHead"));
   assert.equal(await second.locator(".station").count(), 3);
   await second
     .locator(".station")
-    .last()
+    .filter({ hasText: moved })
     .getByRole("button", { name: "移動", exact: true })
     .click();
   await p.locator("dialog").getByText("第一部署", { exact: true }).click();

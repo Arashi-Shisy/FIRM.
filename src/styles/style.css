@@ -1168,3 +1168,37 @@ section:has(.statement) td {
     gap: 7px;
   }
 }
+.roleLane,
+.orgBoard .addStation {
+  margin-top: var(--s);
+}
+.orgBoard .addStation {
+  width: 100%;
+  min-height: 36px;
+}
+.laneToggle {
+  width: 100%;
+  background: color-mix(in srgb, var(--role) 6%, var(--panel));
+  border-left: 3px solid var(--role);
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.laneToggle[aria-expanded="false"] svg:first-child:not(.glyph) {
+  transform: rotate(-90deg);
+}
+.laneToggle > svg {
+  color: var(--role);
+}
+.roleLane .stations {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+@media (max-width: 560px) {
+  .laneToggle {
+    gap: 6px;
+    padding: 6px;
+  }
+  .laneToggle .role-badge {
+    margin-inline: 5px;
+  }
+}

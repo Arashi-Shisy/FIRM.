@@ -1,5 +1,11 @@
 ﻿import { useState, type DragEvent } from "react";
-import { GripVertical, Plus, Network, Layers3 } from "lucide-react";
+import {
+  ChevronDown,
+  GripVertical,
+  Plus,
+  Network,
+  Layers3,
+} from "lucide-react";
 import { Crest, Gauge } from "../components/Visual";
 import { Modal, RoleBadge, Rating, useGame } from "../components/ui";
 import { roles, skill } from "../engine";
@@ -16,7 +22,8 @@ export function Units() {
   const [drag, setDrag] = useState<Source>();
   const [hover, highlight] = useState<number>();
   const [query, search] = useState("");
-  const [pages, page] = useState<Record<number, number>>({});
+  const [pages, page] = useState<Record<string, number>>({});
+  const [closed, fold] = useState<Record<string, boolean>>({});
   const [notice, announce] = useState("");
   const assigned = new Set(
     groups.filter((a) => !a.division).flatMap((a) => a.children),
@@ -36,6 +43,8 @@ export function Units() {
     announce(
       title(s) + " → " + (dest == null ? "本社直轄" : groups[dest].name),
     );
+    if (!s.department)
+      fold({ ...closed, [parent + ":" + g.units[s.index].role]: false });
     select(undefined);
     search("");
     page({});
@@ -169,48 +178,87 @@ export function Units() {
     );
   }
   function lane(id: number, children: number[]) {
-    const ids = children.filter((i) => {
+    const term = query.trim().toLowerCase();
+    const buckets = roles.map(() => [] as number[]);
+    for (const i of children) {
       const u = g.units[i];
-      return [u.name, roles[u.role], u.task?.label, u.status]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase());
-    });
-    const last = Math.max(0, Math.ceil(ids.length / size) - 1);
-    const current = Math.min(pages[id] ?? (query ? 0 : last), last);
+      if (
+        !term ||
+        [u.name, roles[u.role], u.task?.label, u.status]
+          .join(" ")
+          .toLowerCase()
+          .includes(term)
+      )
+        buckets[u.role].push(i);
+    }
     return (
       <>
-        <div className="stations">
-          {ids.slice(current * size, (current + 1) * size).map(card)}
-          {!query && (
-            <button
-              className="addStation"
-              onClick={() =>
-                open({ kind: "team", parent: id < 0 ? undefined : id })
-              }
-            >
-              <Plus />
-              ユニット新設
-            </button>
-          )}
-          {!ids.length && query && <small>一致するユニットなし</small>}
-        </div>
-        {last > 0 && (
-          <div className="directory">
-            <button
-              disabled={!current}
-              onClick={() => page({ ...pages, [id]: current - 1 })}
-            >
-              前へ
-            </button>
-            {current + 1} / {last + 1}
-            <button
-              disabled={current === last}
-              onClick={() => page({ ...pages, [id]: current + 1 })}
-            >
-              次へ
-            </button>
-          </div>
+        {buckets.map((ids, role) => {
+          if (!ids.length) return null;
+          const key = id + ":" + role;
+          const expanded = !closed[key];
+          const active = ids.filter((i) => state(g.units[i]) === 0).length;
+          const blocked = ids.filter((i) => state(g.units[i]) === 2).length;
+          const people = ids.reduce((sum, i) => sum + g.units[i].ids.length, 0);
+          const last = Math.max(0, Math.ceil(ids.length / size) - 1);
+          const current = Math.min(pages[key] ?? (query ? 0 : last), last);
+          return (
+            <div className="roleLane" key={key} data-role={role}>
+              <button
+                className="laneToggle"
+                aria-expanded={expanded}
+                onClick={() => fold({ ...closed, [key]: expanded })}
+              >
+                <ChevronDown />
+                <RoleBadge role={role} />
+                <small>
+                  {ids.length} ユニット　{people}名
+                </small>
+                <aside />
+                <span className="enough">稼働 {active}</span>
+                {blocked > 0 && <span className="warn">要確認 {blocked}</span>}
+              </button>
+              {expanded && (
+                <>
+                  <div className="stations">
+                    {ids.slice(current * size, (current + 1) * size).map(card)}
+                  </div>
+                  {last > 0 && (
+                    <div className="directory">
+                      <button
+                        disabled={!current}
+                        onClick={() => page({ ...pages, [key]: current - 1 })}
+                      >
+                        前へ
+                      </button>
+                      {current + 1} / {last + 1}
+                      <button
+                        disabled={current === last}
+                        onClick={() => page({ ...pages, [key]: current + 1 })}
+                      >
+                        次へ
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+        {!term ? (
+          <button
+            className="addStation"
+            onClick={() =>
+              open({ kind: "team", parent: id < 0 ? undefined : id })
+            }
+          >
+            <Plus />
+            ユニット新設
+          </button>
+        ) : (
+          !buckets.some((ids) => ids.length) && (
+            <small>一致するユニットなし</small>
+          )
         )}
       </>
     );
@@ -282,6 +330,7 @@ export function Units() {
           value={query}
           onChange={(e) => {
             search(e.target.value);
+            fold({});
             page({});
           }}
         />
