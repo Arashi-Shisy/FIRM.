@@ -262,3 +262,26 @@ test("割当編集は取引先を保持し、同じ開発対象の進捗を維�
   assert.equal(edit(5).progress, 42);
   assert.equal(edit(6).progress, undefined);
 });
+test("識別属性の旧セーブ補完と品目別実績は週次決算に一致する", () => {
+  const { g, add } = setup();
+  add(1, { item: 0 });
+  add(2, {
+    item: 0,
+    company: offers(g, 0, false)[0].company,
+    buy: false,
+    count: 4,
+  });
+  const old = structuredClone(g);
+  for (const p of old.people) delete p.gender;
+  const restored = restore(old);
+  assert.deepEqual(restored.people, g.people);
+  advance(restored);
+  assert.equal(restored.items[0].weekly.sold, 4);
+  assert.equal(
+    restored.items.reduce((n, p) => n + p.weekly.revenue, 0),
+    restored.history[0].sales,
+  );
+  assert.equal(restored.history[0].staff, 2);
+  assert.equal(restored.history[0].units, 2);
+  assert.deepEqual(restored.people[0].previousSkills, g.people[0].skills);
+});
