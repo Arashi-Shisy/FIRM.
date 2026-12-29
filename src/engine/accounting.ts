@@ -1,3 +1,4 @@
+import { removeLots, type Ref, type Origin } from "./lifecycle";
 import type { Game, Item } from "./types";
 
 // Signed trial balance, in whole 万円. Debits are positive, credits negative.
@@ -115,7 +116,16 @@ export function invest(b: Book, amount: number) {
   post(b, A.Plant, A.Cash, amount);
   b.equipment.push([amount, 260]);
 }
-export function withdraw(p: Item, n: number) {
+export function withdraw(
+  p: Item,
+  n: number,
+  source?: Ref | null,
+  taken?: Origin[],
+) {
+  if (source !== null && p.origins) {
+    const lots = removeLots(p, n, source);
+    taken?.push(...lots);
+  }
   const total = carrying(p);
   const cost = Math.round((total * n) / p.qty!);
   p.book = total - cost;
@@ -128,13 +138,17 @@ export function sell(
   n: number,
   amount: number,
   credit = false,
+  source?: Ref | null,
+  taken?: Origin[],
 ) {
   if (!n) return;
   const summary = (p.weekly ??= { sold: 0, revenue: 0 });
   summary.sold += n;
   summary.revenue += amount;
   playerPost(g, credit ? A.Receivable : A.Cash, A.Sales, amount);
-  playerPost(g, A.Cost, A.Inventory, withdraw(p, n));
+  const cost = withdraw(p, n, source, taken);
+  summary.cost = (summary.cost ?? 0) + cost;
+  playerPost(g, A.Cost, A.Inventory, cost);
 }
 export const assets = (v: number[]) =>
   v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant] + v[A.Securities];

@@ -1,7 +1,9 @@
-﻿import type { Economy } from "./economy";
+import type { Economy } from "./economy";
 export interface Item {
   efficiency?: number;
-  weekly?: { sold: number; revenue: number };
+  life?: import("./lifecycle").Life;
+  origins?: import("./lifecycle").Origin[];
+  weekly?: { sold: number; revenue: number; cost?: number; made?: number };
   name: string;
   price: number;
   q: number;
@@ -25,6 +27,9 @@ export interface Item {
 export type Task = { label: string; item?: number } & (
   | {
       role: 0;
+      started?: number;
+      contributors?: number[];
+      predecessor?: number;
       abilityWork?: number;
       focus?: number;
       effort?: import("./design").Effort;

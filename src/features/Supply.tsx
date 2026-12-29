@@ -1,4 +1,4 @@
-﻿import { ProductDetails } from "./ProductDetails";
+import { ProductDetails } from "./ProductDetails";
 import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -297,7 +297,7 @@ export function Supply({
           title={items[detail].name + "　製品詳細"}
           close={() => show(undefined)}
         >
-          <ProductDetails id={detail} />
+          <ProductDetails close={() => show(undefined)} id={detail} />
         </Modal>
       )}
       <section className="filters">

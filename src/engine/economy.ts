@@ -1,3 +1,4 @@
+import { migrateLife } from "./lifecycle";
 import { initializeBusinesses, operate, type Business } from "./business";
 import {
   initializeStocks,
@@ -205,6 +206,7 @@ export function initialize(base: Omit<Game, "economy">): Game {
   });
   initializeBusinesses(g, true);
   initializeStocks(g, true);
+  migrateLife(g, true);
   for (let w = g.week - 13; w < g.week; w++) markets(g, w);
   return g;
 }

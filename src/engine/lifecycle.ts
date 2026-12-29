@@ -1,0 +1,286 @@
+import type { Game, Item, Task } from "./types";
+import type { Product } from "./exchange";
+import type { Company } from "./business";
+export type Ref = { company: number; sku: number };
+export type Row = [
+  week: number,
+  made: number,
+  sold: number,
+  revenue: number,
+  gross: number,
+  inventory: number,
+  share: number | null,
+  rank: number | null,
+];
+type Milestone = { week: number; text: string; people?: number[] };
+export interface Life {
+  publishedFinal?: boolean;
+  published?: { total: number[]; best: (number | null)[]; bestWeek: number[] };
+  consumers?: number;
+  volume?: number;
+  since: number;
+  events: Milestone[];
+  rows: Row[];
+  total: number[];
+  best: (number | null)[];
+  bestWeek: number[];
+  predecessor?: number;
+  focus?: number;
+  effort?: number;
+  price?: number;
+  productionEnd?: number;
+  salesEnd?: number;
+}
+export const start = (since: number): Life => ({
+  since,
+  events: [],
+  rows: [],
+  total: [0, 0, 0, 0, 0],
+  best: Array(8).fill(null),
+  bestWeek: Array(8).fill(0),
+});
+export function note(l: Life, week: number, text: string, people?: number[]) {
+  l.events.push({
+    week,
+    text,
+    ...(people?.length ? { people: [...people] } : {}),
+  });
+}
+export function itemAt(g: Game, r: Ref) {
+  return r.company === g.companies.length
+    ? g.items[r.sku]
+    : g.economy.firms[r.company]?.business?.inventory[r.sku];
+}
+export function catalogueOf(g: Game, company: number): Ref[] {
+  const source =
+    company === g.companies.length
+      ? g.items
+      : g.economy.firms[company].business!.inventory;
+  return Object.entries(source).flatMap(([id, p]) =>
+    p.own ? [{ company, sku: +id }] : [],
+  );
+}
+export function migrateLife(g: Game, seed = false) {
+  for (let company = 0; company <= g.companies.length; company++)
+    for (const r of catalogueOf(g, company)) {
+      const p = itemAt(g, r)!;
+      p.life ??= start(seed ? g.week - 13 : g.week);
+      if (p.launched != null && !p.life.events.length)
+        note(p.life, p.launched, "発売");
+    }
+}
+export function available(p: Item, t: Task) {
+  if (!p?.life) return true;
+  if (p.life.salesEnd != null) return false;
+  return p.life.productionEnd == null || (t.role !== 1 && t.role !== 0);
+}
+export type Strategy = {
+  type: "product";
+  item: number;
+  action: "price" | "stop" | "end";
+  price?: number;
+};
+export function strategy(g: Game, c: Strategy) {
+  const old = g.items[c.item];
+  if (!old?.own || old.life?.salesEnd != null)
+    throw Error("販売中の自社製品を選択してください");
+  const p = (g.items[c.item] = {
+    ...old,
+    life: structuredClone(old.life ?? start(g.week)),
+  });
+  const l = p.life!;
+  if (c.action === "price") {
+    if (
+      c.price != null &&
+      (!Number.isSafeInteger(c.price) || c.price < 1 || c.price > 1000000)
+    )
+      throw Error("価格は1〜100万の整数です");
+    if (l.price === c.price) throw Error("現在と同じ設定です");
+    if (c.price == null) delete l.price;
+    else l.price = c.price;
+    note(
+      l,
+      g.week,
+      c.price == null
+        ? "店舗別の価格設定に戻す"
+        : "直販価格 " + c.price + " 万円",
+    );
+    return;
+  }
+  if (l.productionEnd == null) {
+    l.productionEnd = g.week;
+    note(l, g.week, "生産終了");
+  } else if (c.action === "stop") throw Error("生産終了済みです");
+  if (c.action === "end") {
+    l.salesEnd = g.week;
+    note(l, g.week, "販売終了");
+  }
+  for (const u of g.units) {
+    for (const key of ["task", "vacancy"] as const) {
+      const t = u[key];
+      if (!t) continue;
+      if (t.role === 3 && l.salesEnd != null && t.list.includes(c.item)) {
+        const list = t.list.filter((i) => i !== c.item);
+        if (list.length) {
+          u[key] = {
+            ...t,
+            list,
+            label: t.name + " / " + list.map((i) => g.items[i].name).join("・"),
+          };
+          continue;
+        }
+      } else if (
+        t.item !== c.item ||
+        available(p, t) ||
+        (t.role === 0 && t.done)
+      )
+        continue;
+      if (key === "vacancy") delete u.vacancy;
+      else {
+        u.task = null;
+        u.status = c.action === "end" ? "販売終了" : "生産終了";
+      }
+    }
+  }
+}
+export type Origin = Ref & { qty: number };
+export function removeLots(p: Item, n: number, source?: Ref) {
+  const taken: Origin[] = [];
+  if (!p.origins) return taken;
+  for (const lot of p.origins) {
+    if (source && (lot.company !== source.company || lot.sku !== source.sku))
+      continue;
+    const qty = Math.min(lot.qty, n);
+    if (qty) taken.push({ ...lot, qty });
+    lot.qty -= qty;
+    n -= qty;
+    if (!n) break;
+  }
+  p.origins = p.origins.filter((a) => a.qty > 0);
+  return taken;
+}
+export function addLots(p: Item, lots: Origin[]) {
+  const origins = (p.origins ??= []);
+  for (const lot of lots) {
+    const existing = origins.find(
+      (o) => o.company === lot.company && o.sku === lot.sku,
+    );
+    if (existing) existing.qty += lot.qty;
+    else origins.push(lot);
+  }
+}
+export function byProduct(list: Product[]) {
+  const items = new Map<string, Product>();
+  for (const x of list) {
+    const key = x.ref
+      ? x.ref.company + "/" + x.ref.sku
+      : JSON.stringify([x.maker, x.name]);
+    const line = items.get(key);
+    if (!line) {
+      items.set(key, { ...x, bySegment: x.bySegment.slice() });
+      continue;
+    }
+    const sold = line.sold + x.sold;
+    if (sold)
+      line.price =
+        Math.round((100 * (line.price * line.sold + x.price * x.sold)) / sold) /
+        100;
+    line.sold = sold;
+    line.supply += x.supply;
+    x.bySegment.forEach((n, i) => (line.bySegment[i] += n));
+  }
+  return [...items.values()];
+}
+export function recordWeek(g: Game, companies: Company[], week: number) {
+  const results = new Map<string, [number | null, number | null, number]>();
+  const active = new Map<string, number>();
+  for (const market of g.economy.markets) {
+    if (!market?.products.length) continue;
+    const units = new Map<string, number>();
+    let total = 0;
+    for (const x of market.products) {
+      const key = x.ref
+        ? x.ref.company + "/" + x.ref.sku
+        : x.maker + "/" + x.name;
+      units.set(key, (units.get(key) ?? 0) + x.sold);
+      total += x.sold;
+    }
+    if (!total) continue;
+    active.set(g.items[market.id].name, total);
+    const ranks = new Map<number, number>();
+    [...units.values()]
+      .sort((a, b) => b - a)
+      .forEach((v, i) => {
+        if (!ranks.has(v)) ranks.set(v, i + 1);
+      });
+    for (const [k, n] of units)
+      results.set(k, [(n * 100) / total, n ? ranks.get(n)! : null, n]);
+  }
+  for (const c of companies) {
+    if (c.state.book?.failed != null) continue;
+    for (const [sku, p] of c.state.items.entries()) {
+      if (!p.own) continue;
+      const l = (p.life ??= start(week));
+      if (l.salesEnd != null) {
+        if (week % 13 === 0 && !l.publishedFinal) {
+          publish(l);
+          l.publishedFinal = true;
+        }
+        continue;
+      }
+      const w = p.weekly;
+      const [share, rank, sold] = results.get(c.id + "/" + sku) ?? [
+        active.has(p.category!) ? 0 : null,
+        null,
+        0,
+      ];
+      l.consumers = (l.consumers ?? 0) + sold;
+      l.volume = (l.volume ?? 0) + (active.get(p.category!) ?? 0);
+      const row: Row = [
+        week,
+        w?.made ?? 0,
+        w?.sold ?? 0,
+        w?.revenue ?? 0,
+        (w?.revenue ?? 0) - (w?.cost ?? 0),
+        p.qty ?? 0,
+        share,
+        rank,
+      ];
+      const before = l.total[2];
+      for (let i = 1; i <= 4; i++) l.total[i] += row[i]!;
+      if (l.total[1] === row[1] && row[1])
+        note(l, week, l.since === p.launched ? "初生産" : "集計開始後の初生産");
+      if (!before && row[2])
+        note(l, week, l.since === p.launched ? "初販売" : "集計開始後の初販売");
+      for (let n = 10; n <= l.total[2]; n *= 10)
+        if (before < n)
+          note(l, week, "累計販売 " + n.toLocaleString("ja-JP") + " 個突破");
+      if (rank === 1 && l.best[7] !== 1)
+        note(
+          l,
+          week,
+          l.since === p.launched
+            ? "市場シェア初の1位"
+            : "集計開始後の市場シェア初の1位",
+        );
+      for (let i = 1; i <= 7; i++) {
+        const v = row[i],
+          old = l.best[i];
+        if (v != null && (old == null || (i === 7 ? v < old : v > old))) {
+          l.best[i] = v;
+          l.bestWeek[i] = week;
+        }
+      }
+      l.rows.push(row);
+      if (l.rows.length > 104) l.rows.shift();
+      if (week % 13 === 0) publish(l);
+    }
+  }
+}
+function publish(l: Life) {
+  l.published = {
+    total: l.total.slice(),
+    best: l.best.slice(),
+    bestWeek: l.bestWeek.slice(),
+  };
+}

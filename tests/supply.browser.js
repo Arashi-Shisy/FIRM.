@@ -1,4 +1,4 @@
-﻿import { chromium } from "playwright";
+import { chromium } from "playwright";
 import { createServer, preview } from "vite";
 import assert from "node:assert/strict";
 const b = await chromium.launch({
@@ -162,6 +162,26 @@ try {
   await p.locator(".content input[type=search]").first().fill("Arc One");
   await click("Arc One");
   assert.match(await p.innerText("dialog"), /認知度/);
+  const productButton = (name) =>
+    p.locator("dialog").getByRole("button", { name, exact: true }).click();
+  await productButton("実績");
+  await productButton("粗利益");
+  await productButton("沿革");
+  assert.match(await p.innerText("dialog"), /開発完了/);
+  await productButton("比較");
+  assert.match(await p.innerText("dialog"), /比較対象/);
+  await productButton("戦略");
+  await p.fill("[name=directPrice]", "53");
+  await productButton("価格を変更");
+  await productButton("沿革");
+  assert.match(await p.innerText("dialog"), /直販価格 53/);
+  await productButton("戦略");
+  await productButton("後継製品を開発");
+  await p
+    .locator("dialog")
+    .getByText("後継製品の開発", { exact: false })
+    .first()
+    .waitFor();
   await click("×");
   await click("市場情報");
   await p.locator(".content button.entity").first().click();
@@ -258,6 +278,21 @@ try {
     await p.getByRole("button", { name: "編成", exact: true }).count(),
     count - 1,
   );
+  await click("製品・在庫");
+  await click("自社製品");
+  await click("Arc One");
+  await productButton("戦略");
+  await productButton("生産終了");
+  await productButton("終了を確定");
+  await productButton("販売終了");
+  await productButton("終了を確定");
+  await click("×");
+  await click("販売終了");
+  await click("Arc One");
+  await productButton("沿革");
+  assert.match(await p.innerText("dialog"), /販売終了/);
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("×");
   assert.deepEqual(errors, []);
 } finally {
   await server.close();

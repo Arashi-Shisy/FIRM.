@@ -1,4 +1,4 @@
-﻿import {
+import {
   forecast,
   direction,
   budgets,
@@ -276,6 +276,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const store = current?.role === 3 ? current : undefined;
   const ad = current?.role === 5 ? current : undefined;
   const dev = current?.role === 0 ? current : undefined;
+  const predecessor = dev?.predecessor ?? step?.predecessor;
   const [focus, aim] = useState(dev?.focus ?? 0),
     [effort, choose] = useState<Effort>(dev?.effort ?? 1);
   const groupList = Object.entries(groups).map(([key, s]) => [
@@ -303,9 +304,15 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     (!step.specific && items[i].category === items[step.category].name);
   const options = items.map((p, i) => {
     const label = p.name + "　(" + (p.qty || 0) + " 個)";
+    if (
+      p.life?.salesEnd != null ||
+      ((role === 1 || role === 0) && p.life?.productionEnd != null)
+    )
+      return null;
     if (role === 3) return p.mat ? null : label;
     if (role === 0)
-      return (!step || i === step.target) &&
+      return (predecessor == null || p.name === items[predecessor].category) &&
+        (!step || i === step.target) &&
         (groupList[group] ? groupList[group].includes(p.name) : p.own)
         ? p.name
         : null;
@@ -361,6 +368,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               role,
               item,
               name,
+              ...(predecessor == null ? {} : { predecessor }),
               focus,
               effort,
               label: name + " 開発・" + direction(focus),
@@ -435,11 +443,16 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             name="group"
             label="大カテゴリ"
             options={[...Object.keys(groups), "自社製品の更新"].map((s, i) =>
-              !step || i === group ? s : null,
+              (!step && predecessor == null) || i === group ? s : null,
             )}
             value={group}
             onChange={setGroup}
           />
+          {predecessor != null && (
+            <p>
+              後継元　<b>{items[predecessor].name}</b>
+            </p>
+          )}
           {itemSelect(groupList[group] ? "製品カテゴリ" : "改良対象")}
           {groupList[group] && <Field label="製品名" initial={dev?.name} />}
           <p>

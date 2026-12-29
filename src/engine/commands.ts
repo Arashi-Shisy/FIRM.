@@ -1,3 +1,4 @@
+import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
 import { initializeStocks, stockOrder, type StockCommand } from "./stocks";
 import { initializeBusinesses, firmState } from "./business";
 import {
@@ -15,6 +16,21 @@ import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
 import { canTrade } from "./partners";
 export function assign(g: Game, u: Unit, t: Task) {
+  if (t.role === 0 && t.predecessor != null) {
+    const parent = g.items[t.predecessor];
+    if (
+      !parent?.own ||
+      parent.category !== g.items[t.item]?.name ||
+      g.items[t.item].own
+    )
+      throw Error("後継製品は同じカテゴリを選んでください");
+  }
+  if (
+    (t.role === 3 ? t.list : t.item != null ? [t.item] : []).some(
+      (i) => !g.items[i] || !available(g.items[i], t),
+    )
+  )
+    throw Error("終了した製品は割り当てられません");
   if (!u.ids.length) throw Error("先にメンバーを配属してください");
   if (u.task) throw Error("先に割当を解除してください");
   if (t.role !== u.role) throw Error("部門が異なります");
@@ -45,6 +61,7 @@ export function assign(g: Game, u: Unit, t: Task) {
   u.status = "次週から稼働";
 }
 type LocalCommand =
+  | Strategy
   | { type: "invest" }
   | { type: "hire"; id: number; salary?: number; job?: number }
   | { type: "lender"; id: number }
@@ -153,6 +170,8 @@ export function apply(state: Game, c: Command): Game {
     known: result.people.flatMap((p, i) => (p.known ? [i] : [])),
   };
 
+  if (c.type === "product")
+    business.inventory = { ...b.inventory, [c.item]: result.items[c.item] };
   firms[id] = {
     ...f,
     business,
@@ -232,6 +251,10 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       g.cash = b.balance[A.Cash];
       break;
     }
+    case "product":
+      g.items = state.items.slice();
+      strategy(g, c);
+      break;
     case "person":
       personnel(g, c.id, c.action, c.value ?? -1);
       break;
@@ -268,12 +291,17 @@ function applyLocal(state: Game, c: LocalCommand): Game {
         delete task.done;
         delete task.progress;
         delete task.abilityWork;
+        delete task.started;
+        delete task.contributors;
         if (
           old.role === 0 &&
           old.item === task.item &&
+          old.predecessor === task.predecessor &&
           (old.focus ?? 0) === (task.focus ?? 0) &&
           (old.effort ?? 1) === (task.effort ?? 1)
         ) {
+          if (old.started != null) task.started = old.started;
+          if (old.contributors) task.contributors = old.contributors;
           if (old.progress != null) task.progress = old.progress;
           if (old.abilityWork != null) task.abilityWork = old.abilityWork;
         }
@@ -387,5 +415,6 @@ export function restore(value: unknown): Game {
   }
   initializeBusinesses(g);
   initializeStocks(g);
+  migrateLife(g);
   return g;
 }

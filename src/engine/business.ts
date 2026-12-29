@@ -1,3 +1,4 @@
+import { addLots, recordWeek, type Origin } from "./lifecycle";
 import { design } from "./design";
 import {
   A,
@@ -265,6 +266,7 @@ export function transfer(
     from === to ||
     seller.id === buyer.id ||
     !x ||
+    x.life?.salesEnd != null ||
     !Number.isSafeInteger(n) ||
     n < 1 ||
     !Number.isSafeInteger(price) ||
@@ -279,7 +281,9 @@ export function transfer(
   const id = categoryOf(seller, sku);
   if (!to.items[id]) return false;
   const target = (to.items[id] = { ...to.items[id] });
-  sell(from, x, n, amount, credit);
+  const lots: Origin[] = x.own ? [{ company: seller.id, sku, qty: n }] : [];
+  sell(from, x, n, amount, credit, undefined, lots);
+  if (lots.length) addLots(target, lots);
   playerPost(to, A.Inventory, credit ? A.Payable : A.Cash, amount);
   receive(target, n, price, x.quality ?? x.q);
   target.supplier = seller.id;
@@ -436,12 +440,13 @@ export function operate(g: Game, week: number) {
         }
         const score = skill(a, u);
         u.status =
-          t.role === 2 ? order(all, c, t, score) : execute(a, t, score);
+          t.role === 2 ? order(all, c, t, score) : execute(a, t, score, u.ids);
       });
     }
   }
   for (const phase of phases) for (const run of phase) run();
   clearMarkets(g, week, all);
+  recordWeek(g, all, week);
   for (const c of all) {
     const a = c.state,
       b = a.book!;

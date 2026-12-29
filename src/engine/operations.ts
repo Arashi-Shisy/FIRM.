@@ -1,3 +1,4 @@
+import { note, start, available } from "./lifecycle";
 import { forecast, throughput } from "./design";
 import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
@@ -15,20 +16,48 @@ function pay(g: Game, n: number, account = A.Inventory) {
   playerPost(g, account, A.Cash, n);
   return true;
 }
-function develop(g: Game, t: Extract<Task, { role: 0 }>, s: number) {
+function develop(
+  g: Game,
+  t: Extract<Task, { role: 0 }>,
+  s: number,
+  ids: number[],
+) {
   const p = g.items[t.item];
 
   if (t.done) return "完了・解除待ち";
   const spec = forecast(p, s, t.focus, t.effort, t);
   if (!pay(g, spec.fee, A.Research)) return "開発費不足";
+  if (t.started == null && !t.progress) {
+    t.started = g.week;
+    if (p.own) note((p.life ??= start(g.week)), g.week, "改良開始", ids);
+  }
+  t.contributors = [...new Set([...(t.contributors ?? []), ...ids])];
   t.abilityWork = spec.abilityWork;
   t.progress = Math.min(100, (t.progress ?? 0) + spec.step);
   if (t.progress < 100) return "開発 " + t.progress + "%";
   if (p.own) {
     p.q = spec.q;
     p.version = (p.version ?? 1) + 1;
-  } else
+    const l = (p.life ??= start(g.week));
+    note(l, g.week, "改良 v" + p.version + "　性能 " + p.q, t.contributors);
+  } else {
+    const life = start(g.week);
+    if (t.started != null) note(life, t.started, "開発開始");
+    note(life, g.week, "開発完了", t.contributors);
+    note(life, g.week, "発売");
+    life.effort = t.effort ?? 1;
+    life.focus = t.focus ?? 0;
+    if (t.predecessor != null) {
+      life.predecessor = t.predecessor;
+      const parent = g.items[t.predecessor];
+      note(
+        (parent.life ??= start(g.week)),
+        g.week,
+        "後継製品「" + t.name + "」発売",
+      );
+    }
     g.items.push({
+      life,
       efficiency: spec.efficiency,
       price: spec.price,
       inputs: p.inputs,
@@ -42,6 +71,7 @@ function develop(g: Game, t: Extract<Task, { role: 0 }>, s: number) {
       version: 1,
       ad: 0,
     });
+  }
   t.done = true;
   return "開発完了";
 }
@@ -81,6 +111,8 @@ function produce(g: Game, t: Extract<Task, { role: 1 }>, s: number) {
     cost,
     Math.round(parts ? (quality / parts) * 0.45 + p.q * 0.35 + s * 0.2 : s),
   );
+  const summary = (p.weekly ??= { sold: 0, revenue: 0 });
+  summary.made = (summary.made ?? 0) + n;
   p.batch = Math.round(((p.batch || 0) * (p.qty! - n) + s * n) / p.qty!);
   return n + " 個 生産";
 }
@@ -117,10 +149,11 @@ function publicity(g: Game, t: Extract<Task, { role: 5 }>, s: number) {
   }
   return "ブランド " + g.brand;
 }
-export function execute(g: Game, t: Task, s: number) {
+export function execute(g: Game, t: Task, s: number, ids: number[] = []) {
+  if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {
     case 0:
-      return develop(g, t, s);
+      return develop(g, t, s, ids);
     case 1:
       return produce(g, t, s);
     case 2:

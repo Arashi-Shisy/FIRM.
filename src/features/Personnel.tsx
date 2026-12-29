@@ -1,4 +1,5 @@
-﻿import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
+import { ProductLinks } from "./ProductDetails";
+import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { roles } from "../engine";
@@ -165,7 +166,13 @@ export function Personnel() {
     </>
   );
 }
-export function Organization({ index, close }: { index: number; close: () => void }) {
+export function Organization({
+  index,
+  close,
+}: {
+  index: number;
+  close: () => void;
+}) {
   const { g, dispatch } = useGame(),
     { groups, profiles } = g.economy;
   const current = groups[index];
@@ -217,7 +224,9 @@ export function Organization({ index, close }: { index: number; close: () => voi
           onChange={(n) => set(!!n)}
         />
       )}
-      <p>{division ? "部署" : "ユニット"}を選択（後から組織図で追加できます）</p>
+      <p>
+        {division ? "部署" : "ユニット"}を選択（後から組織図で追加できます）
+      </p>
       <Checks
         key={String(division)}
         options={children}
@@ -369,6 +378,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           </>
         )
       )}
+      <ProductLinks person={id} leave={close} />
       <h3>経歴</h3>
       {a.career
         .slice()

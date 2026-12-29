@@ -1,4 +1,4 @@
-﻿import { relationKey } from "./indexes";
+import { relationKey } from "./indexes";
 import type { Company } from "./business";
 import { A, carrying, liabilities, sell, playerPost } from "./accounting";
 import { indexFor } from "./indexes";
@@ -20,6 +20,7 @@ export const segments = [
   "最新製品重視",
 ];
 export interface Product {
+  ref?: import("./lifecycle").Ref;
   efficiency?: number;
   previousShare?: number;
   previousRank?: number;
@@ -296,11 +297,13 @@ function preferences(name: string, week: number) {
   return adjusted.map((v) => v / adjusted.reduce((a, b) => a + b));
 }
 
-export function productStats(g: Game, x: Item) {
+export function productStats(g: Pick<Game, "brand">, x: Item) {
+  const reach = Math.min(1, (x.life?.total[2] ?? 0) / 100);
+  const reputation = reach * bound(((x.quality ?? x.q) - 60) / 5, -8, 8);
   return {
     performance: x.q,
     reliability: Math.round(x.quality ?? x.q),
-    brand: x.own ? g.brand : 60,
+    brand: x.own ? Math.round(bound(g.brand + reputation, 0, 100)) : 60,
     awareness: Math.min(100, 35 + (x.ad ?? 0) * 2 + g.brand * 0.3),
   };
 }
@@ -341,27 +344,54 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       for (const item of t.list) {
         const x = a.items[item],
           id = category(a, item);
-        const n = Math.min(remaining[item], cap);
+        if (x.life?.salesEnd != null) continue;
+        let n = Math.min(remaining[item], cap);
+        let offset = (x.qty ?? 0) - remaining[item];
         remaining[item] -= n;
-        const price = Math.max(
-          1,
-          Math.round((Math.max(x.price, x.cost ?? 0) * t.rate) / 100),
-        );
-        listings[id].push({
-          ...(x.efficiency ? { efficiency: x.efficiency } : {}),
-          name: x.name,
-          maker: a.name + " / " + t.name,
-          price,
-          age: Math.max(0, week - (x.launched ?? 1)),
-          ...productStats(a, x),
-          supply: n,
-          sold: 0,
-          bySegment: [0, 0, 0, 0],
-          settle: (sold) => {
-            sell(a, x, sold, sold * price);
-            revenues.set(u, revenues.get(u)! + sold * price);
-          },
-        });
+        const lots = x.origins ?? [];
+        const parts: { ref?: import("./lifecycle").Ref; count: number }[] = [];
+        for (const lot of lots) {
+          if (n <= 0) break;
+          if (offset >= lot.qty) {
+            offset -= lot.qty;
+            continue;
+          }
+          const count = Math.min(n, lot.qty - offset);
+          parts.push({ ref: { company: lot.company, sku: lot.sku }, count });
+          n -= count;
+          offset = 0;
+        }
+        if (n || !parts.length)
+          parts.push({
+            count: n,
+            ...(x.own ? { ref: { company: c.id, sku: item } } : {}),
+          });
+        for (const { ref, count } of parts) {
+          const producer = ref ? all[ref.company]?.state : undefined;
+          const model = (ref ? producer?.items[ref.sku] : undefined) ?? x;
+          const price =
+            x.life?.price ??
+            Math.max(
+              1,
+              Math.round((Math.max(model.price, x.cost ?? 0) * t.rate) / 100),
+            );
+          listings[id].push({
+            ...(ref ? { ref } : {}),
+            ...(model.efficiency ? { efficiency: model.efficiency } : {}),
+            name: model.name,
+            maker: a.name + " / " + t.name,
+            price,
+            age: Math.max(0, week - (model.launched ?? 1)),
+            ...productStats(producer ?? a, model),
+            supply: count,
+            sold: 0,
+            bySegment: [0, 0, 0, 0],
+            settle: (sold) => {
+              sell(a, x, sold, sold * price, false, ref ?? null);
+              revenues.set(u, revenues.get(u)! + sold * price);
+            },
+          });
+        }
       }
     }
   }

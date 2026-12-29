@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { world, apply, restore, advance } from "../src/engine/index.ts";
 import { A, openBook, carrying } from "../src/engine/accounting.ts";
@@ -59,9 +59,15 @@ test("経営企業を変更して採用・編成・借入し、同条件の開�
     assert.deepEqual(peer.book.weeks.at(-1), g.book.weeks.at(-1));
   }
   assert.equal(g.items.at(-1).name, "試作");
+  const expected = structuredClone(g.items.at(-1));
+  for (const event of expected.life.events)
+    if (event.people) {
+      assert.deepEqual(event.people, [0]);
+      event.people = [1];
+    }
   assert.deepEqual(
     g.economy.firms[0].business.inventory[g.items.length - 1],
-    g.items.at(-1),
+    expected,
   );
 });
 test("実在庫の移転と掛取引は両社に同額を記録し、在庫超過時は双方不変", () => {

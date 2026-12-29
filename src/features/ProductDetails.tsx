@@ -1,16 +1,16 @@
-﻿import { Gauge, Mix, ProductIcon } from "../components/Visual";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { Modal } from "../components/ui";
+import { Directory } from "../components/Directory";
+import { itemAt, catalogueOf, type Ref } from "../engine/lifecycle";
+import { ProfileView } from "./ProductLife";
+import { Gauge, Mix, ProductIcon } from "../components/Visual";
 import { Table, Rating, useGame, money, RoleBadge } from "../components/ui";
 import { materials, inputQty, capacity } from "../engine";
 import { productStats, segments, type Product } from "../engine/exchange";
 import { carrying } from "../engine/accounting";
 
-export function ProductDetails({
-  id,
-  listing,
-}: {
-  id: number;
-  listing?: Product;
-}) {
+function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
   const { g } = useGame();
   const p = g.items[id];
   const category = p.own
@@ -40,9 +40,20 @@ export function ProductDetails({
   const products = market?.products ?? [];
   const total = products.reduce((s, x) => s + x.sold, 0);
   const rows = listing
-    ? [listing]
+    ? listing.ref
+      ? products.filter(
+          (x) =>
+            x.ref?.company === listing.ref?.company &&
+            x.ref?.sku === listing.ref?.sku,
+        )
+      : [listing]
     : products.filter(
-        (x) => x.name === p.name && x.maker.startsWith(g.name + " / "),
+        (x) =>
+          x.name === p.name &&
+          x.maker.startsWith(g.name + " / ") &&
+          (!p.own ||
+            !x.ref ||
+            (x.ref.company === g.companies.length && x.ref.sku === id)),
       );
   const sold = rows.reduce((n, x) => n + x.sold, 0);
   const units = listing
@@ -129,7 +140,7 @@ export function ProductDetails({
             {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
           </h3>
           <Table
-            titles="販路 販売価格 供給 販売 順位"
+            titles="販路 販売価格 供給 販売 販路順位"
             rows={rows.map((x) => [
               x.maker,
               money(x.price),
@@ -178,6 +189,115 @@ export function ProductDetails({
           ))}
         </>
       )}
+    </>
+  );
+}
+
+export function ProductDetails({
+  id,
+  listing,
+  source,
+  close,
+}: {
+  id: number;
+  listing?: Product;
+  source?: Ref;
+  close: () => void;
+}) {
+  const { g } = useGame();
+  const root =
+    source ??
+    listing?.ref ??
+    (!listing && g.items[id]?.own
+      ? { company: g.companies.length, sku: id }
+      : undefined);
+  const [other, set] = useState<Ref>();
+  const current = other ?? root;
+  if (!current || !itemAt(g, current)?.life)
+    return <InventoryDetails id={id} listing={listing} />;
+  const own = current.company === g.companies.length;
+  return (
+    <>
+      {other && (
+        <button type="button" onClick={() => set(undefined)}>
+          元の製品へ戻る
+        </button>
+      )}
+      <ProfileView
+        key={current.company + "/" + current.sku}
+        source={current}
+        select={set}
+        close={close}
+      >
+        {own && (!listing || other) && <InventoryDetails id={current.sku} />}
+        {!other && listing && <InventoryDetails id={id} listing={listing} />}
+      </ProfileView>
+    </>
+  );
+}
+
+export function ProductLinks({
+  company,
+  person,
+  leave,
+}: {
+  company?: number;
+  person?: number;
+  leave?: () => void;
+}) {
+  const { g } = useGame();
+  const [selected, set] = useState<Ref>();
+  const refs =
+    company != null
+      ? catalogueOf(g, company)
+      : Array.from({ length: g.companies.length + 1 }, (_, i) =>
+          catalogueOf(g, i),
+        )
+          .flat()
+          .filter((r) =>
+            itemAt(g, r)?.life?.events.some((e) => e.people?.includes(person!)),
+          );
+  if (!refs.length) return null;
+  return (
+    <>
+      <h3>{person != null ? "開発・改良に参加" : "開発製品"}</h3>
+      <Directory
+        limit={6}
+        data={refs}
+        search={(r) => itemAt(g, r)!.name}
+        titles="製品 カテゴリ 状態"
+        row={(r) => {
+          const p = itemAt(g, r)!;
+          return [
+            <button type="button" className="entity" onClick={() => set(r)}>
+              {p.name}
+            </button>,
+            p.category,
+            p.life?.salesEnd != null
+              ? "販売終了"
+              : p.life?.productionEnd != null
+                ? "生産終了"
+                : "販売中",
+          ];
+        }}
+      />
+      {selected &&
+        createPortal(
+          <Modal
+            title={itemAt(g, selected)!.name + "　製品詳細"}
+            close={() => set(undefined)}
+          >
+            <ProductDetails
+              source={selected}
+              id={selected.sku}
+              close={() => {
+                set(undefined);
+                leave?.();
+              }}
+            />
+          </Modal>,
+          document.body,
+        )}
     </>
   );
 }

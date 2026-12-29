@@ -1,3 +1,4 @@
+import { ProductLinks } from "./ProductDetails";
 import { useState } from "react";
 import { Crest, Delta, Gauge } from "../components/Visual";
 import { Panel, Table, Chart, useGame, money, Salary } from "../components/ui";
@@ -274,6 +275,7 @@ export function World() {
               ))}
             </div>
           )}
+          <ProductLinks company={id} key={"products" + id} />
           <Financials key={id} company={id} />
           {stocks[id].publicUnits && (
             <Panel title={name + "　販売実績（直近決算公表時点）"}>

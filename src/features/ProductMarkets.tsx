@@ -1,4 +1,5 @@
-﻿import { ProductDetails } from "./ProductDetails";
+import { byProduct, itemAt } from "../engine/lifecycle";
+import { ProductDetails } from "./ProductDetails";
 import type { Product } from "../engine/exchange";
 import { Delta, Mix, ProductIcon, Gauge } from "../components/Visual";
 import { Directory } from "../components/Directory";
@@ -21,7 +22,11 @@ export function ProductMarkets() {
   const [id, setId] = useState(g.items.findIndex((p) => !p.mat && !p.own));
   const m = g.economy.markets[id];
   const sold = m?.products.reduce((sum, p) => sum + p.sold, 0) ?? 0;
-  const ranked = m?.products.slice().sort((a, b) => b.sold - a.sold) ?? [];
+  const ranked = byProduct(m?.products ?? []).sort((a, b) => b.sold - a.sold);
+  const maker = (p: Product) =>
+    p.ref ? (g.companies[p.ref.company]?.name ?? g.name) : p.maker;
+  const prior = (p: Product) =>
+    p.ref ? itemAt(g, p.ref)?.life?.rows.at(-2) : undefined;
   const ranks = new Map<number, number>();
   ranked.forEach((x, i) => {
     if (!ranks.has(x.sold)) ranks.set(x.sold, i + 1);
@@ -31,7 +36,11 @@ export function ProductMarkets() {
     <Panel title="市場分析　｜　前週の成約実績">
       {detail && (
         <Modal title={detail.name + "　製品詳細"} close={() => show(undefined)}>
-          <ProductDetails id={id} listing={detail} />
+          <ProductDetails
+            close={() => show(undefined)}
+            id={id}
+            listing={detail}
+          />
         </Modal>
       )}
       <article>
@@ -84,28 +93,33 @@ export function ProductMarkets() {
               <h3>競合製品と販売シェア　｜　販売計 {sold} 個</h3>
               <Mix
                 parts={[
-                  ...leaders.map((p): [string, number] => [p.maker, p.sold]),
+                  ...leaders.map((p): [string, number] => [p.name, p.sold]),
                   ["その他", ranked.slice(4).reduce((n, p) => n + p.sold, 0)],
                 ]}
               />
               <Directory
                 data={ranked}
-                search={(p) => p.name + " " + p.maker}
-                titles="製品 順位 メーカー・販路 価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
+                search={(p) => p.name + " " + maker(p)}
+                titles="製品 順位 開発元 平均価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
                 row={(p) => [
                   <button className="entity" onClick={() => show(p)}>
                     <ProductIcon p={g.items[id]} />
                     {p.name}
                   </button>,
-                  sold ? (
+                  p.sold ? (
                     <>
                       {ranks.get(p.sold)}位
-                      <Delta now={p.previousRank} prev={ranks.get(p.sold)} />
+                      <Delta
+                        now={
+                          p.ref ? (prior(p)?.[7] ?? undefined) : p.previousRank
+                        }
+                        prev={ranks.get(p.sold)}
+                      />
                     </>
                   ) : (
                     "—"
                   ),
-                  p.maker,
+                  maker(p),
                   money(p.price),
                   ...[p.performance, p.reliability, p.brand, p.awareness].map(
                     (value) => <Rating value={value} />,
@@ -118,7 +132,9 @@ export function ProductMarkets() {
                       {percent(p.sold / sold)}
                       <Delta
                         now={(100 * p.sold) / sold}
-                        prev={p.previousShare}
+                        prev={
+                          p.ref ? (prior(p)?.[6] ?? undefined) : p.previousShare
+                        }
                         unit="pt"
                       />
                     </>
@@ -136,9 +152,14 @@ export function ProductMarkets() {
               />
               <Directory
                 data={ranked}
-                search={(p) => p.name + " " + p.maker}
-                titles={"製品・販路 " + segments.join(" ")}
-                row={(p) => [p.name + " / " + p.maker, ...p.bySegment]}
+                search={(p) => p.name + " " + maker(p)}
+                titles={"製品・開発元 " + segments.join(" ")}
+                row={(p) => [
+                  <button className="entity" onClick={() => show(p)}>
+                    {p.name + " / " + maker(p)}
+                  </button>,
+                  ...p.bySegment,
+                ]}
               />
             </>
           )}

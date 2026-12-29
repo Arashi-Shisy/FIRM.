@@ -1248,3 +1248,22 @@ section:has(.statement) td {
 #security {
   scroll-margin-top: var(--s);
 }
+dialog:has(.product-life) {
+  width: min(640px, 94vw);
+}
+.product-life .tabs {
+  display: flex;
+  flex-wrap: wrap;
+}
+.product-life .milestone {
+  border-left: 2px solid var(--development);
+  padding-left: var(--s);
+  white-space: normal;
+  min-width: 145px;
+}
+.product-life .milestone small {
+  color: var(--sub);
+}
+.product-life .graph {
+  margin: var(--s) 0;
+}

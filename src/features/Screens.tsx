@@ -64,6 +64,7 @@ export const bill = (p: Item) =>
 export function Screens({ page, next }: { page: number; next: () => void }) {
   const { g, open, go, dispatch } = useGame();
   const [detail, show] = useState<number>();
+  const [range, scope] = useState(0);
   const selected = detail == null ? undefined : g.items[detail];
   const prior = g.history.at(-2);
   const staff = g.people.filter((p) => p.hired),
@@ -260,51 +261,82 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               title={selected.name + "　品目詳細"}
               close={() => show(undefined)}
             >
-              <ProductDetails id={detail} />
+              <ProductDetails close={() => show(undefined)} id={detail} />
               {!selected.own && (
                 <>
                   <h3>仕入先・単価（万円）</h3>
                   <Prices data={offers(g, detail, true)} />
                 </>
               )}
-              <div className="directory">
-                {[true, false].map((buy) =>
-                  buy && selected.own ? null : (
-                    <button
-                      type="button"
-                      key={String(buy)}
-                      onClick={() => {
-                        show(undefined);
-                        open({
-                          kind: "pick",
-                          step: {
-                            label: buy ? "仕入" : "売却",
-                            target: detail,
-                            category: detail,
-                            role: 2,
-                            buy,
-                            specific: true,
-                            test: (t) =>
-                              t.role === 2 &&
-                              t.item === detail &&
-                              t.buy === buy,
-                          },
-                        });
-                      }}
-                    >
-                      {buy ? "仕入" : "売却"}を割当
-                    </button>
-                  ),
-                )}
-              </div>
-              <h3>売却先・単価（万円）</h3>
-              <Prices data={offers(g, detail, false)} />
+              {!selected.own && (
+                <>
+                  <div className="directory">
+                    {[true, false].map((buy) =>
+                      buy && selected.own ? null : (
+                        <button
+                          type="button"
+                          key={String(buy)}
+                          onClick={() => {
+                            show(undefined);
+                            open({
+                              kind: "pick",
+                              step: {
+                                label: buy ? "仕入" : "売却",
+                                target: detail,
+                                category: detail,
+                                role: 2,
+                                buy,
+                                specific: true,
+                                test: (t) =>
+                                  t.role === 2 &&
+                                  t.item === detail &&
+                                  t.buy === buy,
+                              },
+                            });
+                          }}
+                        >
+                          {buy ? "仕入" : "売却"}を割当
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  <h3>売却先・単価（万円）</h3>
+                  <Prices data={offers(g, detail, false)} />
+                </>
+              )}
             </Modal>
           )}
+          <div className="tabs">
+            {["全品目", "自社製品", "生産終了・在庫販売", "販売終了"].map(
+              (label, i) => (
+                <button
+                  key={label}
+                  className={range === i ? "on" : ""}
+                  onClick={() => scope(i)}
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </div>
           <Directory
+            key={range}
+            include={(p) =>
+              range === 0 ||
+              (!!p.own &&
+                (range === 1 ||
+                  (range === 2
+                    ? p.life?.productionEnd != null && p.life.salesEnd == null
+                    : p.life?.salesEnd != null)))
+            }
             data={g.items}
             search={(p) => p.name + " " + (p.category ?? "")}
-            order={{ 在庫順: (p) => p.qty ?? 0, 品質順: (p) => p.q }}
+            order={{
+              発売順: (p) => p.launched ?? -Infinity,
+              累計販売順: (p) => p.life?.total[2] ?? -Infinity,
+              在庫順: (p) => p.qty ?? 0,
+              品質順: (p) => p.q,
+            }}
             titles="品目 区分 在庫 前週販売 前週売上 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 広告効果 生産に必要なもの"
             row={(p, i) => [
               <button className="entity" onClick={() => show(i)}>
@@ -316,7 +348,14 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                 : p.mat
                   ? "素材"
                   : p.own
-                    ? p.category + " v" + p.version
+                    ? p.category +
+                      " v" +
+                      p.version +
+                      (p.life?.salesEnd != null
+                        ? "・販売終了"
+                        : p.life?.productionEnd != null
+                          ? "・生産終了"
+                          : "")
                     : "他社製品",
               p.qty || 0,
               p.weekly?.sold ?? "—",
@@ -341,6 +380,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
             <div className="partner-list">
               <Directory
                 data={g.items}
+                include={(p) => p.life?.salesEnd == null}
                 limit={6}
                 search={(p) => p.name}
                 titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"

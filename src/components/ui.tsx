@@ -1,4 +1,4 @@
-﻿import { RoleIcon } from "./Visual";
+import { RoleIcon } from "./Visual";
 import {
   useRef,
   useId,
@@ -57,6 +57,7 @@ export type Step = {
   target: number;
   category: number;
   specific: boolean;
+  predecessor?: number;
   test: (t: Task) => boolean;
   buy?: boolean;
   shared?: boolean;

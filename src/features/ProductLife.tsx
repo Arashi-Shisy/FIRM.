@@ -1,0 +1,470 @@
+import { useState, type ReactNode } from "react";
+import { Chart, Table, useGame, money, Rating } from "../components/ui";
+import { Directory } from "../components/Directory";
+import {
+  itemAt,
+  catalogueOf,
+  type Ref,
+  type Life,
+  type Row,
+  type Strategy,
+} from "../engine/lifecycle";
+import { direction, budgets } from "../engine/design";
+import { calendar } from "../engine/economy";
+import { cutoff } from "../engine/stocks";
+import { productStats } from "../engine/exchange";
+import type { Game } from "../engine";
+const date = (w: number) =>
+  calendar(w) + " ・ " + (w <= 0 ? "開始" + (1 - w) + "週前" : "第" + w + "週");
+const display = (n: number | null | undefined, i: number) =>
+  n == null
+    ? "—"
+    : i === 6
+      ? n.toFixed(1) + "%"
+      : i === 7
+        ? n + "位"
+        : i === 3 || i === 4
+          ? money(n)
+          : n.toLocaleString() + " 個";
+const metrics = [
+  "週",
+  "生産数",
+  "販売数",
+  "売上",
+  "粗利益",
+  "在庫",
+  "市場シェア",
+  "市場順位",
+];
+function overview(g: Game, r: Ref) {
+  const p = itemAt(g, r)!,
+    l = p.life!,
+    b = g.economy.firms[r.company]?.business;
+  const stats = productStats(b ?? g, p);
+  const row = l.rows.at(-1);
+  return {
+    性能: p.q,
+    品質: p.quality == null ? "—" : Math.round(p.quality),
+    生産効率: Math.round((p.efficiency ?? 1) * 100) + "%",
+    基準価格: money(p.price),
+    直販価格: l.price ? money(l.price) : "店舗別",
+    ブランド: stats.brand,
+    認知度: stats.awareness,
+    シェア: display(row?.[6], 6),
+    順位: display(row?.[7], 7),
+  };
+}
+export function ProfileView({
+  source,
+  select,
+  close,
+  children,
+}: {
+  source: Ref;
+  select: (r: Ref) => void;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const { g } = useGame();
+  const { company, sku } = source;
+  const own = company === g.companies.length,
+    p = itemAt(g, source)!,
+    l = p.life!;
+  const [tab, set] = useState(0);
+  const ids = [...new Set(l.events.flatMap((e) => e.people ?? []))];
+  const category = g.items.findIndex((x) => !x.own && x.name === p.category);
+  const family = catalogueOf(g, company).filter(
+    (r) => itemAt(g, r)?.life?.predecessor === sku,
+  );
+  const state =
+    l.salesEnd != null
+      ? "販売終了"
+      : l.productionEnd != null
+        ? "生産終了"
+        : "販売中";
+  const latest = l.rows.at(-1);
+  const stats = overview(g, source);
+  const summary = own ? l : l.published;
+  const members = (people: number[]) =>
+    people.map((i) => g.people[i]?.name ?? "不明").join("・");
+  return (
+    <div className="product-life">
+      <p>
+        <b>{p.name}</b>　{p.category}　v{p.version ?? 1}　
+        <span className={state === "販売中" ? "enough" : "warn"}>{state}</span>
+      </p>
+      <p>
+        開発元　{g.companies[company]?.name ?? g.name}　発売{" "}
+        {p.launched == null ? "不明" : date(p.launched)}
+      </p>
+      <div className="tabs">
+        {["概要", "実績", "沿革", "比較", ...(own ? ["戦略"] : [])].map(
+          (label, i) => (
+            <button
+              type="button"
+              className={tab === i ? "on" : ""}
+              key={i}
+              onClick={() => set(i)}
+            >
+              {label}
+            </button>
+          ),
+        )}
+      </div>
+      {tab === 0 && (
+        <>
+          <p>開発・改良　{members(ids) || "担当記録なし"}</p>
+          {summary && (
+            <p>
+              累計販売 <b>{display(summary.total[2], 2)}</b>　累計売上{" "}
+              <b>{display(summary.total[3], 3)}</b>　{!own && "（公表分）"}
+            </p>
+          )}
+          {l.focus != null && (
+            <p>
+              {direction(l.focus)}　開発投資 {budgets[l.effort ?? 1].name}
+            </p>
+          )}
+          {l.predecessor != null && (
+            <button
+              type="button"
+              onClick={() => select({ company, sku: l.predecessor! })}
+            >
+              先代　{itemAt(g, { company, sku: l.predecessor })?.name}
+            </button>
+          )}
+          {family.map((r) => (
+            <button type="button" key={r.sku} onClick={() => select(r)}>
+              後継　{itemAt(g, r)?.name}
+            </button>
+          ))}
+          <Table
+            titles="直販価格 最新シェア 順位 最高シェア"
+            rows={[
+              [
+                l.price ? money(l.price) : "店舗別",
+                display(latest?.[6], 6),
+                display(latest?.[7], 7),
+                display(l.best[6], 6),
+              ],
+            ]}
+          />
+          {!own && (
+            <Table
+              titles="性能 品質 生産効率 基準価格 ブランド 認知度"
+              rows={[
+                [
+                  <Rating value={p.q} />,
+                  stats.品質,
+                  stats.生産効率,
+                  money(p.price),
+                  stats.ブランド,
+                  stats.認知度,
+                ],
+              ]}
+            />
+          )}
+          {children}
+        </>
+      )}
+      {tab === 1 && <Results life={l} own={own} />}
+      {tab === 2 && (
+        <Directory
+          limit={10}
+          data={l.events
+            .filter(
+              (e) =>
+                own ||
+                e.week <= cutoff(g.week) ||
+                !/(初販売|初生産|販売 .*突破)/.test(e.text),
+            )
+            .reverse()}
+          search={(e) => e.text + members(e.people ?? [])}
+          titles="時期 出来事・担当者"
+          row={(e) => [
+            date(e.week),
+            <div className="milestone">
+              {e.text}
+              {e.people && (
+                <div>
+                  <small>{members(e.people)}</small>
+                </div>
+              )}
+            </div>,
+          ]}
+        />
+      )}
+      {tab === 3 && <Compare source={source} select={select} />}
+      {tab === 4 && own && (
+        <Actions sku={sku} category={category} close={close} />
+      )}
+    </div>
+  );
+}
+function Results({ life: l, own }: { life: Life; own: boolean }) {
+  const { g } = useGame();
+  const [index, plot] = useState(2);
+  const data = own ? l : l.published;
+  const rows = own ? l.rows : l.rows.filter((r) => r[0] <= cutoff(g.week));
+  const history = index >= 6 ? l.rows : rows;
+  const values = history.filter((r) => r[index] != null);
+  const last = history.at(-1);
+  const toValue = (r: Row) => (index === 7 ? -r[index]! : r[index]!);
+  return (
+    <>
+      <p>
+        {date(l.since)} から集計　
+        {own ? "" : "他社の生産・販売・財務は公表済みの週まで"}
+      </p>
+      <Table
+        titles="指標 最新 累計 最高 記録週"
+        rows={metrics.slice(1).map((label, k) => {
+          const i = k + 1,
+            stats = i >= 6 ? l : data;
+          return [
+            <button
+              type="button"
+              className={i === index ? "on" : ""}
+              onClick={() => plot(i)}
+            >
+              {label}
+            </button>,
+            display((i >= 6 ? l.rows : rows).at(-1)?.[i], i),
+            display(
+              i === 6 && l.volume
+                ? ((l.consumers ?? 0) * 100) / l.volume
+                : data?.total[i],
+              i,
+            ),
+            display(stats?.best[i], i),
+            stats?.best[i] != null ? date(stats.bestWeek[i]) : "—",
+          ];
+        })}
+      />
+      <h3>
+        {metrics[index]}　{display(last?.[index], index)}
+      </h3>
+      {values.length > 1 ? (
+        <Chart
+          data={values.map(toValue)}
+          labels={[
+            date(values[0][0]) + "　" + display(values[0][index], index),
+            date(values.at(-1)![0]) +
+              "　" +
+              display(values.at(-1)![index], index),
+          ]}
+        />
+      ) : (
+        <p>記録が2週分揃うと推移を表示します。</p>
+      )}
+      <small>
+        販売は卸売と直販の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。推移は直近104週の記録がある週のみ。
+      </small>
+      <Directory
+        limit={6}
+        data={history.slice().reverse()}
+        titles={"対象週 " + metrics[index]}
+        search={(r) => date(r[0])}
+        row={(r) => [date(r[0]), display(r[index], index)]}
+      />
+    </>
+  );
+}
+function Compare({
+  source,
+  select,
+}: {
+  source: Ref;
+  select: (r: Ref) => void;
+}) {
+  const { g } = useGame();
+  const p = itemAt(g, source)!;
+  const candidates = Array.from({ length: g.companies.length + 1 }, (_, i) =>
+    catalogueOf(g, g.companies.length - i),
+  )
+    .flat()
+    .filter(
+      (r) =>
+        (r.company !== source.company || r.sku !== source.sku) &&
+        itemAt(g, r)?.category === p.category,
+    );
+  const [chosen, pick] = useState<Ref>();
+  const other = chosen ?? candidates[0];
+  if (!other) return <p>同じカテゴリに他の製品はありません。</p>;
+  const a = overview(g, source),
+    b = overview(g, other);
+  const title = (r: Ref) => itemAt(g, r)!.name;
+  return (
+    <>
+      <Directory
+        limit={5}
+        data={candidates}
+        titles="比較対象 開発元"
+        search={(r) => title(r) + (g.companies[r.company]?.name ?? g.name)}
+        row={(r) => [
+          <button
+            type="button"
+            className={
+              r.company === other.company && r.sku === other.sku ? "on" : ""
+            }
+            onClick={() => pick(r)}
+          >
+            {title(r)}
+          </button>,
+          g.companies[r.company]?.name ?? g.name,
+        ]}
+      />
+      <p>
+        <b>{p.name}</b>　／　
+        <button type="button" onClick={() => select(other)}>
+          {title(other)} の詳細
+        </button>
+      </p>
+      <Table
+        titles="指標 選択製品 比較対象"
+        rows={Object.entries(a).map(([k, v]) => [k, v, b[k as keyof typeof b]])}
+      />
+    </>
+  );
+}
+function Actions({
+  sku,
+  category,
+  close,
+}: {
+  sku: number;
+  category: number;
+  close: () => void;
+}) {
+  const { g, open, dispatch } = useGame();
+  const p = g.items[sku],
+    l = p.life!;
+  const [price, set] = useState(l.price ?? p.price),
+    [confirm, ask] = useState<"stop" | "end">(),
+    [error, warn] = useState("");
+  function send(action: Strategy["action"], price?: number) {
+    try {
+      dispatch({ type: "product", action, item: sku, price });
+      ask(undefined);
+      warn("");
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  }
+  function pick(role: 0 | 1 | 2 | 3 | 5, label: string, next = false) {
+    close();
+    const target = next ? category : sku;
+    open({
+      kind: "pick",
+      step: {
+        target,
+        category,
+        specific: !next,
+        role,
+        label,
+        predecessor: next ? sku : undefined,
+        buy: false,
+        test: (t) =>
+          t.role === role &&
+          (t.role === 3 ? t.list.includes(sku) : t.item === target) &&
+          (t.role !== 0 || t.predecessor === (next ? sku : undefined)) &&
+          (t.role !== 5 || t.mode === 0),
+      },
+    });
+  }
+  return (
+    <>
+      <h3>製品戦略</h3>
+      <div className="tabs">
+        <button type="button" onClick={() => pick(0, "後継製品の開発", true)}>
+          後継製品を開発
+        </button>
+        {l.productionEnd == null && (
+          <>
+            <button type="button" onClick={() => pick(0, "改良")}>
+              改良
+            </button>
+            <button type="button" onClick={() => pick(1, "生産")}>
+              生産
+            </button>
+          </>
+        )}
+        {l.salesEnd == null && (
+          <>
+            <button type="button" onClick={() => pick(5, "製品広告")}>
+              広告
+            </button>
+            <button type="button" onClick={() => pick(2, "売却")}>
+              売却を割当
+            </button>
+            <button type="button" onClick={() => pick(3, "店舗")}>
+              店舗
+            </button>
+          </>
+        )}
+      </div>
+      {l.salesEnd == null && (
+        <>
+          <label>
+            自社全店舗の直販価格（万円）　現在{" "}
+            {l.price ? money(l.price) : "店舗別"}
+            <input
+              type="number"
+              name="directPrice"
+              min={1}
+              value={price || ""}
+              onChange={(e) => set(+e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={l.price === price}
+            onClick={() => send("price", price)}
+          >
+            価格を変更
+          </button>{" "}
+          <button
+            type="button"
+            disabled={l.price == null}
+            onClick={() => send("price")}
+          >
+            店舗別に戻す
+          </button>
+          <p>
+            原価 {p.cost == null ? "—" : money(p.cost)}　設定後の粗利 / 個{" "}
+            {p.cost == null ? "—" : money(price - p.cost)}
+          </p>
+          <h3>供給と販売　｜　在庫 {p.qty ?? 0} 個</h3>
+          {!confirm ? (
+            <div className="tabs">
+              {l.productionEnd == null && (
+                <button type="button" onClick={() => ask("stop")}>
+                  生産終了
+                </button>
+              )}
+              <button type="button" onClick={() => ask("end")}>
+                販売終了
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="warn">
+                {confirm === "stop"
+                  ? "生産と改良を停止します。在庫の販売は継続できます。"
+                  : "生産・改良・広告・卸売・直販を終了します。在庫と履歴は残ります。"}{" "}
+                関連する割当は解除され、元に戻せません。
+              </p>
+              <button type="button" onClick={() => send(confirm)}>
+                終了を確定
+              </button>{" "}
+              <button type="button" onClick={() => ask(undefined)}>
+                戻る
+              </button>
+            </>
+          )}
+        </>
+      )}
+      {error && <p className="warn">{error}</p>}
+    </>
+  );
+}
