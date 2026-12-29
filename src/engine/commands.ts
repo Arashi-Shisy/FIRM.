@@ -1,7 +1,7 @@
 ﻿import { A, invest, openBook, playerBook, playerPost } from "./accounting";
 import { upgradeMarkets, upgradeCatalog } from "./exchange";
 import { syncStaff, join, personnel, organize, type Action } from "./careers";
-import { managerOf, initialize, ipo, type Group } from "./economy";
+import { genderFor, managerOf, initialize, ipo, type Group } from "./economy";
 import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
 import { canTrade } from "./partners";
@@ -243,6 +243,7 @@ export function restore(value: unknown): Game {
     upgradeCatalog(g);
     return initialize(g);
   }
+  g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
   upgradeMarkets(g);
   for (const f of g.economy.firms) {
     const plant = Math.min(Math.floor(f.assets / 2), f.plants * 1040);

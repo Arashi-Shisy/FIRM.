@@ -28,6 +28,8 @@ export const segments = [
   "最新製品重視",
 ];
 interface Product {
+  previousShare?: number;
+  previousRank?: number;
   name: string;
   maker: string;
   price: number;
@@ -632,6 +634,24 @@ export function clearMarkets(g: Game, week: number) {
       m.products.push(x);
     }
     if (sold) m.average = round(amount / sold);
+    if (previous) {
+      const total = previous.products.reduce((v, x) => v + x.sold, 0);
+      const sorted = previous.products.slice().sort((a, b) => b.sold - a.sold);
+      const old = new Map(
+        sorted.map((x) => [JSON.stringify([x.maker, x.name]), x.sold]),
+      );
+      const ranks = new Map<number, number>();
+      sorted.forEach((x, i) => {
+        if (!ranks.has(x.sold)) ranks.set(x.sold, i + 1);
+      });
+      for (const x of m.products) {
+        const n = old.get(JSON.stringify([x.maker, x.name]));
+        if (total && n != null) {
+          x.previousShare = round((100 * n) / total);
+          x.previousRank = ranks.get(n);
+        }
+      }
+    }
     m.history = [...(previous?.history ?? []), m.average].slice(-52);
     e.markets[id] = m;
   }

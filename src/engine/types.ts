@@ -1,5 +1,6 @@
 ﻿import type { Economy } from "./economy";
 export interface Item {
+  weekly?: { sold: number; revenue: number };
   name: string;
   price: number;
   q: number;
@@ -47,6 +48,8 @@ export interface Unit {
   task?: Task | null;
 }
 export interface Person {
+  gender: "male" | "female";
+  previousSkills?: number[];
   name: string;
   skills: number[];
   salary: number;
@@ -62,6 +65,9 @@ export interface Report {
   interest: number;
   net: number;
   accrual?: boolean;
+  staff?: number;
+  units?: number;
+  brand?: number;
   stock: number;
   log: string[];
 }

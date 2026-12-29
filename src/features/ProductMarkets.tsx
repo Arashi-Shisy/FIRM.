@@ -1,4 +1,5 @@
-﻿import { Directory } from "../components/Directory";
+﻿import { Delta, Mix, ProductIcon, Gauge } from "../components/Visual";
+import { Directory } from "../components/Directory";
 import { useState } from "react";
 import {
   Chart,
@@ -16,6 +17,12 @@ export function ProductMarkets() {
   const [id, setId] = useState(g.items.findIndex((p) => !p.mat && !p.own));
   const m = g.economy.markets[id];
   const sold = m?.products.reduce((sum, p) => sum + p.sold, 0) ?? 0;
+  const ranked = m?.products.slice().sort((a, b) => b.sold - a.sold) ?? [];
+  const ranks = new Map<number, number>();
+  ranked.forEach((x, i) => {
+    if (!ranks.has(x.sold)) ranks.set(x.sold, i + 1);
+  });
+  const leaders = ranked.slice(0, 4);
   return (
     <Panel title="市場分析　｜　前週の成約実績">
       <article>
@@ -37,8 +44,14 @@ export function ProductMarkets() {
               [
                 m.size,
                 g.items[id].mat ? "—" : m.growth + "%",
-                m.demand,
-                m.supply,
+                <>
+                  <Gauge value={m.demand} max={Math.max(m.demand, m.supply)} />
+                  {m.demand}
+                </>,
+                <>
+                  <Gauge value={m.supply} max={Math.max(m.demand, m.supply)} />
+                  {m.supply}
+                </>,
                 m.supply - m.demand,
                 money(m.average),
                 g.items[id].mat ? "—" : m.elasticity.toFixed(2),
@@ -60,10 +73,29 @@ export function ProductMarkets() {
           {!g.items[id].mat && (
             <>
               <h3>競合製品と販売シェア　｜　販売計 {sold} 個</h3>
-              <Table
-                titles="製品 メーカー・販路 価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
-                rows={m.products.map((p) => [
-                  p.name,
+              <Mix
+                parts={[
+                  ...leaders.map((p): [string, number] => [p.maker, p.sold]),
+                  ["その他", ranked.slice(4).reduce((n, p) => n + p.sold, 0)],
+                ]}
+              />
+              <Directory
+                data={ranked}
+                search={(p) => p.name + " " + p.maker}
+                titles="製品 順位 メーカー・販路 価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
+                row={(p) => [
+                  <>
+                    <ProductIcon p={g.items[id]} />
+                    {p.name}
+                  </>,
+                  sold ? (
+                    <>
+                      {ranks.get(p.sold)}位
+                      <Delta now={p.previousRank} prev={ranks.get(p.sold)} />
+                    </>
+                  ) : (
+                    "—"
+                  ),
                   p.maker,
                   money(p.price),
                   ...[p.performance, p.reliability, p.brand, p.awareness].map(
@@ -72,19 +104,32 @@ export function ProductMarkets() {
                   p.age + "週",
                   p.supply,
                   p.sold,
-                  sold ? percent(p.sold / sold) : "—",
-                ])}
+                  sold ? (
+                    <>
+                      {percent(p.sold / sold)}
+                      <Delta
+                        now={(100 * p.sold) / sold}
+                        prev={p.previousShare}
+                        unit="pt"
+                      />
+                    </>
+                  ) : (
+                    "—"
+                  ),
+                ]}
               />
               <h3>購買層別の販売数（個）</h3>
-              <Table
+              <Mix
+                parts={segments.map((s, i) => [
+                  s + " (%)",
+                  +(m.preference[i] * 100).toFixed(1),
+                ])}
+              />
+              <Directory
+                data={ranked}
+                search={(p) => p.name + " " + p.maker}
                 titles={"製品・販路 " + segments.join(" ")}
-                rows={[
-                  ["需要構成", ...m.preference.map(percent)],
-                  ...m.products.map((p) => [
-                    p.name + " / " + p.maker,
-                    ...p.bySegment,
-                  ]),
-                ]}
+                row={(p) => [p.name + " / " + p.maker, ...p.bySegment]}
               />
             </>
           )}

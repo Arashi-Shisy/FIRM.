@@ -1,4 +1,5 @@
-﻿import { liabilities } from "../engine/accounting";
+﻿import { Crest, Delta, Gauge } from "../components/Visual";
+import { liabilities } from "../engine/accounting";
 import { Financials } from "./Financials";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
@@ -43,7 +44,10 @@ export function World() {
             titles="上場条件 現在 必要 判定"
             rows={conditions.map(([label, v, min]) => [
               label,
-              v,
+              <>
+                <Gauge value={v} max={min} />
+                {v}
+              </>,
               min,
               v >= min ? "達成" : "未達",
             ])}
@@ -85,6 +89,7 @@ export function World() {
           titles="企業 経営者 創業年 社員 資産 負債 技術 設備 株価 前週利益"
           row={(c, i) => [
             <button className={id === i ? "on" : ""} onClick={() => set(i)}>
+              <Crest name={g.companies[i].name} />
               {g.companies[i].name}
             </button>,
             c.ceo.name,
@@ -94,13 +99,22 @@ export function World() {
             money(liabilities(c.book.balance)),
             c.tech,
             c.plants,
-            money(c.price),
+            <>
+              {money(c.price)}
+              <Delta now={c.price} prev={c.history.at(-2)?.price} />
+            </>,
             money(c.history.at(-1)!.profit),
           ]}
         />
       </Panel>
       <p>
-        {name}　
+        <Crest name={name} />
+        {name}　前週売上順位{" "}
+        {1 +
+          e.firms.filter(
+            (x) => x.history.at(-1)!.sales > f.history.at(-1)!.sales,
+          ).length}{" "}
+        / {e.firms.length} 社　
         {f.plants === 1
           ? "スタートアップ"
           : f.plants >= 8

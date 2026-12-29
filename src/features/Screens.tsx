@@ -1,4 +1,6 @@
-﻿import { carrying } from "../engine/accounting";
+﻿import { Overview, Tree, important, state } from "./Overview";
+import { Delta, Gauge, ProductIcon, Mix, Crest } from "../components/Visual";
+import { carrying } from "../engine/accounting";
 import { Financials, Capital } from "./Financials";
 import { useState } from "react";
 import { Directory } from "../components/Directory";
@@ -12,7 +14,6 @@ import {
   Landmark,
   Users,
   Plus,
-  Workflow,
   ArrowRight,
 } from "lucide-react";
 import { roles, materials, skill, type Item } from "../engine";
@@ -24,6 +25,7 @@ import {
   money,
   RoleBadge,
   Rating,
+  Modal,
 } from "../components/ui";
 import { offers } from "../engine/partners";
 function Prices({ data }: { data: ReturnType<typeof offers> }) {
@@ -32,6 +34,7 @@ function Prices({ data }: { data: ReturnType<typeof offers> }) {
     <>
       {data.slice(start, start + 8).map((c) => (
         <div key={c.company}>
+          <Crest name={c.name} />
           {c.name}　<b>{c.price}</b>
         </div>
       ))}
@@ -68,17 +71,33 @@ function Units() {
         </button>
       }
     >
-      <Table
+      <Directory
+        data={g.units}
+        search={(u) =>
+          u.name + " " + roles[u.role] + " " + (u.task?.label ?? "")
+        }
         titles="ユニット 部門 人数 能力 割当 直近の結果 操作"
-        rows={g.units.map((u, index) => [
-          u.name,
+        row={(u, index) => [
+          <button
+            className="entity"
+            onClick={() => open({ kind: "team", index })}
+          >
+            {u.name}
+          </button>,
           <RoleBadge role={u.role} />,
           u.ids.length,
           <Rating value={skill(g, u)} />,
           u.task?.role === 2
             ? u.task.label + "　週" + u.task.count + "個まで"
             : u.task?.label || "未割当",
-          u.status || "待機中",
+          <span
+            className={state(u) === 2 ? "warn" : state(u) === 0 ? "enough" : ""}
+          >
+            {u.task?.role === 0 && !u.task.done && (
+              <Gauge value={u.task.progress ?? 0} />
+            )}
+            {u.status || "待機中"}
+          </span>,
           <>
             <button
               disabled={!u.ids.length}
@@ -94,21 +113,51 @@ function Units() {
                   割当編集
                 </button>
               )}
+            {u.task?.role === 0 && u.task.done && (
+              <button
+                onClick={() => {
+                  const t = u.task;
+                  if (t?.role !== 0) return;
+                  const id = g.items[t.item].own
+                    ? t.item
+                    : g.items.findIndex((x) => x.own && x.name === t.name);
+                  if (id >= 0)
+                    open({
+                      kind: "pick",
+                      step: {
+                        label: "製品生産",
+                        role: 1,
+                        target: id,
+                        category: g.items.findIndex(
+                          (x) => x.name === g.items[id].category,
+                        ),
+                        specific: true,
+                        test: (a) => a.role === 1 && a.item === id,
+                      },
+                    });
+                }}
+              >
+                生産へ
+              </button>
+            )}
             <button onClick={() => open({ kind: "team", index })}>編成</button>
             <button onClick={() => open({ kind: "deleteTeam", index })}>
               削除
             </button>
           </>,
-        ])}
+        ]}
       />
     </Panel>
   );
 }
 export function Screens({ page, next }: { page: number; next: () => void }) {
   const { g, open, go, dispatch } = useGame();
+  const [detail, show] = useState<number>();
+  const selected = detail == null ? undefined : g.items[detail];
+  const prior = g.history.at(-2);
   const staff = g.people.filter((p) => p.hired),
     last = g.history.at(-1),
-    recent = g.history.slice(-12),
+    recent = g.history.slice(-13),
     history = g.history.slice().reverse();
   switch (page) {
     case 0: {
@@ -121,8 +170,8 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
             : 3;
       const metrics = [
         money(g.cash),
-        money(last?.sales || 0),
-        money(last?.net || 0),
+        last ? money(last.sales) : "—",
+        last ? money(last.net) : "—",
         staff.length + " 名",
         <>
           <Rating value={g.brand} /> / 100
@@ -130,28 +179,48 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
       ];
       return (
         <>
-          <div className="hint">
-            <ArrowRight />
-            {
-              [
-                "労働市場で最初の従業員を雇いましょう。",
-                "従業員を選んでユニットを新設しましょう。",
-                "未割当のユニットに仕事を割り当てましょう。",
-                "次週に進むと、割り当てた仕事が実行されます。",
-              ][needs]
-            }
-            <aside />
-            <button
-              disabled={!!g.book?.failed}
-              onClick={
-                [() => go(1), () => open({ kind: "team" }), () => go(2), next][
-                  needs
-                ]
+          {needs < 3 ? (
+            <div className="hint">
+              <ArrowRight />
+              {
+                [
+                  "労働市場で最初の従業員を雇いましょう。",
+                  "従業員を選んでユニットを新設しましょう。",
+                  "未割当のユニットに仕事を割り当てましょう。",
+                  "次週に進むと、割り当てた仕事が実行されます。",
+                ][needs]
               }
-            >
-              {["採用へ", "新設へ", "ユニットへ", "次週へ"][needs]}
-            </button>
-          </div>
+              <aside />
+              <button
+                disabled={!!g.book?.failed}
+                onClick={
+                  [
+                    () => go(1),
+                    () => open({ kind: "team" }),
+                    () => go(2),
+                    next,
+                  ][needs]
+                }
+              >
+                {["採用へ", "新設へ", "ユニットへ", "次週へ"][needs]}
+              </button>
+            </div>
+          ) : (
+            <div className="quarter">
+              <Crest name={g.name} />
+              <b>{g.name}</b>　{g.economy.listed ? "上場" : "非上場"}
+              <aside />Q{1 + Math.floor(((g.week - 1) % 52) / 13)}
+              <span>
+                {Array.from({ length: 13 }, (_, i) => (
+                  <i
+                    key={i}
+                    className={i <= (g.week - 1) % 13 ? "elapsed" : ""}
+                  />
+                ))}
+              </span>
+              第{((g.week - 1) % 13) + 1}週 / 13
+            </div>
+          )}
           <div className="metrics">
             {[Landmark, ChartNoAxesCombined, Activity, Users, Building2].map(
               (Icon, i) => (
@@ -180,39 +249,53 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                     {i === 2 && last && last.net > 0 ? "+" : ""}
                     {metrics[i]}
                   </h2>
+                  <small>
+                    {prior && last && (
+                      <>
+                        <Delta
+                          unit="（前週比）"
+                          now={
+                            [
+                              g.cash,
+                              last.sales,
+                              last.net,
+                              staff.length,
+                              g.brand,
+                            ][i]
+                          }
+                          prev={
+                            [
+                              prior.cash,
+                              prior?.sales,
+                              prior?.accrual ? prior.net : undefined,
+                              prior.staff,
+                              prior.brand,
+                            ][i]
+                          }
+                        />
+                      </>
+                    )}
+                  </small>
+                  {recent.length > 1 && (
+                    <Chart
+                      compact
+                      data={recent.flatMap((r) => {
+                        const v = [
+                          r.cash,
+                          r.sales,
+                          r.accrual ? r.net : undefined,
+                          r.staff,
+                          r.brand,
+                        ][i];
+                        return v == null ? [] : [v];
+                      })}
+                    />
+                  )}
                 </section>
               ),
             )}
           </div>
-          <div className="grid">
-            <Panel title="現預金の推移　 /　万円">
-              <Chart
-                data={[
-                  g.history.at(-13)?.cash ?? 1000,
-                  ...recent.map((x) => x.cash),
-                  g.cash,
-                ]}
-              />
-            </Panel>
-            <Panel
-              title="事業の始め方"
-              action={
-                <button onClick={() => go(7)}>
-                  <Workflow />
-                  サプライチェーン
-                </button>
-              }
-            >
-              <article>
-                <b>素材販売</b>
-                <p>生産で素材を作り、営業で他社へ売却。</p>
-                <b>小売</b>
-                <p>営業で仕入れ、小売店舗に商品を登録。</p>
-                <b>製造</b>
-                <p>開発後、必要な素材を仕入れて生産。別の営業で出荷。</p>
-              </article>
-            </Panel>
-          </div>
+          <Overview />
           <Units />
         </>
       );
@@ -223,6 +306,7 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
       return (
         <>
           <Units />
+          <Tree />
           <Panel
             title="仕事の種類"
             action={<button onClick={() => go(1)}>従業員を雇う</button>}
@@ -247,13 +331,83 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
     case 3:
       return (
         <Panel title="製品・在庫">
+          <Mix
+            parts={["素材", "部品", "自社製品", "仕入製品"].map((label, i) => [
+              label + "（個）",
+              g.items.reduce(
+                (n, p) =>
+                  n +
+                  ((p.component ? 1 : p.mat ? 0 : p.own ? 2 : 3) === i
+                    ? (p.qty ?? 0)
+                    : 0),
+                0,
+              ),
+            ])}
+          />
+          {selected && detail != null && (
+            <Modal
+              title={selected.name + "　取引先"}
+              close={() => show(undefined)}
+            >
+              <p>
+                在庫 {selected.qty ?? 0} 個　評価額 {money(carrying(selected))}
+              </p>
+              {selected.weekly && (
+                <p>
+                  前週販売 {selected.weekly.sold} 個　売上{" "}
+                  {money(selected.weekly.revenue)}
+                </p>
+              )}
+              {!selected.own && (
+                <>
+                  <h3>仕入先・単価（万円）</h3>
+                  <Prices data={offers(g, detail, true)} />
+                </>
+              )}
+              <div className="directory">
+                {[true, false].map((buy) =>
+                  buy && selected.own ? null : (
+                    <button
+                      type="button"
+                      key={String(buy)}
+                      onClick={() => {
+                        show(undefined);
+                        open({
+                          kind: "pick",
+                          step: {
+                            label: buy ? "仕入" : "売却",
+                            target: detail,
+                            category: detail,
+                            role: 2,
+                            buy,
+                            specific: true,
+                            test: (t) =>
+                              t.role === 2 &&
+                              t.item === detail &&
+                              t.buy === buy,
+                          },
+                        });
+                      }}
+                    >
+                      {buy ? "仕入" : "売却"}を割当
+                    </button>
+                  ),
+                )}
+              </div>
+              <h3>売却先・単価（万円）</h3>
+              <Prices data={offers(g, detail, false)} />
+            </Modal>
+          )}
           <Directory
             data={g.items}
             search={(p) => p.name + " " + (p.category ?? "")}
             order={{ 在庫順: (p) => p.qty ?? 0, 品質順: (p) => p.q }}
-            titles="品目 区分 在庫 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 広告効果 生産に必要なもの"
-            row={(p) => [
-              p.name,
+            titles="品目 区分 在庫 前週販売 前週売上 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 広告効果 生産に必要なもの"
+            row={(p, i) => [
+              <button className="entity" onClick={() => show(i)}>
+                <ProductIcon p={p} />
+                {p.name}
+              </button>,
               p.component
                 ? "部品"
                 : p.mat
@@ -262,6 +416,8 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                     ? p.category + " v" + p.version
                     : "他社製品",
               p.qty || 0,
+              p.weekly?.sold ?? "—",
+              p.weekly ? money(p.weekly.revenue) : "—",
               money(p.price),
               p.cost ? money(p.cost) : "—",
               money(carrying(p)),
@@ -286,7 +442,10 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
                 search={(p) => p.name}
                 titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"
                 row={(p, i) => [
-                  p.name,
+                  <>
+                    <ProductIcon p={p} />
+                    {p.name}
+                  </>,
                   ...[true, false].map((buy) =>
                     p.own && buy ? (
                       "自社生産"
@@ -303,17 +462,24 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               data={g.companies}
               search={(c) => c.name}
               titles="企業名 価格倍率"
-              row={(c) => [c.name, c.rate + "%"]}
+              row={(c) => [
+                <>
+                  <Crest name={c.name} />
+                  {c.name}
+                </>,
+                c.rate + "%",
+              ]}
             />
           </Panel>
           <Panel title={"株式市場　｜　自社株価指数 " + g.stock}>
-            <Chart
-              data={[
-                g.history.at(-13)?.stock ?? 100,
-                ...recent.map((x) => x.stock),
-                g.stock,
-              ]}
-            />
+            {recent.length > 1 ? (
+              <Chart
+                data={recent.map((r) => r.stock)}
+                labels={["第" + recent[0].week + "週", "前週"]}
+              />
+            ) : (
+              <article>決算後に推移を表示</article>
+            )}
           </Panel>
           <Panel title="市場への発信">
             <Table
@@ -401,9 +567,26 @@ export function Screens({ page, next }: { page: number; next: () => void }) {
               }
             >
               <article>
-                {x.log.map((l, i) => (
-                  <div key={i}>{l}</div>
+                {x.log.filter(important).map((l, i) => (
+                  <div
+                    className={l.includes("完了") ? "enough" : "warn"}
+                    key={i}
+                  >
+                    {l}
+                  </div>
                 ))}
+                {x.log.some((l) => !important(l)) && (
+                  <details open={x === last}>
+                    <summary>
+                      通常業務　{x.log.filter((l) => !important(l)).length} 件
+                    </summary>
+                    {x.log
+                      .filter((l) => !important(l))
+                      .map((l, i) => (
+                        <div key={i}>{l}</div>
+                      ))}
+                  </details>
+                )}
               </article>
             </Panel>
           ))

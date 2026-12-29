@@ -1,6 +1,6 @@
-﻿import { useLayoutEffect, useRef, useState } from "react";
+﻿import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
-  Package,
   Boxes,
   Store,
   Building2,
@@ -124,7 +124,10 @@ export function Supply({
         data-role={role}
         onClick={() => open({ kind: "pick", step })}
       >
-        <span>{label}</span>
+        <span>
+          <RoleIcon role={role} />
+          {label}
+        </span>
         <span className="pickAction">
           {units.length ? (
             <>
@@ -147,7 +150,10 @@ export function Supply({
           >
             <b>{u.name}</b>
             <small>{u.task?.label}</small>
-            <small>{u.status}</small>
+            <small>
+              {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
+              {u.status}
+            </small>
           </span>
         ))}
       </button>
@@ -158,9 +164,10 @@ export function Supply({
     return (
       <section key={id}>
         <h3>
-          <Package />
+          <ProductIcon p={items[id]} />
           {name} × {count}
           <aside />
+          <Gauge value={qty} max={count} />
           <span className={qty < count ? "warn" : "enough"}>
             在庫 {qty}
             {qty < count ? "・不足 " + (count - qty) : ""}
@@ -322,6 +329,34 @@ export function Supply({
           ユニット管理
         </button>
       </section>
+      <div className="hint">
+        <ProductIcon p={items[target]} />
+        生産可能 {capacity(g, cat)} 個 <aside />
+        {materials(cat)
+          .filter((m) => inputQty(g, m.id) < m.count)
+          .map((m) => (
+            <button
+              className="warn"
+              key={m.id}
+              onClick={() =>
+                open({
+                  kind: "pick",
+                  step: {
+                    target: m.id,
+                    category,
+                    specific: false,
+                    role: 2,
+                    buy: true,
+                    label: "仕入先",
+                    test: (t) => t.role === 2 && t.buy && t.item === m.id,
+                  },
+                })
+              }
+            >
+              {m.name} 不足　仕入先
+            </button>
+          ))}
+      </div>
       <div className="chain">
         <Links />
         {[raw, production, sales].map((node, i) => (

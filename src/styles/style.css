@@ -720,3 +720,300 @@ nav button:not(.on) svg,
   opacity: 0.45;
   cursor: default;
 }
+:root {
+  --identity: 20px;
+  --track: 6px;
+  --accent: #65dcdd;
+}
+.glyph,
+button .glyph,
+h3 .glyph {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+  color: var(--role, var(--link));
+  margin-right: 4px;
+}
+.crest,
+.portrait {
+  display: inline-grid;
+  place-items: center;
+  width: var(--identity);
+  height: var(--identity);
+  vertical-align: middle;
+  margin-right: 5px;
+  color: var(--link);
+  flex: none;
+}
+.crest {
+  font-weight: bold;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  border: 1px solid currentColor;
+  border-radius: var(--r);
+}
+.delta {
+  margin-left: 6px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.gauge,
+.mix > div {
+  display: inline-flex;
+  height: var(--track);
+  background: var(--line);
+  width: 56px;
+  overflow: hidden;
+  border-radius: 3px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.gauge i {
+  background: linear-gradient(90deg, var(--blue), var(--accent));
+}
+.mix {
+  padding: var(--s) 12px;
+}
+.mix > div {
+  display: flex;
+  width: 100%;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.mix i,
+.mix small:before {
+  background: var(--role, var(--link));
+}
+.mix small {
+  display: inline-block;
+  margin-right: 14px;
+}
+.mix small:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+}
+.mix b {
+  color: var(--text);
+}
+button.entity {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  margin: 0;
+  min-height: 0;
+  gap: 2px;
+}
+button.entity:hover {
+  text-decoration: underline;
+}
+.metrics section {
+  border-top: 2px solid var(--line);
+}
+.metrics h2 {
+  font-size: clamp(16px, 1.5vw, 23px);
+  letter-spacing: -0.4px;
+}
+nav button.on {
+  background: var(--sel);
+}
+.grid > * {
+  min-width: 0;
+}
+.crest:before {
+  content: attr(data-letter);
+}
+.skills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: var(--s);
+  margin-bottom: var(--s);
+}
+summary {
+  cursor: pointer;
+  padding: var(--s) 12px;
+  background: var(--head);
+  color: var(--link);
+  font-weight: bold;
+}
+.tree ul {
+  margin: 0 0 0 10px;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--line);
+}
+.tree li {
+  padding: 4px 0 0 16px;
+}
+.tree li:before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: -16px;
+  width: 16px;
+  border-top: 1px solid var(--line);
+}
+.tree .role-badge {
+  margin: 0 10px;
+}
+td button.statement {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+td button.statement.indent {
+  padding-left: 14px;
+  color: var(--sub);
+}
+td button.statement.on,
+td button.statement:hover {
+  color: var(--chart-tip);
+}
+tr:has(.subtotal) {
+  border-top: 1px solid var(--link);
+  background: var(--head);
+  font-weight: bold;
+}
+tr:has(.subtotal) button {
+  font-weight: bold;
+}
+.hint {
+  flex-wrap: wrap;
+}
+h3 .gauge {
+  flex-shrink: 1;
+  min-width: 18px;
+}
+.graph svg {
+  height: 158px;
+}
+.tabs {
+  overflow: auto;
+}
+.tabs button {
+  white-space: nowrap;
+}
+section:has(.statement) td {
+  padding-block: 6px;
+}
+@media (max-width: 560px) {
+  .metrics section {
+    min-width: 0;
+  }
+  .metrics h2 {
+    overflow-wrap: anywhere;
+  }
+  header b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  header .crest {
+    display: none;
+  }
+  .graph svg {
+    height: 115px;
+  }
+}
+.quarter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--s) 12px;
+  background: var(--head);
+  border-left: 3px solid var(--accent);
+  font-size: 12px;
+}
+.quarter span:not(.crest) {
+  display: flex;
+  gap: 3px;
+  margin: 0 var(--s);
+}
+.quarter i {
+  width: 9px;
+  height: 12px;
+  transform: skew(-12deg);
+  background: var(--line);
+}
+.quarter .elapsed {
+  background: var(--accent);
+}
+.metrics section {
+  position: relative;
+  overflow: hidden;
+}
+.metrics section:nth-child(3) {
+  --chart: var(--production);
+  --chart-tip: var(--accent);
+}
+.metrics section:nth-child(4) {
+  --chart: var(--sales);
+  --chart-tip: var(--sales);
+}
+.metrics section:nth-child(5) {
+  --chart: var(--recruiting);
+  --chart-tip: var(--recruiting);
+}
+.metrics .spark svg {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  width: 32%;
+  height: 26px;
+}
+.metrics .spark {
+  pointer-events: none;
+}
+.metrics .delta {
+  margin-left: 0;
+  font-size: 11px;
+}
+.graph circle:hover {
+  r: 5px;
+}
+@media (max-width: 1100px) {
+  .metrics .spark svg {
+    width: 24%;
+    height: 18px;
+  }
+}
+@media (max-width: 900px) {
+  .metrics section:last-child {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    gap: var(--s);
+  }
+  .metrics section:last-child h2 {
+    margin: 0;
+  }
+  .quarter span:not(.crest) {
+    gap: 2px;
+  }
+  .quarter i {
+    width: 5px;
+  }
+}
+@media (max-width: 420px) {
+  .metrics .spark svg {
+    display: none;
+  }
+  .quarter b {
+    max-width: 26%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.recipe {
+  width: 100%;
+  fill: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.preview {
+  min-width: 0;
+}

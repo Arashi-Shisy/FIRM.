@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+﻿import { Delta } from "../components/Visual";
+import { useState } from "react";
 import {
   A,
   assets,
@@ -204,12 +205,30 @@ export function Financials({ company = -1 }: { company?: number }) {
         rows={Object.entries(current).map(([label, value]) => [
           <button
             type="button"
-            className={field === label ? "on" : ""}
+            className={
+              "statement " +
+              (/合計|総利益|営業利益|当期純利益|活動によるCF|期末現金/.test(
+                label,
+              )
+                ? "subtotal "
+                : tab === 3
+                  ? ""
+                  : "indent ") +
+              (field === label ? "on" : "")
+            }
             onClick={() => plot(label)}
           >
             {label}
           </button>,
-          <b>{format(value)}</b>,
+          <b>
+            {format(value)}
+            {tab === 3 && (
+              <Delta
+                now={value ?? undefined}
+                prev={previous?.[label] ?? undefined}
+              />
+            )}
+          </b>,
           format(previous?.[label]),
           format(comparison?.[label]),
         ])}

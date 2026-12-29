@@ -1,4 +1,5 @@
-﻿import {
+﻿import { RoleIcon } from "./Visual";
+import {
   useRef,
   useId,
   useEffect,
@@ -37,6 +38,7 @@ export function Rating({ value }: { value?: number }) {
 export function RoleBadge({ role }: { role: number }) {
   return (
     <span className="role-badge" data-role={role}>
+      <RoleIcon role={role} />
       {roles[role]}
     </span>
   );
@@ -132,16 +134,21 @@ export function Panel({
 }
 export function Chart({
   data,
+  compact = false,
   labels = ["過去13週以内", "現在"],
 }: {
   data: number[];
+  compact?: boolean;
   labels?: string[];
 }) {
   const min = Math.min(...data),
     range = Math.max(...data) - min || 1;
   const id = useId();
+  if (compact && data.length < 2) return null;
   const dx = 560 / Math.max(1, data.length - 1);
-  const y = data.map((n) => 158 - ((n - min) / range) * 140);
+  const y = data.map((n) =>
+    data.every((x) => x === min) ? 90 : 158 - ((n - min) / range) * 140,
+  );
   // Horizontal tangents keep each segment within its two observed values.
   const line = y
     .map((v, i) =>
@@ -151,7 +158,7 @@ export function Chart({
     )
     .join(" ");
   return (
-    <div className="graph">
+    <div className={compact ? "spark" : "graph"}>
       <svg viewBox="0 0 560 180" preserveAspectRatio="none">
         <defs>
           <linearGradient
@@ -182,12 +189,27 @@ export function Chart({
           strokeWidth="2"
           vectorEffect="non-scaling-stroke"
         />
+        {!compact &&
+          data.length <= 52 &&
+          data.map((v, i) => (
+            <circle
+              key={i}
+              cx={i * dx}
+              cy={y[i]}
+              r={i === data.length - 1 ? 4 : 2.5}
+              fill="var(--chart-tip)"
+            >
+              <title>{v.toLocaleString()}</title>
+            </circle>
+          ))}
       </svg>
-      <div>
-        {labels.map((x) => (
-          <small key={x}>{x}</small>
-        ))}
-      </div>
+      {!compact && (
+        <div>
+          {labels.map((x) => (
+            <small key={x}>{x}</small>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

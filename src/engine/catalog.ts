@@ -1,5 +1,5 @@
 ﻿import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
-import { initialize, leadership } from "./economy";
+import { genderFor, initialize, leadership } from "./economy";
 import type { Item, Game, Unit } from "./types";
 export const roles = ["開発", "生産", "営業", "小売", "採用", "広報"];
 export const groups = {
@@ -104,6 +104,7 @@ export function world(
   const settings = { ...worldDefaults, ...options };
   expandCatalog(items, rng, settings.categories);
   let people = Array.from({ length: 48 }, (_, i) => ({
+    gender: genderFor(i),
     name:
       "佐藤 鈴木 高橋 吉田 清水 林 山本 森".split(" ")[i % 8] +
       " " +

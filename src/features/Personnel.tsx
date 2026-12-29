@@ -1,4 +1,5 @@
-﻿import { Directory } from "../components/Directory";
+﻿import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
+import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { roles } from "../engine";
 import { minimum } from "../engine/careers";
@@ -58,11 +59,19 @@ export function Personnel() {
           ][mode];
         }}
         row={(p, id) => [
-          <button onClick={() => inspect(id)}>{p.name}</button>,
+          <button className="entity" onClick={() => inspect(id)}>
+            <Portrait person={p} />
+            {p.name}
+          </button>,
           e.profiles[id].age,
           employer(id),
           money(p.salary),
-          ...p.skills.map((_, r) => <Rating value={visible(g, id, r)} />),
+          ...p.skills.map((_, r) => (
+            <>
+              <Rating value={visible(g, id, r)} />
+              <Delta now={visible(g, id, r)} prev={p.previousSkills?.[r]} />
+            </>
+          )),
           mode === 0 ? (
             <button onClick={() => dispatch({ type: "hire", id })}>雇用</button>
           ) : (
@@ -85,6 +94,22 @@ export function Personnel() {
           </button>
         }
       >
+        <Mix
+          parts={[
+            ...roles.map((r, i): [string, number] => [
+              r,
+              g.units.reduce(
+                (n, u) => n + (u.role === i ? u.ids.length : 0),
+                0,
+              ),
+            ]),
+            [
+              "未配属",
+              g.people.filter((p, i) => p.hired && !p.unit && !managerOf(g, i))
+                .length,
+            ],
+          ]}
+        />
         {rows(3)}
       </Panel>
       <Panel
@@ -238,6 +263,18 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         　週給 {money(p.salary)}　志向 {roles[a.preference]}　経験{" "}
         {a.experience}週
       </p>
+      <div className="skills">
+        {roles.map((r, i) => {
+          const v = visible(g, id, i);
+          return (
+            <div key={i}>
+              {r}　{v != null && <Gauge value={v} />}
+              <Rating value={v} />
+              <Delta now={v} prev={p.previousSkills?.[i]} />
+            </div>
+          );
+        })}
+      </div>
       <Table
         titles="特性 評価"
         rows={[

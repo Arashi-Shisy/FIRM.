@@ -81,6 +81,15 @@ function profile(g: Game, employer: number | null) {
     founder: "",
   };
 }
+export function genderFor(id: number): "female" | "male" {
+  return (
+    id < 48
+      ? [0, 2, 4, 5].includes(Math.floor(id / 8))
+      : [0, 3, 4, 7, 8, 13].includes(Math.floor(id / 13) % 14)
+  )
+    ? "female"
+    : "male";
+}
 export function entrant(g: Game, employer: number | null) {
   const id = g.people.length;
   const name =
@@ -117,6 +126,7 @@ export function entrant(g: Game, employer: number | null) {
       "里奈",
     ][Math.floor(id / 13) % 14];
   g.people.push({
+    gender: genderFor(id),
     name,
     skills: roles.map(() => 30 + random(g, 70)),
     salary: 3 + random(g, 4),
@@ -159,6 +169,7 @@ function firm(g: Game, i: number) {
 }
 export function initialize(base: Omit<Game, "economy">): Game {
   const g = base as Game;
+  g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
   const firms = g.companies.map((_, i) => firm(g, i));
   for (let i = firms.length - 1; i > 0; i--) {
     const j = random(g, i + 1);

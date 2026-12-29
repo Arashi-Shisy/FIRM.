@@ -1,4 +1,6 @@
-﻿import { cashPlan } from "./engine/accounting";
+﻿import { materials } from "./engine";
+import { Crest } from "./components/Visual";
+import { cashPlan } from "./engine/accounting";
 import { World } from "./features/World";
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
@@ -26,9 +28,7 @@ import { apply, type Game } from "./engine";
 import {
   SessionContext,
   Field,
-  Table,
   Modal,
-  Chart,
   type Popup,
   money,
 } from "./components/ui";
@@ -67,19 +67,8 @@ const logo = (
 );
 function Home({ open }: { open: (p: Popup) => void }) {
   const [index, setIndex] = useState(0);
-  const series = Array.from(
-    { length: 108 },
-    (_, i) =>
-      1000 +
-      Math.round(
-        i * (2 + index) +
-          36 * Math.sin(i * 0.18 + index) +
-          15 * Math.sin(i * 0.68) +
-          10 * Math.sin(i * 2.6) +
-          18 * Math.cos(i * 0.31),
-      ),
-  );
-  const last = series.at(-1)!;
+  const picks = ["スマートフォン", "冷蔵庫", "SUV", "ホームシアター"];
+  const inputs = materials({ name: picks[index], price: 0, q: 0 });
   return (
     <>
       <header>
@@ -109,13 +98,13 @@ function Home({ open }: { open: (p: Popup) => void }) {
         </div>
         <section className="preview">
           <h3>
-            <Activity /> 市場プレビュー
+            <Activity /> サプライチェーン
             <aside />
-            <small>サンプル相場</small>
+            <small>製品1個あたり</small>
           </h3>
           <article>
             <div className="tabs">
-              {["総合指数", "情報機器", "家電", "自動車"].map((t, i) => (
+              {picks.map((t, i) => (
                 <button
                   key={t}
                   className={i === index ? "on" : ""}
@@ -125,19 +114,49 @@ function Home({ open }: { open: (p: Popup) => void }) {
                 </button>
               ))}
             </div>
-            <h2>
-              {last.toLocaleString()}.00{" "}
-              <em>▲ +{((last / series[0] - 1) * 100).toFixed(1)}%</em>
-            </h2>
-            <Chart
-              data={series}
-              labels={["1月", "3月", "5月", "7月", "9月", "11月", "12月"]}
-            />
+            <svg
+              className="recipe"
+              viewBox="0 0 500 236"
+              role="img"
+              aria-label={picks[index] + "の必要材料"}
+            >
+              <defs>
+                <linearGradient id="feed">
+                  <stop stopColor="var(--chart)" />
+                  <stop offset="1" stopColor="var(--accent)" />
+                </linearGradient>
+              </defs>
+              {inputs.map((m, i) => {
+                const y = 118 + (i - (inputs.length - 1) / 2) * 54;
+                return (
+                  <g key={m.id}>
+                    <path
+                      d={`M130 ${y} C225 ${y},220 118,324 118`}
+                      fill="none"
+                      stroke="url(#feed)"
+                      strokeWidth={10 + 4 * m.count}
+                      opacity=".48"
+                    />
+                    <text x="6" y={y + 5}>
+                      {m.name} × {m.count}
+                    </text>
+                  </g>
+                );
+              })}
+              <rect
+                x="310"
+                y="93"
+                width="184"
+                height="50"
+                rx="4"
+                fill="var(--head)"
+                stroke="var(--accent)"
+              />
+              <text x="402" y="124" textAnchor="middle">
+                {picks[index]}
+              </text>
+            </svg>
           </article>
-          <Table
-            titles="始値 高値 安値 終値"
-            rows={[[series[0], Math.max(...series), Math.min(...series), last]]}
-          />
         </section>
       </div>
     </>
@@ -235,7 +254,10 @@ function App() {
           <div inert={busy}>
             <header>
               {logo}
-              <b>{g.name}</b>
+              <b>
+                <Crest name={g.name} />
+                {g.name}
+              </b>
               <aside />
               <CalendarDays />
               <small>{calendar(g.week)}</small> 第 {g.week} 週{" "}

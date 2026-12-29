@@ -65,6 +65,7 @@ export function advance(g: Game) {
   settle(b);
   playerPost(g, A.Wages, A.Cash, wages);
   playerPost(g, A.Interest, A.Cash, interest);
+  for (const p of g.items) p.weekly = { sold: 0, revenue: 0 };
   const active = schedule(g);
   for (const u of active) u.status = execute(g, u.task, skill(g, u));
   markets(g, g.week);
@@ -72,6 +73,9 @@ export function advance(g: Game) {
   g.cash = b.balance[A.Cash];
   settleMarkets(g, net);
 
+  for (const p of g.people)
+    if (p.hired) p.previousSkills = p.skills.slice();
+    else if (p.previousSkills) delete p.previousSkills;
   const events = careers(g);
   if (g.history.length >= 104) g.history.splice(0, g.history.length - 103);
   g.history.push({
@@ -82,6 +86,9 @@ export function advance(g: Game) {
     interest,
     net,
     accrual: true,
+    staff: g.people.filter((p) => p.hired).length,
+    units: g.units.length,
+    brand: g.brand,
     stock: g.stock,
     log: active.map((u) => u.name + "　" + u.status).concat(events),
   });

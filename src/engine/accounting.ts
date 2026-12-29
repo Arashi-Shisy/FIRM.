@@ -126,6 +126,9 @@ export function sell(
   credit = false,
 ) {
   if (!n) return;
+  const summary = (p.weekly ??= { sold: 0, revenue: 0 });
+  summary.sold += n;
+  summary.revenue += amount;
   playerPost(g, credit ? A.Receivable : A.Cash, A.Sales, amount);
   playerPost(g, A.Cost, A.Inventory, withdraw(p, n));
 }
