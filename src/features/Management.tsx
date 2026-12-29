@@ -24,7 +24,7 @@ function Pick({ step }: { step: Step }) {
   const pool = g.units
     .map((u, i) => ({ u, i }))
     .filter(({ u }) => u.role === step.role);
-  const idle = pool.filter(({ u }) => !u.task),
+  const idle = pool.filter(({ u }) => !u.task && u.ids.length),
     busy = pool.filter(({ u }) => u.task);
   const needsProduct =
     step.role === 1 &&
@@ -123,6 +123,28 @@ export function Management({ popup }: { popup: Popup }) {
     close = () => open(null);
   if (kind === "pick") return <Pick step={step!} />;
   if (kind === "task") return <Assignment index={index!} step={step} />;
+  if (kind === "deleteTeam") {
+    const u = g.units[index!];
+    return (
+      <Modal
+        title="ユニット削除"
+        close={close}
+        ok="削除する"
+        submit={() => {
+          dispatch({ type: "deleteTeam", index: index! });
+          close();
+        }}
+      >
+        「{u.name}
+        」を削除します。所属する従業員は未配属になり、雇用は継続します。
+        {u.task && (
+          <p>
+            「{u.task.label}」の割当を解除します。進行中の開発は進捗を失います。
+          </p>
+        )}
+      </Modal>
+    );
+  }
   if (kind === "release") {
     const u = g.units[index!];
     return (
@@ -155,20 +177,6 @@ export function Management({ popup }: { popup: Popup }) {
         </>
       ) : null,
     );
-    if (!list.some(Boolean))
-      return (
-        <Modal title="未配属の従業員が必要です" close={close}>
-          <button
-            type="button"
-            onClick={() => {
-              close();
-              go(1);
-            }}
-          >
-            人事・採用へ
-          </button>
-        </Modal>
-      );
     return (
       <Modal
         title={u?.name || "ユニット新設"}
@@ -183,7 +191,8 @@ export function Management({ popup }: { popup: Popup }) {
             name: String(f.get("unitName")),
             ids: ids(f),
           });
-          if (step) open({ kind: "task", index: g.units.length, step });
+          if (step && ids(f).length)
+            open({ kind: "task", index: g.units.length, step });
           else {
             go(2);
             close();
@@ -201,6 +210,9 @@ export function Management({ popup }: { popup: Popup }) {
           <input name="unitName" maxLength={30} defaultValue={u?.name} />
         </label>
         <p>メンバー　｜　{roles.join(" / ")}</p>
+        <p>
+          0人でも保存できます。全員を外すと割当が解除され、進行中の開発は進捗を失います。
+        </p>
         <Checks options={list} chosen={u?.ids} />
       </Modal>
     );

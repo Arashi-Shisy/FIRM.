@@ -86,3 +86,43 @@ test("引き抜き、評価、昇給、再ロード", () => {
   assert.ok(g.people[48].known);
   assert.deepEqual(restore(JSON.parse(JSON.stringify(g))), g);
 });
+test("空のユニットと削除時の部署・雇用の維持", () => {
+  let g = staffed();
+  for (let i = 0; i < 3; i++)
+    g = apply(g, { type: "team", role: 1, name: "工場" + i, ids: [i] });
+  g = apply(g, {
+    type: "group",
+    index: 0,
+    group: {
+      division: false,
+      name: "工場群",
+      children: [0, 1, 2],
+      manager: null,
+    },
+  });
+  const job = {
+    type: "assign",
+    index: 1,
+    task: { role: 1, item: 0, label: "生産" },
+  };
+  g = apply(g, job);
+  const empty = apply(g, {
+    type: "team",
+    role: 1,
+    index: 1,
+    name: "工場1",
+    ids: [],
+  });
+  assert.equal(empty.units[1].task, null);
+  assert.throws(() => apply(empty, job), /配属/);
+  assert.equal(g.units[1].task.item, 0);
+  const moved = apply(g, { type: "person", id: 1, action: "異動", value: 2 });
+  assert.equal(moved.units[1].task, null);
+  const deleted = apply(g, { type: "deleteTeam", index: 1 });
+  assert.deepEqual(deleted.economy.groups[0].children, [0, 1]);
+  assert.equal(deleted.units[1].name, "工場2");
+  assert.equal(deleted.people[1].unit, null);
+  assert.ok(deleted.people[1].hired);
+  assert.equal(g.people[1].unit, "工場1");
+  assert.deepEqual(g.economy.groups[0].children, [0, 1, 2]);
+});

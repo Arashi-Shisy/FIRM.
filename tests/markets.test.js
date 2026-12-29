@@ -59,8 +59,9 @@ test("旧6社の自社製品と割当・在庫を維持して週送りできる"
     qty: 5,
   });
   g.units = [
+    { ids: [0], role: 1, task: { item: 23 } },
+    { ids: [1], role: 3, task: { list: [5, 23] } },
     { ids: [], role: 1, task: { item: 23 } },
-    { ids: [], role: 3, task: { list: [5, 23] } },
   ];
   g.companies = "東都物産 北辰商事 青葉産業 大和流通 中央貿易 京浜商会"
     .split(" ")
@@ -76,6 +77,8 @@ test("旧6社の自社製品と割当・在庫を維持して週送りできる"
   assert.equal(loaded.items[25].name, "自社機");
   assert.equal(loaded.units[0].task.item, 25);
   assert.deepEqual(loaded.units[1].task.list, [5, 25]);
+  assert.equal(loaded.units[2].task, null);
+  loaded.units[1].task = null; // 販売せずに在庫の評価額を確認する
   advance(loaded);
   assert.ok(loaded.items[25].value < 25);
   assert.equal(loaded.items[25].qty, 5);

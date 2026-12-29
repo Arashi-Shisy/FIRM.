@@ -1,11 +1,12 @@
 ﻿import { A, invest, openBook, playerBook, playerPost } from "./accounting";
 import { upgradeMarkets, upgradeCatalog } from "./exchange";
-import { join, personnel, organize, type Action } from "./careers";
+import { syncStaff, join, personnel, organize, type Action } from "./careers";
 import { managerOf, initialize, ipo, type Group } from "./economy";
 import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
 import { canTrade } from "./partners";
 export function assign(g: Game, u: Unit, t: Task) {
+  if (!u.ids.length) throw Error("先にメンバーを配属してください");
   if (u.task) throw Error("先に割当を解除してください");
   if (t.role !== u.role) throw Error("部門が異なります");
   if (t.role === 2 && t.buy && g.items[t.item].own)
@@ -36,6 +37,7 @@ export type Command =
   | { type: "bank"; amount: number }
   | { type: "team"; index?: number; name: string; role: Role; ids: number[] }
   | { type: "assign"; index: number; task: Task }
+  | { type: "deleteTeam"; index: number }
   | { type: "release"; index: number };
 export function apply(state: Game, c: Command): Game {
   const g: Game = {
@@ -140,10 +142,28 @@ export function apply(state: Game, c: Command): Game {
     case "assign":
       assign(g, g.units[c.index], c.task);
       break;
+    case "deleteTeam": {
+      const unit = g.units[c.index];
+      if (!unit) throw Error("ユニットが見つかりません");
+      g.people = state.people.slice();
+      for (const id of unit.ids)
+        g.people[id] = { ...state.people[id], unit: null };
+      g.units.splice(c.index, 1);
+      g.economy.groups = state.economy.groups.map((a) =>
+        a.division
+          ? a
+          : {
+              ...a,
+              children: a.children
+                .filter((id) => id !== c.index)
+                .map((id) => (id > c.index ? id - 1 : id)),
+            },
+      );
+      break;
+    }
     case "team": {
       const u = c.index == null ? undefined : g.units[c.index];
       if (
-        !c.ids.length ||
         new Set(c.ids).size !== c.ids.length ||
         c.ids.some(
           (id) =>
@@ -166,6 +186,7 @@ export function apply(state: Game, c: Command): Game {
         u.name = name;
         u.ids = c.ids;
       } else g.units.push({ role: c.role, name, ids: c.ids });
+      syncStaff(u ?? g.units.at(-1)!);
       c.ids.forEach((id) => {
         if (g.economy.profiles[id].career.length >= 40)
           g.economy.profiles[id].career.splice(1, 1);
@@ -189,7 +210,10 @@ export function restore(value: unknown): Game {
   )
     throw Error("セーブデータを読み込めません");
   g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;
-  for (const u of g.units) if (u.task) u.task.role = u.role;
+  for (const u of g.units) {
+    syncStaff(u);
+    if (u.task) u.task.role = u.role;
+  }
   if (!g.economy) {
     upgradeCatalog(g);
     return initialize(g);

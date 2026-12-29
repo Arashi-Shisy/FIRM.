@@ -166,6 +166,25 @@ try {
   await p.getByLabel("比較企業", { exact: true }).selectOption({ label: name });
   await click("期末現金残高");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("ユニット");
+  await click("編成");
+  await p.locator("dialog input:checked").first().uncheck();
+  await click("編成を更新");
+  assert.ok(
+    await p
+      .getByRole("button", { name: "割当", exact: true })
+      .first()
+      .isDisabled(),
+  );
+  const count = await p
+    .getByRole("button", { name: "編成", exact: true })
+    .count();
+  await click("削除");
+  await click("削除する");
+  assert.equal(
+    await p.getByRole("button", { name: "編成", exact: true }).count(),
+    count - 1,
+  );
   assert.deepEqual(errors, []);
 } finally {
   await server.close();

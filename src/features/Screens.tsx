@@ -79,12 +79,16 @@ function Units() {
           u.status || "待機中",
           <>
             <button
-              className={u.task ? "" : "primary"}
+              disabled={!u.ids.length}
+              className={u.task || !u.ids.length ? "" : "primary"}
               onClick={() => open({ kind: u.task ? "release" : "task", index })}
             >
               {u.task ? "解除" : "割当"}
             </button>
             <button onClick={() => open({ kind: "team", index })}>編成</button>
+            <button onClick={() => open({ kind: "deleteTeam", index })}>
+              削除
+            </button>
           </>,
         ])}
       />

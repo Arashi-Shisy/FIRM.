@@ -1,4 +1,4 @@
-﻿import type { Game } from "./types";
+﻿import type { Game, Unit } from "./types";
 import { roles, random } from "./catalog";
 import {
   managerOf,
@@ -13,11 +13,17 @@ function log(g: Game, id: number, event: string) {
     g.economy.profiles[id].career.splice(1, 1);
   g.economy.profiles[id].career.push("第" + g.week + "週 " + event);
 }
+export function syncStaff(u: Unit) {
+  if (!u.ids.length) {
+    u.task = null;
+    u.status = "人員不足";
+  } else if (u.status === "人員不足") u.status = "待機中";
+}
 function detach(g: Game, id: number) {
   for (const u of g.units)
     if (u.ids.includes(id)) {
       u.ids = u.ids.filter((x) => x !== id);
-      if (!u.ids.length) u.status = "人員不足";
+      syncStaff(u);
     }
   const office = managerOf(g, id);
   if (office) office.manager = null;
@@ -78,10 +84,12 @@ export function personnel(g: Game, id: number, action: Action, value: number) {
       p.satisfaction = clamp(p.satisfaction - 10);
       break;
     case "異動":
+      if (g.units[value]?.ids.includes(id)) return;
       detach(g, id);
       if (value >= 0) {
         const u = g.units[value];
         u.ids.push(id);
+        syncStaff(u);
         person.unit = u.name;
         p.job = u.role;
       }

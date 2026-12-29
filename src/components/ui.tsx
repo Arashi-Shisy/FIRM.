@@ -1,4 +1,4 @@
-import {
+﻿import {
   useRef,
   useId,
   useEffect,
@@ -56,6 +56,7 @@ export type Popup = {
     | "team"
     | "task"
     | "pick"
+    | "deleteTeam"
     | "release"
     | "loan"
     | "repay"
