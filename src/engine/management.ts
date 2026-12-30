@@ -33,7 +33,7 @@ export const scale = (plants: number) =>
       : plants >= 2
         ? "中小企業"
         : "零細企業";
-const policies: Record<
+export const policies: Record<
   string,
   {
     focus: number;
@@ -464,25 +464,17 @@ function adjustOperations(
     if (!market) continue;
     const shortage = market.demand > market.supply;
     const lines = linesBySku.get(t.item)!;
-    const buffer = tight
-      ? 1
-      : style === "成長投資" || style === "価格競争"
-        ? 4
-        : 2;
-    const internal = inputs.get(id) ?? 0;
-    const goal = Math.max(
-      internal,
-      buffer + 2,
-      Math.ceil((sold + buffer * lines) * (tight ? 1 : 1.6)),
+    const plan = productionTargets(
+      style,
+      tight,
+      sold,
+      stock,
+      lines,
+      inputs.get(id) ?? 0,
+      shortage,
     );
-    t.stock = Math.min(999, goal);
-    t.target =
-      stock >= goal
-        ? 0
-        : Math.min(
-            999,
-            Math.ceil((sold + internal) / lines) + buffer + (shortage ? 2 : 0),
-          );
+    t.stock = plan.goalStock;
+    t.target = plan.target;
     surplus ||= !t.target;
     busy ||=
       shortage &&
@@ -654,8 +646,7 @@ function promote(
   if (team?.task && !(team.task.role === 5 && finished(team.task))) return;
   const growth = style === "成長投資",
     channel = style === "販路重視";
-  const budget = channel ? 12 : growth ? 9 : style === "堅実経営" ? 3 : 5;
-  const duration = channel || growth ? 13 : 6;
+  const { budget, duration } = campaignTerms(style);
   if (
     spare < (budget + g.economy.wage) * duration * 2 ||
     (!growth && profit <= 0)
@@ -706,4 +697,42 @@ function promote(
     team.task = null;
     assign(g, team, task);
   } else if (channel || growth || spare > 2000) launch(c, pool, [task]);
+}
+
+export function productionTargets(
+  style: string,
+  tight: boolean,
+  sold: number,
+  stock: number,
+  lines: number,
+  internal: number,
+  shortage: boolean,
+) {
+  const buffer = tight
+    ? 1
+    : style === "成長投資" || style === "価格競争"
+      ? 4
+      : 2;
+
+  const goal = Math.max(
+    internal,
+    buffer + 2,
+    Math.ceil((sold + buffer * lines) * (tight ? 1 : 1.6)),
+  );
+  const goalStock = Math.min(999, goal);
+  const target =
+    stock >= goal
+      ? 0
+      : Math.min(
+          999,
+          Math.ceil((sold + internal) / lines) + buffer + (shortage ? 2 : 0),
+        );
+  return { goalStock, target };
+}
+export function campaignTerms(style: string) {
+  const growth = style === "成長投資",
+    channel = style === "販路重視";
+  const budget = channel ? 12 : growth ? 9 : style === "堅実経営" ? 3 : 5;
+  const duration = channel || growth ? 13 : 6;
+  return { budget, duration };
 }

@@ -4,6 +4,14 @@ import { cashPlan } from "../engine/accounting";
 import { visible } from "../engine/economy";
 import { facility, holdings, estimate, packageFor } from "../engine/facilities";
 import { offers } from "../engine/partners";
+import { productionPlan } from "../engine/planning";
+import { budgets, direction } from "../engine/design";
+import {
+  policies,
+  productionTargets,
+  campaignTerms,
+} from "../engine/management";
+import { requirement, keyFor } from "../engine/facilities";
 import { roles } from "../engine/catalog";
 import type { briefing } from "./briefing";
 export function expression(r: ReturnType<typeof briefing>[number]) {
@@ -23,6 +31,15 @@ export function expression(r: ReturnType<typeof briefing>[number]) {
 }
 const fmt = (n: number) =>
   n.toLocaleString("ja-JP", { maximumFractionDigits: 1 });
+
+function finances(g: Game) {
+  const plan = cashPlan(g);
+  const reserve =
+    (plan.wages + plan.maintenance + plan.interest) * policies.販路重視.reserve;
+  const spare = Math.min(g.cash, plan.forecast - reserve);
+  const profit = g.history.slice(-13).reduce((n, r) => n + r.net, 0);
+  return { ...plan, reserve, spare, profit, tight: spare < 100 };
+}
 export function hiring(
   g: Game,
   pay: number,
@@ -30,7 +47,17 @@ export function hiring(
   id?: number,
   job = 1,
 ) {
-  const w = g.economy.wage;
+  const f = finances(g),
+    w = g.economy.wage;
+  const offer = Math.ceil(
+    Math.max(g.industrial ? 5 : 1, w, id == null ? 0 : pay),
+  );
+  const openings = g.units.filter((u) => u.vacancy || !u.ids.length).length;
+  const people = Math.min(
+    Math.floor(f.spare / (10 * Math.max(pay, offer))),
+    id == null ? Math.max(1, openings) : 1,
+    100,
+  );
   const level = id == null ? null : visible(g, id, job);
   return (
     (id == null
@@ -50,8 +77,11 @@ export function hiring(
     "人なら週" +
     fmt(pay * count) +
     "万円の増額です。週末の簡易予測" +
-    fmt(cashPlan(g).forecast) +
-    "万円と比べ、固定費を抑えるなら段階採用も考えましょう。"
+    fmt(f.forecast) +
+    "万円。" +
+    (people < 1 || offer > 100
+      ? "10週分の給与を確保できる条件まで採用は見送りましょう。"
+      : `相場と空き枠から週給${offer}万円（年俸${offer * 52}万円）、${people}人を目安に、増員分も10週分確保しましょう。`)
   );
 }
 export function productTip(g: Game, id: number) {
@@ -80,7 +110,26 @@ export function productTip(g: Game, id: number) {
 export function investmentTip(g: Game, key: string) {
   const a = holdings(g.book).get(key),
     s = packageFor(key);
+  const need = requirement(g, key),
+    f = finances(g);
+  const idle =
+    !need && !g.units.some((u) => keyFor(g, u.task ?? u.vacancy) === key);
+  const action =
+    a && idle
+      ? "割当予定がないため維持費を減らす縮小案を推奨します。"
+      : need > (a?.capacity ?? 0) &&
+          f.spare >= s.cost &&
+          (!a ||
+            (a.used >= a.capacity * 0.75 &&
+              a.capacity < 990 &&
+              f.profit > 0 &&
+              f.spare > 520))
+        ? "必要枠が保有枠を超えています。小型1基の増設を検討しましょう。"
+        : a
+          ? "現状維持を推奨します。増設は枠不足・稼働率75%以上・黒字・資金余力が揃ってからです。"
+          : "必要枠と購入余力が揃うまで取得は見送りましょう。";
   return (
+    action +
     key +
     "の" +
     (a?.capacity
@@ -111,21 +160,47 @@ export function assignmentTip(
       ? g.items.findIndex((x) => x.name === p.category && !x.own)
       : id,
     m = g.economy.markets[base];
-  const cash = cashPlan(g).forecast;
-  if (role === 5)
-    return mode === 2
-      ? "IRは一度限り。5万円を超えても効果は増えません。決算の内容と市場の期待を照らしましょう。"
-      : "予算は合計" +
-          fmt(budget * duration) +
-          "万円。企業ブランドは" +
-          g.brand +
-          "点です。" +
-          (mode === 0
-            ? (p ? "認知度は" + awareness(p) + "点。" : "") +
-              "製品の認知が高いほど上積みは小さくなります。在庫も確認しましょう。"
-            : "企業認知度は" +
-              Math.round(fame(g)) +
-              "点です。信頼を築くには品質と安定供給も必要です。");
+
+  const f = finances(g),
+    cash = f.forecast;
+  if (role === 3) {
+    const x = g.items
+      .filter((x) => !x.mat && x.qty && x.life?.salesEnd == null)
+      .sort((a, b) => (b.weekly?.sold ?? 0) - (a.weekly?.sold ?? 0))[0];
+    if (!x) return "販売できる在庫がないので品揃えの拡大は見送りましょう。";
+    const sold = x.weekly?.sold ?? 0;
+    const discount = f.tight || x.qty! > 2 * Math.max(1, sold);
+    const rate = discount ? policies.価格競争.rate : policies.販路重視.rate;
+    const price =
+      x.life?.price ||
+      Math.round((Math.max(x.price, x.cost ?? 0) * rate) / 100);
+    return `販売枠を分散させず、まず${x.name}を主力に。直近販売${sold}個、在庫${x.qty}個なので${discount ? "換金を優先し" : "標準案は"}倍率${rate}%、約${fmt(price)}万円/個が目安です。直販価格が優先されます。`;
+  }
+  if (role === 5) {
+    if (mode === 2)
+      return !g.economy.listed || f.spare < 5
+        ? "上場と資金余力を確認するまでIRは見送りましょう。"
+        : "IRは今回限り5万円を推奨します。増額しても効果は増えません。";
+    const current = `入力予算は合計${fmt(budget * duration)}万円。`;
+    const growth = f.profit > 0 && m?.demand > m?.supply;
+    const ad = campaignTerms(growth ? "成長投資" : "堅実経営");
+    const brand = mode === 1;
+    const score = brand ? Math.round(fame(g)) : p ? awareness(p) : 0;
+    if (!brand && (!p?.qty || !m?.demand || p.life?.salesEnd != null))
+      return (
+        current + "在庫と市場需要が確認できるまで製品広告は見送りましょう。"
+      );
+    if (score >= (brand ? 60 : 70))
+      return (
+        current + `認知度が${score}点と高く、上積みが小さいので見送りましょう。`
+      );
+    if (f.spare < (ad.budget + g.economy.wage) * ad.duration * 2)
+      return current + "人件費を含む資金余力が乏しく、広告は見送りましょう。";
+    return (
+      current +
+      `${brand ? "企業全体" : p.name}は認知度${score}点で伸びしろがあります。${growth ? "供給不足で黒字のため成長案は" : "慎重案は"}週${ad.budget}万円で${ad.duration}週。実施後に売上を比べましょう。`
+    );
+  }
   if (!p) return "品目を選ぶと市場の状況を確認できます。";
   if (role === 0 && spec) {
     const q = (m?.products ?? [])
@@ -133,10 +208,23 @@ export function assignmentTip(
       .map((x) => x.performance)
       .sort((a, b) => a - b);
     const mid = Math.floor(q.length / 2);
+    const median = (q[mid] + q[Math.floor((q.length - 1) / 2)]) / 2;
+    const low =
+      f.tight || spec.weeks * spec.fee > f.spare || m?.average < p.price;
+    const rule = low
+      ? policies.価格競争
+      : q.length && spec.q < median
+        ? policies.技術重視
+        : policies.成長投資;
+    const d = budgets[rule.effort];
+    const advice =
+      f.spare < spec.weeks * d.fee
+        ? "現案の期間では余力が足りず、着手は見送りましょう。"
+        : `${low ? "価格を抑えやすくするため" : rule.focus ? "競合性能に近づけるため" : "まずは性能と価格の両立を狙い"}${direction(rule.focus)}（配分${rule.focus}）、${d.name}・週${d.fee}万円を目安に再試算しましょう。`;
     return (
       (q.length
         ? "他社の店頭掲載性能の中央値は" +
-          fmt((q[mid] + q[Math.floor((q.length - 1) / 2)]) / 2) +
+          fmt(median) +
           "点、市場参考単価は" +
           fmt(m.average) +
           "万円。"
@@ -149,52 +237,92 @@ export function assignmentTip(
       fmt(spec.weeks * spec.fee) +
       "万円、週末予測は開発費を引く前で" +
       fmt(cash) +
-      "万円です。"
+      "万円です。" +
+      advice
     );
   }
-  if (role === 3)
-    return "店頭枠は全商品で共有します。品揃えを増やす前に主力品の在庫と直販価格を確認しましょう。";
-  if (role === 1 && n === 0)
-    return "週産上限が0なので計画休止です。再開時は在庫と既存の卸売契約を確認しましょう。";
-  if (role === 2 && (!price || !n))
-    return "先方の見積もりと数量が揃うまでは、取引額を試算できません。";
+
+  if (role === 0) return "開発の予測が出てから配分を比較しましょう。";
+  const plan = productionPlan(g),
+    stock = p.qty ?? 0,
+    sold = p.weekly?.sold ?? 0;
+  const committed = plan.sales.get(id) ?? 0;
+  const need = plan.needs.get(id) ?? 0;
   const qty = Math.max(1, Math.floor(n || 1));
   const cost = estimate(g, id, qty).total;
-  if (role === 2)
-    return (
-      "市場参考" +
-      (m ? fmt(m.average) + "万円" : "値なし") +
-      (term ? "、提示" : "、参考交渉単価") +
-      price +
-      "万円×週" +
-      qty +
-      "個" +
-      (term ? "×" + term + "週" : "") +
-      "を全量履行すると" +
-      fmt(price * qty * (term || 1)) +
-      "万円。" +
-      (buy
-        ? "同量の内製試算は人件費・設備費込みで" +
-          fmt(cost) +
-          "万円/個。継続なら相手の履行率も確認しましょう。"
-        : "在庫" +
-          (p.qty ?? 0) +
-          "個。週産と既存の契約分を引き合わせ、欠品を避けましょう。")
+  if (role === 2) {
+    if (!price || !n)
+      return "見積もりと希望数量を確認するまで契約は見送りましょう。";
+    const current = `提示${price}万円×週${qty}個×${term || 1}週で${fmt(price * qty * (term || 1))}万円。`;
+    const room = buy
+      ? Math.min(
+          Math.floor(f.spare / price),
+          need - stock - (plan.buys.get(id) ?? 0),
+        )
+      : stock - committed;
+    const volume = Math.min(qty, room);
+    const comparison = buy ? `同量の内製は約${fmt(cost)}万円/個。` : "";
+    if (volume < 1)
+      return (
+        current +
+        comparison +
+        (buy
+          ? "追加需要と資金余力が確認できるまで仕入れは見送りましょう。"
+          : "既存契約後の在庫に余裕がなく、新規販売は見送りましょう。")
+      );
+    const partner = offers(g, id, buy, 60, volume).find(
+      (o) =>
+        o.accepted &&
+        o.capacity >= volume &&
+        (!buy || o.price * volume <= f.spare),
     );
-  const quote = offers(g, base, true, 60, qty)[0];
+    if (!partner)
+      return (
+        current +
+        comparison +
+        "全量を扱える候補が未確認です。数量を減らして再見積もりしましょう。"
+      );
+    if (!buy && partner.price <= (p.cost ?? cost))
+      return current + "参考単価が原価以下なので契約は見送りましょう。";
+    const stable =
+      !f.tight &&
+      partner.history > 0 &&
+      (buy
+        ? need >= volume && partner.price < cost
+        : (p.weekly?.made ?? 0) >= committed + volume);
+    return (
+      current +
+      comparison +
+      `能力60の参考候補は${partner.name}、単価${partner.price}万円で週${volume}個。${stable ? "取引実績があり、継続できれば13週を検討しましょう。" : "履行を確かめるまでスポットを推奨します。"}`
+    );
+  }
   const cap = holdings(g.book).get(facility(p))?.capacity ?? 0;
+  const lines = Math.max(
+    1,
+    g.units.filter(
+      (u) => u.task?.role === 1 && u.task.item === id && u.ids.length,
+    ).length,
+  );
+  const shortage = m?.demand > m?.supply;
+  const target = productionTargets(
+    shortage && f.profit > 0 ? "成長投資" : "堅実経営",
+    f.tight,
+    Math.max(sold, committed),
+    stock,
+    lines,
+    Math.max(0, need - committed),
+    shortage,
+  );
+  const limit = stock >= target.goalStock ? 0 : Math.min(cap, target.target);
+  const quote = p.own
+    ? undefined
+    : offers(g, id, true, 60, qty).find((o) => o.capacity >= qty && o.accepted);
+  const sourcing = quote
+    ? `外製は能力60で${quote.price}万円/個。${quote.price < cost || cap < qty ? "費用か設備枠の面で外製を優先。" : "単価と設備枠から内製を優先。"}`
+    : "同一品の外製条件は未確認です。";
   return (
-    "週" +
-    qty +
-    "個で内製は約" +
-    fmt(cost) +
-    "万円/個。" +
-    (quote
-      ? "能力60での仕入参考は" + quote.price + "万円。"
-      : "仕入の比較先は未確認です。") +
-    "設備枠は全社で週" +
-    cap +
-    "個。" +
+    (n === 0 ? "入力は計画休止です。" : "") +
+    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!cap ? "設備がなく内製は見送りましょう。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製は約${fmt(cost)}万円/個。${sourcing}` +
     productTip(g, id)
   );
 }
@@ -223,12 +351,23 @@ export function screenTip(g: Game, page: number) {
 }
 
 export function bankTip(g: Game, change: number) {
-  const plan = cashPlan(g);
+  const plan = finances(g);
+  const rate = (g.economy.rate - 3 * g.economy.bank) / 10000;
+  const gap = plan.reserve - plan.forecast;
+  const loan = Math.min(
+    5000 - g.debt,
+    Math.max(0, Math.ceil((gap + g.debt * rate - plan.interest) / (1 - rate))),
+  );
+  const advice =
+    gap > 0
+      ? `固定費10週分の確保には追加借入${loan}万円が目安です。${loan + g.debt >= 5000 ? "融資枠いっぱいなので投資は見送りましょう。" : ""}`
+      : `追加借入は見送り、固定費10週分を残した投資余力は最大${fmt(Math.max(0, plan.spare))}万円です。`;
   const interest = Math.ceil(
     ((g.debt + change) * (g.economy.rate - 3 * g.economy.bank)) / 10000,
   );
   const remaining = plan.forecast + change + plan.interest - interest;
   return (
+    advice +
     "この条件で週の利息は" +
     fmt(interest) +
     "万円。週末の簡易予測は" +
