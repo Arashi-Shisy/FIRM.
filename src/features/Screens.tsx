@@ -411,7 +411,7 @@ export function Screens({ page }: { page: number }) {
             <ProductMarkets advising={pane === 0} />
           </div>
           <div className="pane" hidden={pane !== 1}>
-            <Panel title="品目別の取引先　｜　参考単価（万円 / 個）・能力60の推計（確約なし）">
+            <Panel title="品目別の取引先　｜　参考単価（万円 / 個）・数量推計（能力60）・担当配置（確約なし）">
               <div className="partner-list">
                 <Directory
                   memoryKey="items"

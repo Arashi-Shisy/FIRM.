@@ -133,7 +133,7 @@ export function buyCost(
   const candidates = quoted
     ? [quoted]
     : offers(g, id, true, staff.ability, volume).filter(
-        (q) => q.accepted && q.capacity > 0,
+        (q) => q.accepted && q.capacity > 0 && q.staffing.candidates > 0,
       );
   const sorted = [...candidates].sort(
     (a, b) => a.price - b.price || b.capacity - a.capacity,

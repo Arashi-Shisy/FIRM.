@@ -516,3 +516,54 @@ test("週次処理は契約の登録順にかかわらず商社の入荷後に�
     [incoming.id, outgoing.id],
   );
 });
+
+test("取引先の配置と数量推計を分離し、欠員・契約専任・待機を区別する", async () => {
+  const { tradeStaffing, staffingRecord } =
+    await import("../src/engine/partners.ts");
+  const g = restore(initial);
+  const b = g.economy.firms[primary].business;
+  const sales = b.units.filter(
+    (u) => u.role === 2 && (u.inbound === 0 || u.task?.item === 0),
+  );
+  assert.ok(sales.some((u) => u.ids.length));
+  const before = offers(g, 0, true).find((q) => q.company === primary);
+  assert.ok(before.staffing.candidates > 0);
+  // The factory keeps its production lines and stock. Only sales desks lose staffing.
+  for (const u of b.units.filter((u) => u.role === 2)) u.ids = [];
+  const empty = offers(g, 0, true).find((q) => q.company === primary);
+  assert.equal(empty.capacity, before.capacity);
+  assert.equal(empty.price, before.price);
+  assert.equal(empty.staffing.candidates, 0);
+  assert.ok(empty.staffing.vacant > 0);
+  assert.match(staffingRecord(empty.staffing), /新規取引候補なし/);
+
+  const members = g.economy.profiles.flatMap((p, i) =>
+    p.employer === primary ? [i] : [],
+  );
+  const dedicated = sales[0];
+  dedicated.ids = [members[0]];
+  dedicated.task = {
+    role: 2,
+    item: 0,
+    buy: false,
+    count: 8,
+    company: 1,
+    contractId: 123,
+  };
+  b.units.push({ role: 2, name: "待機", ids: [members[1]] });
+  const ready = tradeStaffing(g, 0, primary, true);
+  assert.equal(ready.locked, 1);
+  assert.equal(ready.staffed, 1);
+  assert.equal(ready.idle, 1);
+  assert.equal(ready.candidates, 1);
+  assert.match(staffingRecord(ready), /契約専任1組/);
+  delete dedicated.task.contractId;
+  assert.equal(tradeStaffing(g, 0, primary, true).candidates, 2);
+  const copy = structuredClone(g);
+  offers(g, 0, true);
+  assert.deepEqual(g, copy);
+  // Sales and procurement are separately measured.
+  const buyer = offers(g, 0, false)[0];
+  assert.equal(buyer.staffing.role, 6);
+  assert.match(staffingRecord(buyer.staffing), /先方調達/);
+});

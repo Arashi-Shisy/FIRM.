@@ -97,3 +97,18 @@ test("不完全な見積と既存契約では断定しない", () => {
   });
   assert.match(sourcingRecommendation(d, g.cash), /既存の仕入契約/);
 });
+
+test("供給見込みがあっても営業担当不在の会社は外部調達総コストの候補から除く", async () => {
+  const { offers } = await import("../src/engine/partners.ts");
+  const g = restore(initial);
+  const id = 0;
+  const providers = offers(g, id, true);
+  assert.ok(providers.some((q) => q.capacity > 0 && q.staffing.candidates > 0));
+  for (const q of providers)
+    for (const u of g.economy.firms[q.company].business.units)
+      if (u.role === 2) u.ids = [];
+  assert.ok(offers(g, id, true).some((q) => q.capacity > 0));
+  const cost = buyCost(g, id, 1);
+  assert.equal(cost.covered, 0);
+  assert.equal(cost.total, undefined);
+});

@@ -1,5 +1,6 @@
 ﻿import { indexFor } from "./indexes";
 import { groups } from "./catalog";
+import { isTrade } from "./types";
 import { negotiate } from "./exchange";
 import type { Game, Item } from "./types";
 
@@ -55,6 +56,77 @@ export function canTrade(g: Game, item: number, company: number, buy: boolean) {
     return indexFor(g).sellers[id].includes(company);
   return (buy ? c.makes : c.buys)?.includes(id) ?? handles(c.name, p, buy);
 }
+// Public staffing snapshot, separate from estimated physical supply/demand.
+export function tradeStaffing(
+  g: Game,
+  category: number,
+  company: number,
+  buy: boolean,
+) {
+  const role = buy ? 2 : 6;
+  const b = g.economy.firms[company]?.business;
+  const lookup = indexFor(g);
+  let assigned = 0,
+    staffed = 0,
+    people = 0,
+    vacant = 0;
+  let idle = 0,
+    locked = 0,
+    candidates = 0;
+  for (const u of b?.units ?? []) {
+    if (u.role !== role) continue;
+    const task = u.task ?? u.vacancy;
+    const p = isTrade(task)
+      ? (b!.inventory[task.item] ?? g.items[task.item])
+      : undefined;
+    const item = isTrade(task)
+      ? p?.own
+        ? lookup.categories.get(p.category!)
+        : task.item
+      : u.inbound;
+    const count = u.ids.filter((id) => {
+      const profile = g.economy.profiles[id];
+      return (
+        profile?.employer === company && !profile.retired && !g.people[id].hired
+      );
+    }).length;
+    if (item == null && !task && !u.vacancy && u.inbound == null) {
+      // NPC counterpart() can use an unassigned, staffed desk.
+      if (count) {
+        idle++;
+        candidates++;
+      }
+      continue;
+    }
+    if (item !== category) continue;
+    assigned++;
+    if (!count) {
+      vacant++;
+      continue;
+    }
+    staffed++;
+    people += count;
+    // Existing owned contracts reserve that desk; other contracts and earlier
+    // trades may also consume candidates' points in the coming week.
+    if (isTrade(u.task) && u.task.contractId) locked++;
+    else if (!isTrade(u.task) || u.task.count > 0) candidates++;
+  }
+  return {
+    role,
+    assigned,
+    staffed,
+    people,
+    vacant,
+    idle,
+    locked,
+    candidates,
+  };
+}
+
+export function staffingRecord(s: ReturnType<typeof tradeStaffing>) {
+  const name = s.role === 2 ? "先方営業" : "先方調達";
+  return `${name} ${s.staffed}/${s.assigned}組（${s.people}人・欠員${s.vacant}組）｜${s.candidates ? "新規取引候補" + s.candidates + "組" : "新規取引候補なし"}${s.idle ? "・待機" + s.idle + "組" : ""}${s.locked ? "・契約専任" + s.locked + "組" : ""}`;
+}
 export function offers(
   g: Game,
   item: number,
@@ -79,6 +151,7 @@ export function offers(
       company,
       name: g.companies[company].name,
       ...negotiate(g, { item, company, buy, count, margin }, skill),
+      staffing: tradeStaffing(g, id, company, buy),
     }))
     .sort((a, b) =>
       buy
@@ -90,5 +163,5 @@ export function offers(
 }
 
 export function tradingRecord(o: ReturnType<typeof offers>[number]) {
-  return `安定性${o.stability == null ? "実績不足" : o.stability + "%"}（13週中${o.sample}週）・契約履行${o.fulfillment == null ? "実績なし" : o.fulfillment + "%"}・品質${o.quality}・信用${o.credit}・自社取引${o.history}件`;
+  return `安定性${o.stability == null ? "実績不足" : o.stability + "%"}（13週中${o.sample}週）・契約履行${o.fulfillment == null ? "実績なし" : o.fulfillment + "%"}・品質${o.quality}・信用${o.credit}・自社取引${o.history}件 ｜ ${staffingRecord(o.staffing)}`;
 }

@@ -363,12 +363,13 @@ export function assignmentTip(
       );
     const trade = draft && isTrade(draft.task) ? draft.task : undefined;
     const bound = trade?.priceLimit;
-    const options = offers(g, id, buy, ability, volume, trade?.margin).filter(
+    const matching = offers(g, id, buy, ability, volume, trade?.margin).filter(
       (o) =>
         o.accepted &&
         (bound == null || (buy ? o.price <= bound : o.price >= bound)) &&
         (!buy || o.price * volume <= f.spare),
     );
+    const options = matching.filter((o) => o.staffing.candidates > 0);
     options.sort(
       (a, b) => Math.min(volume, b.capacity) - Math.min(volume, a.capacity),
     );
@@ -379,7 +380,9 @@ export function assignmentTip(
       return (
         current +
         comparison +
-        `週${volume}個が上限ですが、条件に合う取引余力が未確認です。スポットで様子を見ましょう。`
+        (matching.some((o) => o.capacity > 0)
+          ? "数量の見込みはありますが、先方に新規取引を担当できるユニットがありません。増員・再配置を待つか、別の候補を探しましょう。"
+          : `週${volume}個が上限ですが、条件に合う取引余力が未確認です。スポットで様子を見ましょう。`)
       );
     const count = Math.min(volume, partner.capacity);
     const backup = options.find(
@@ -410,7 +413,7 @@ export function assignmentTip(
       : "補完先は未確認です。";
     return (
       current +
-      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。${sourcing}${diversify}${stable ? `安定性が高く、週${Math.max(1, Math.floor(count * 0.6))}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
+      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。先方の新規取引候補は${partner.staffing.candidates}組（確約なし）。${sourcing}${diversify}${stable ? `安定性が高く、週${Math.max(1, Math.floor(count * 0.6))}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
     );
   }
   const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;

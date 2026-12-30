@@ -151,6 +151,8 @@ try {
   assert.notEqual(backup, supplier);
   await p.fill("[name=priceLimit]", "100");
   assert.match(await p.innerText("dialog"), /安定性/);
+  assert.match(await p.innerText("dialog"), /先方営業/);
+  assert.match(await p.innerText("dialog"), /新規取引候補/);
   await sel("term", 13);
   assert.ok(+(await p.inputValue("[name=price]")) > 0);
   await sel("term", 0);

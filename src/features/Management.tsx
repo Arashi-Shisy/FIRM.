@@ -442,6 +442,12 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const [priceLimit, setPriceLimit] = useState(trade?.priceLimit);
   const company =
     candidates.find((c) => c.company === chosenCompany)?.company ??
+    candidates.find(
+      (c) => c.accepted && c.capacity >= count && c.staffing.candidates > 0,
+    )?.company ??
+    candidates.find(
+      (c) => c.accepted && c.capacity > 0 && c.staffing.candidates > 0,
+    )?.company ??
     candidates.find((c) => c.accepted && c.capacity >= count)?.company ??
     candidates.find((c) => c.accepted && c.capacity)?.company ??
     candidates[0]?.company;
@@ -1007,14 +1013,20 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           {deal && (
             <p>
               見込成約単価 {money(deal.price)} / 個　
-              {deal.accepted ? "現時点で条件適合" : "条件不一致"}
+              {!deal.accepted
+                ? "条件不一致"
+                : deal.capacity <= 0
+                  ? "数量余力未確認"
+                  : deal.staffing.candidates
+                    ? "数量・価格条件適合"
+                    : "数量・価格条件適合／先方の新規取引候補なし"}
               <br />
               管理能力 {tradePoints(skill(g, unit))}
               pt/週（商談3・契約1・スポット1社2） ・{" "}
               {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
               <br />
               {tradingRecord(deal)}
-              。推計は確約ではありません。成立時は同週移動。
+              。数量推計と担当配置は別の指標です。新規取引候補は配置時点の目安で、契約や先行取引により変動します。成立時は同週移動。
               {buy ? (
                 <>供給元の在庫・製品品質を参照</>
               ) : (
