@@ -203,7 +203,7 @@ export function UnitLink({
             <div className="tabs">
               {action("team", "編成")}
               {!!u.ids.length &&
-                (!t || (t.role !== 4 && !(t.role === 0 && t.done))) &&
+                (!t || !(t.role === 0 && t.done)) &&
                 action("task", t ? "割当を編集" : "割当")}
               {t && action("release", "解除")}
             </div>

@@ -437,6 +437,31 @@ export function weeklyNews(g: Game, staff: Int32Array) {
   if (me === g.companies.length && g.book?.failed == null)
     managementStories(g, me, add);
   edition.commit();
+  const batch = e.graduates;
+  if (batch?.week === g.week) {
+    const intake = editor(g);
+    intake.add({
+      key: "graduates:" + g.week,
+      section: "人事",
+      title:
+        2026 +
+        Math.floor(g.week / 52) +
+        "年度 新卒入社・自社 " +
+        batch.own.length +
+        "名",
+      body:
+        "世界の新卒 " +
+        batch.total +
+        "名のうち " +
+        batch.hired +
+        "名が入社。" +
+        batch.own.map((i) => g.people[i].name).join("、"),
+      people: batch.own,
+      companies: [me],
+      importance: 3,
+    });
+    intake.commit();
+  }
 }
 function productStories(
   g: Game,

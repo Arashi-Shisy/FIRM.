@@ -1,0 +1,223 @@
+import { useState } from "react";
+import { Modal, Select, useGame } from "../components/ui";
+import { roles, skill } from "../engine";
+import { minimum } from "../engine/careers";
+import { methods, recruitment, seeking, summary } from "../engine/recruitment";
+import { PersonLink } from "./Personnel";
+
+export function Recruitment({
+  index,
+  target,
+}: {
+  index: number;
+  target?: number;
+}) {
+  const { g, open, dispatch } = useGame();
+  const u = g.units[index],
+    t = u.task;
+  const c = t?.role === 4 ? t.campaign : undefined;
+  const e = g.economy;
+  const [mode, setMode] = useState(target != null ? 2 : (c?.mode ?? 0));
+  const [job, setJob] = useState(
+    target != null ? e.profiles[target].preference : (c?.job ?? 1),
+  );
+  const [chosen, choose] = useState(target ?? c?.target);
+  const [query, search] = useState("");
+  const [annual, setAnnual] = useState(
+    String(
+      (target != null ? minimum(g, target, job) + 1 : (c?.pay ?? e.wage)) * 52,
+    ),
+  );
+  const pay = Number(annual) / 52;
+  const candidates =
+    mode === 2
+      ? e.profiles.flatMap((p, i) =>
+          p.employer != null &&
+          !p.retired &&
+          !p.founder &&
+          (g.people[i].name + g.companies[p.employer].name).includes(
+            query.trim(),
+          )
+            ? [i]
+            : [],
+        )
+      : [];
+  const selected =
+    chosen != null && candidates.includes(chosen) ? chosen : undefined;
+  const applicants =
+    c?.offers.filter((i) => seeking(g, i) && minimum(g, i, c.job) <= c.pay) ??
+    [];
+  const close = () => open(null);
+  return (
+    <Modal
+      title={u.name + " ・ 採用活動"}
+      close={close}
+      ok={t ? "新しい募集を開始" : "割り当てる"}
+      submit={(f) => {
+        if (mode === 2 && selected == null)
+          throw Error("交渉相手を選択してください");
+        const task = recruitment(
+          g,
+          mode,
+          job,
+          mode === 2 ? 1 : Number(f.get("goal")),
+          pay,
+          mode === 2 ? selected : undefined,
+        );
+        dispatch({ type: t ? "editTask" : "assign", index, task });
+        close();
+      }}
+    >
+      {c && (
+        <>
+          <strong>
+            {t?.label}　年収 {c.pay * 52}万円
+          </strong>
+          <p>
+            {summary(c)}
+            {c.target != null && " ・ " + g.people[c.target].name}
+          </p>
+          {c.hires.map((i) => (
+            <PersonLink key={i} id={i} />
+          ))}
+          {c.mode === 0 && !c.result && (
+            <>
+              <h4>応募者 ・ {applicants.length}名</h4>
+              {applicants.length === 0 && (
+                <p>
+                  条件に合う応募者を探しています。他社への入社や希望条件の変更で応募を取り下げる場合があります。
+                </p>
+              )}
+              {applicants.map((i) => {
+                const p = g.people[i],
+                  a = e.profiles[i];
+                return (
+                  <div key={i} className="tabs">
+                    <PersonLink id={i} />
+                    <span>
+                      {a.age}歳 ・ 志向 {roles[a.preference]} ・{" "}
+                      {p.known
+                        ? roles[c.job] +
+                          " " +
+                          p.skills[c.job] +
+                          " / 成長性 " +
+                          a.growth
+                        : "調査中"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({ type: "hire", id: i, campaign: index })
+                      }
+                    >
+                      採用する
+                    </button>
+                  </div>
+                );
+              })}
+            </>
+          )}
+          <h4>次の募集条件</h4>
+          {!c.result && (
+            <small>
+              新しい募集を開始すると、現在の活動と応募受付を終了します。
+            </small>
+          )}
+        </>
+      )}
+      <Select
+        label="採用方法"
+        name="method"
+        options={methods}
+        value={mode}
+        onChange={setMode}
+      />
+      <Select
+        label="募集職種"
+        name="job"
+        options={roles}
+        value={job}
+        onChange={setJob}
+      />
+      {mode !== 2 ? (
+        <label>
+          目標人数
+          <input
+            name="goal"
+            type="number"
+            required
+            min={1}
+            max={100}
+            defaultValue={c?.goal ?? 1}
+          />
+        </label>
+      ) : (
+        <>
+          <label>
+            氏名・勤務先で絞り込み
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+          <label>
+            交渉相手（先頭30名）
+            <select
+              required
+              value={selected ?? ""}
+              onChange={(e) => choose(+e.target.value)}
+            >
+              <option value="" disabled>
+                指名してください
+              </option>
+              {[
+                ...new Set([
+                  ...(selected != null ? [selected] : []),
+                  ...candidates.slice(0, 30),
+                ]),
+              ].map((i) => (
+                <option key={i} value={i}>
+                  {g.people[i].name} ・{" "}
+                  {g.companies[e.profiles[i].employer!].name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selected != null && (
+            <p>
+              現年収 {g.people[selected].salary * 52}万円 ・{" "}
+              {roles[e.profiles[selected].preference]}志向
+            </p>
+          )}
+        </>
+      )}
+      <label>
+        提示年収（万円）
+        <input
+          type="number"
+          required
+          min={g.industrial ? 260 : 52}
+          max={5200}
+          step={52}
+          value={annual}
+          onChange={(e) => setAnnual(e.target.value)}
+        />
+      </label>
+      <small>
+        年収は52万円刻み ・ 週給 {Number(pay.toFixed(2))}万円 ・ 市場年収{" "}
+        {e.wage * 52}万円 ・ 採用能力 {skill(g, u)} ・ 活動費{" "}
+        {mode === 2 ? 4 : 2}万円 / 週
+      </small>
+      <p>
+        {mode === 1
+          ? "次年度第1週に一括入社。残り" +
+            (52 - ((g.week - 1) % 52)) +
+            "週。早く始めるほど他社との競争で有利です。"
+          : mode === 2
+            ? "交渉期間は4週。待遇、現職への満足度や忠誠心、企業の知名度や業績で成否が変わります。"
+            : "毎週、求職者を探索・調査します。応募者を比較して採用してください。"}
+      </p>
+    </Modal>
+  );
+}

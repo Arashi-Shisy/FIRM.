@@ -78,6 +78,7 @@ export type Popup = {
   index?: number;
   parent?: number;
   step?: Step;
+  recruitTarget?: number;
 };
 type Session = {
   g: Game;

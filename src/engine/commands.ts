@@ -1,3 +1,4 @@
+import { recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
 import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
 import { initializeStocks, stockOrder, type StockCommand } from "./stocks";
@@ -65,13 +66,24 @@ export function assign(g: Game, u: Unit, t: Task) {
     throw Error("自社製品を指定してください");
   if (t.role === 3 && !t.list.length) throw Error("商品を選択してください");
   delete u.vacancy;
-  u.task = { ...t };
+  if (t.role === 4 && t.campaign) {
+    const { mode, job, goal, pay, target } = t.campaign;
+    if (mode === 2 && (target == null || g.people[target]?.hired))
+      throw Error("他社の人材を指名してください");
+    u.task = recruitment(g, mode, job, goal, pay, target);
+  } else u.task = { ...t };
   u.status = "次週から稼働";
 }
 type LocalCommand =
   | Strategy
   | { type: "invest" }
-  | { type: "hire"; id: number; salary?: number; job?: number }
+  | {
+      type: "hire";
+      id: number;
+      campaign?: number;
+      salary?: number;
+      job?: number;
+    }
   | { type: "lender"; id: number }
   | { type: "person"; id: number; action: Action; value?: number }
   | { type: "group"; index: number; group: Group }
@@ -137,6 +149,8 @@ export function apply(state: Game, c: Command): Game {
 }
 function executeCommand(state: Game, c: Command): Game {
   if (financial(c)) return stockOrder(state, c);
+  if (c.type === "hire" && state.industrial && !seeking(state, c.id))
+    throw Error("在籍者は採用ユニットで交渉してください");
   const id = state.controlledId ?? state.companies.length;
   if (id === state.companies.length) return applyLocal(state, c);
   const f = state.economy.firms[id];
@@ -237,6 +251,28 @@ function applyLocal(state: Game, c: LocalCommand): Game {
     g.book = structuredClone(state.book ?? playerBook(state));
   switch (c.type) {
     case "hire": {
+      let offer = c;
+      if (c.campaign != null) {
+        const u = g.units[c.campaign],
+          t = u?.task;
+        if (
+          t?.role !== 4 ||
+          !t.campaign ||
+          t.campaign.mode !== 0 ||
+          t.campaign.result ||
+          !t.campaign.offers.includes(c.id) ||
+          !seeking(g, c.id)
+        )
+          throw Error("応募状況が変わりました");
+        const a = structuredClone(t.campaign);
+        offer = { ...c, job: a.job, salary: a.pay };
+        a.hires.push(c.id);
+        a.offers = a.offers.filter((i) => i !== c.id);
+        if (a.hires.length >= a.goal)
+          a.result = "採用完了 " + a.hires.length + "名";
+        u.task = { ...t, campaign: a };
+        u.status = summary(a);
+      }
       const source = g.economy.profiles[c.id].employer;
       if (source != null) {
         g.economy.firms = state.economy.firms.slice();
@@ -249,8 +285,8 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       join(
         g,
         c.id,
-        c.salary ?? g.people[c.id].salary,
-        c.job ?? g.economy.profiles[c.id].preference,
+        offer.salary ?? g.people[c.id].salary,
+        offer.job ?? g.economy.profiles[c.id].preference,
       );
       break;
     }

@@ -139,6 +139,8 @@ export function Personnel() {
           <button className="entity" onClick={() => inspect(id)}>
             <Portrait person={p} id={id} />
             {p.name}
+            {e.graduates?.own.includes(id) &&
+              " ・ " + e.profiles[id].graduation + "年度新卒"}
           </button>,
           e.profiles[id].age,
           employer(id),
@@ -427,12 +429,19 @@ export function PersonLink({ id }: { id: number }) {
   );
 }
 function Profile({ id, close }: { id: number; close: () => void }) {
-  const { g, dispatch } = useGame(),
+  const { g, dispatch, open } = useGame(),
     p = g.people[id],
     a = g.economy.profiles[id];
   const [job, setJob] = useState(a.preference),
     [unit, setUnit] = useState(-1);
   const required = minimum(g, id, job);
+  const recruiters = g.units.flatMap((u, i) =>
+    u.role === 4 &&
+    u.ids.length &&
+    (!u.task || (u.task.role === 4 && u.task.campaign?.result))
+      ? [i]
+      : [],
+  );
   const firm = a.employer == null ? undefined : g.economy.firms[a.employer];
   const units = firm?.business?.units ?? g.units;
   const groups = firm?.business?.groups ?? g.economy.groups;
@@ -458,6 +467,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         <Portrait person={p} id={id} />
         <div>
           <strong>{p.name}</strong>
+          {a.genius && p.known && " ・ 天才"}
+          {a.graduation && " ・ " + a.graduation + "年度新卒"}
           {a.employer != null ? <CompanyLink id={a.employer} /> : employer}　
           {department?.name}
           <div>
@@ -583,7 +594,29 @@ function Profile({ id, close }: { id: number; close: () => void }) {
             </>
           ) : (
             !a.retired &&
-            !a.founder && (
+            !a.founder &&
+            (a.employer != null ? (
+              <>
+                {recruiters.length ? (
+                  recruiters.map((index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => {
+                        close();
+                        open({ kind: "task", index, recruitTarget: id });
+                      }}
+                    >
+                      {g.units[index].name}で交渉条件を設定
+                    </button>
+                  ))
+                ) : (
+                  <p>
+                    ヘッドハンティングには手の空いた採用ユニットが必要です。
+                  </p>
+                )}
+              </>
+            ) : (
               <>
                 <Select
                   name="job"
@@ -602,10 +635,10 @@ function Profile({ id, close }: { id: number; close: () => void }) {
                   <span>
                     年俸 <Salary weekly={required} /> で
                   </span>
-                  {a.employer == null ? "採用" : "引き抜き"}
+                  採用
                 </button>
               </>
-            )
+            ))
           )}
         </>
       )}

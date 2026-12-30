@@ -1,3 +1,4 @@
+import { recruitingRound } from "./recruitment";
 import { staffSnapshot, weeklyNews } from "./news";
 import { cashPlan, earnings } from "./accounting";
 import { markets } from "./economy";
@@ -32,6 +33,7 @@ export function advance(g: Game) {
     stock: g.stock,
     log: active.map((u) => u.name + "　" + u.status).concat(events),
   });
+  recruitingRound(g);
   weeklyNews(g, staff);
 }
 export function nextWeek(state: Game): Game {

@@ -1,13 +1,7 @@
+import { A } from "./accounting";
 import type { Game, Unit } from "./types";
 import { roles, random } from "./catalog";
-import {
-  managerOf,
-  leadership,
-  clamp,
-  staffCount,
-  entrant,
-  type Group,
-} from "./economy";
+import { managerOf, leadership, clamp, type Group } from "./economy";
 export type Assignment = {
   from: number;
   to: number;
@@ -268,28 +262,66 @@ export function careers(g: Game) {
       ? [id]
       : [],
   );
-  e.wage = clamp(
-    (g.industrial ? 8 : 4) +
-      Math.round((48 - available.length) / 7) +
-      random(g, 3) -
-      1,
-    g.industrial ? 6 : 3,
-    g.industrial ? 12 : 9,
+  const employed = e.profiles.reduce(
+    (n, p, i) => n + Number(p.employer != null || !!g.people[i].hired),
+    0,
   );
+  const openings = e.firms.reduce(
+    (n, f) =>
+      n +
+      (f.book.failed == null
+        ? f.business!.units.filter((u) => u.vacancy).length
+        : 0),
+    0,
+  );
+  const pressure =
+    (employed * 0.1 + openings - available.length) /
+    Math.max(1, employed * 0.1);
+  const target = clamp(
+    Math.round((g.industrial ? 8 : 4) + pressure * 3),
+    g.industrial ? 6 : 3,
+    g.industrial ? 14 : 9,
+  );
+  if (g.week % 4 === 0) e.wage += Math.sign(target - e.wage);
   // Rotate first choice across employers. Unfilled jobs compete for the same pool.
   for (let offset = 0; offset < e.firms.length && available.length; offset++) {
     const company = (vacancy + offset) % e.firms.length,
       f = e.firms[company];
     if (company === g.controlledId || f.book.failed != null) continue;
     const opening = f.business!.units.find((u) => u.vacancy);
-    if (!opening && (offset || staffCount(g, company) >= f.plants * 3 + 6))
+    if (
+      !opening ||
+      f.book.balance[A.Cash] < e.wage * 8 ||
+      f.business!.units.some(
+        (u) =>
+          u.task?.role === 4 &&
+          u.task.campaign &&
+          u.task.campaign.mode !== 1 &&
+          u.task.campaign.job === opening.role &&
+          !u.task.campaign.result,
+      )
+    )
       continue;
-    const job = opening?.role ?? random(g, 6);
+    const job = opening.role;
     const score = (id: number) =>
       g.people[id].skills[job] +
       (e.profiles[id].preference === job ? 20 : 0) -
       g.people[id].salary * 4;
-    const id = available.reduce((a, b) => (score(a) >= score(b) ? a : b));
+    // Review a rotating shortlist instead of repeatedly bidding on one unaffordable person.
+    const start = (g.week * 31 + company * 17) % available.length;
+    let id = -1;
+    for (let k = 0; k < Math.min(32, available.length); k++) {
+      const j = available[(start + k) % available.length];
+      if (
+        minimum(g, j, job, company) >
+        e.wage +
+          Number((f.history.at(-1)?.profit ?? 0) > 0) +
+          Number(job === e.profiles[j].preference)
+      )
+        continue;
+      if (id < 0 || score(j) > score(id)) id = j;
+    }
+    if (id < 0) continue;
     const offer =
       e.wage +
       Number((f.history.at(-1)?.profit ?? 0) > 0) +
@@ -298,14 +330,6 @@ export function careers(g: Game) {
       join(g, id, offer, job, company);
       available.splice(available.indexOf(id), 1);
     }
-  }
-  for (
-    let n = 0;
-    n < Math.min(1 + Math.floor(e.firms.length / 20), 40 - available.length);
-    n++
-  ) {
-    entrant(g, null);
-    e.profiles.at(-1)!.age = 20;
   }
   const work = new Map<number, { u: Unit; scope: Game }>(),
     offices = new Map<number, Group>();
@@ -321,7 +345,7 @@ export function careers(g: Game) {
       const b = f.business!;
       index({ ...g, units: b.units, economy: { ...e, groups: b.groups } });
     }
-  let poached = false;
+
   for (const [id, p] of e.profiles.entries()) {
     const person = g.people[id];
     if (p.employer != null && e.firms[p.employer].book.failed != null) {
@@ -382,7 +406,7 @@ export function careers(g: Game) {
           Math.abs(difficulty - person.skills[p.job])) *
           (u ? leadership(placement!.scope, u) : 1)) /
         25;
-      if (random(g, 100) < chance) {
+      if (random(g, 100) < chance * (p.genius ? 1.8 : 1)) {
         if (office) p.management = clamp(p.management + 1);
         else person.skills[p.job] = clamp(person.skills[p.job] + 1);
         p.knowledge = clamp(p.knowledge + 1);
@@ -392,30 +416,8 @@ export function careers(g: Game) {
     const independent =
       p.experience >= 52 && p.personality === "独立型" && random(g, 500) === 0;
     const quit = p.satisfaction < 35 && random(g, 10) === 0;
-    const poach =
-      !poached &&
-      p.experience >= 13 &&
-      vacancy !== g.controlledId &&
-      e.firms[vacancy].book.failed == null &&
-      e.wage + 2 >= minimum(g, id, p.job, vacancy) &&
-      g.week % 4 === 0 &&
-      p.employer !== vacancy &&
-      random(g, 100) < 3 &&
-      e.wage +
-        2 +
-        Number(person.skills[p.job] >= 85) +
-        (fit ? 0 : 1) +
-        Number((e.firms[vacancy].history.at(-1)?.profit ?? 0) > 0) >
-        person.salary + Math.floor((p.loyalty + p.satisfaction) / 50);
-    if (!retire && !independent && !quit && !poach) continue;
+    if (!retire && !independent && !quit) continue;
     const tracked = person.hired || p.former;
-    if (poach && !retire && !independent) {
-      poached = true;
-      join(g, id, e.wage + 2, p.job, vacancy);
-      if (tracked)
-        events.push(person.name + "　" + g.companies[vacancy].name + "へ転職");
-      continue;
-    }
     const formerCompany = person.hired
       ? g.name
       : p.employer != null
@@ -431,6 +433,7 @@ export function careers(g: Game) {
     let event = "退職";
     if (retire) {
       p.retired = true;
+      e.retirees = (e.retirees ?? 0) + 1;
       event = "引退";
     } else if (independent) {
       p.founder = person.name + "企画";

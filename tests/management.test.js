@@ -15,6 +15,17 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
     old.items.map((p) => p.name),
   );
   const pay = g.people.map((p) => p.salary * 52).sort((a, b) => a - b);
+  const byAge = g.economy.profiles.map((p, i) => ({
+    ...p,
+    skill: g.people[i].skills[0],
+  }));
+  const young = byAge.filter((p) => p.age < 27),
+    senior = byAge.filter((p) => p.age >= 50);
+  const mean = (a, k) => a.reduce((v, p) => v + p[k], 0) / a.length;
+  for (const k of ["skill", "management", "knowledge"])
+    assert.ok(mean(senior, k) > mean(young, k) + 5);
+  for (const k of ["sense", "aptitude", "growth", "diligence"])
+    assert.ok(Math.abs(mean(senior, k) - mean(young, k)) < 5);
   assert.equal(pay[0], 260);
   assert.ok(pay.at(-1) >= 1000 && pay.at(-1) <= 1040);
   assert.ok(

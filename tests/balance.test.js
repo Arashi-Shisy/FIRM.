@@ -46,7 +46,8 @@ function run(initial, rate, target) {
 }
 
 test("同じ開発完了セーブから価格・週産を変え、短期と中期で利益順位が変わる", () => {
-  const g = setup(23);
+  // Recruiting changes the workforce and demand trajectory. This market crosses over between Q1 and Q2.
+  const g = setup(21);
   const lean = run(g, 145, 8),
     volume = run(g, 145, 10),
     premium = run(g, 150, 10);

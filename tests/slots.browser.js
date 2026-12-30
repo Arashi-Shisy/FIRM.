@@ -127,7 +127,11 @@ try {
   await b.click("ロードゲーム");
   await b.p.getByText(/クラウド取得失敗/).waitFor();
   down = false;
-  await b.click("同期する");
+  await b.p
+    .locator(".saveList section > div")
+    .filter({ hasText: /オート .*共同産業/ })
+    .getByRole("button", { name: "同期する" })
+    .click();
   await b.p.getByText(/クラウド取得失敗/).waitFor({ state: "hidden" });
   assert.equal(auto.revision, 4);
   await b.click(/オート .*共同産業/);

@@ -428,6 +428,39 @@ try {
   await p.keyboard.press("Escape");
   assert.equal(await p.inputValue("[aria-label=記事を検索]"), "Arc One");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("人事・採用");
+  await click("採用・経歴");
+  await click("雇用");
+  await click("組織");
+  await click("ユニット新設");
+  await sel("role", 4);
+  await p.locator("dialog [type=checkbox]").first().check();
+  await click("新設");
+  await p
+    .locator('.station[data-role="4"]')
+    .getByText("割当", { exact: true })
+    .first()
+    .click();
+  await sel("method", 1);
+  await p.getByText(/次年度第1週/).waitFor();
+  await sel("method", 2);
+  await p.getByText(/交渉期間は4週/).waitFor();
+  await sel("method", 0);
+  await p.getByLabel("提示年収（万円）").fill("780");
+  await click("割り当てる");
+  await click("次週へ");
+  await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
+  await click("組織");
+  await click("採用状況");
+  await p
+    .getByText(/累計 2万円/)
+    .last()
+    .waitFor();
+  await click("採用する");
+  await p
+    .locator("dialog")
+    .getByText(/採用完了/)
+    .waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await server.close();

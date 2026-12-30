@@ -49,7 +49,7 @@ export type Task = { label: string; item?: number } & (
       credit?: boolean;
     }
   | { role: 3; name: string; list: number[]; rate: number }
-  | { role: 4 }
+  | { role: 4; campaign?: import("./recruitment").Campaign }
   | { role: 5; mode: 0; item: number }
   | { role: 5; mode: 1 }
   | { role: 5; mode: 2; message: string }

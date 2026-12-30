@@ -1,3 +1,4 @@
+import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
 import { forecast, throughput } from "./design";
 import { A, playerPost, withdraw } from "./accounting";
@@ -180,7 +181,7 @@ export function execute(
     case 3:
       return "市場集計中";
     case 4:
-      return recruit(g, t, s);
+      return t.campaign ? progress(g, t.campaign, s) : recruit(g, t, s);
     case 5:
       return publicity(g, t, s);
   }

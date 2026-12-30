@@ -1,3 +1,4 @@
+import { Recruitment } from "./Recruitment";
 import { equipmentFor } from "../engine/planning";
 import { CompanyLink } from "./Connections";
 import {
@@ -145,6 +146,8 @@ export function Management({ popup }: { popup: Popup }) {
   const { kind, index, step } = popup,
     close = () => open(null);
   if (kind === "pick") return <Pick step={step!} />;
+  if (kind === "task" && g.units[index!].role === 4)
+    return <Recruitment index={index!} target={popup.recruitTarget} />;
   if (kind === "task") return <Assignment index={index!} step={step} />;
   if (kind === "deleteTeam") {
     const u = g.units[index!];
@@ -181,7 +184,11 @@ export function Management({ popup }: { popup: Popup }) {
         }}
       >
         {u.name} ／ {u.task?.label}
-        <p>この仕事を停止します。進行中の開発は進捗を失います。</p>
+        <p>
+          {u.task?.role === 4
+            ? "募集を終了し、応募・交渉の進捗を破棄します。採用済みの社員は残ります。"
+            : "この仕事を停止します。進行中の開発は進捗を失います。"}
+        </p>
       </Modal>
     );
   }
@@ -411,7 +418,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         };
       }
       case 4:
-        return { role, label: "候補者調査" };
+        throw Error("採用活動を設定してください");
       case 5: {
         if (mode === 0)
           return { role, mode, item, label: modes[0] + " " + p.name };
@@ -710,8 +717,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           />
         </>
       )}
-      {role === 4 &&
-        "未調査の採用候補者を毎週調査し、全6部門の能力を公開します。"}
+
       {role === 5 && (
         <>
           <Select

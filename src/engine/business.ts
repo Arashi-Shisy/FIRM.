@@ -551,7 +551,10 @@ export function operate(g: Game, week: number) {
       continue;
     }
     if (c.controller === "policy") plan(c);
-    if (a !== g && a.units.some((u) => u.task?.role === 4)) {
+    if (
+      a !== g &&
+      a.units.some((u) => u.task?.role === 4 && !u.task.campaign)
+    ) {
       const known = new Set(g.economy.firms[c.id].business!.known);
       a.people = g.people.map((p, i) => ({
         ...p,

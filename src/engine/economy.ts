@@ -22,10 +22,16 @@ export interface Economy {
   exchange?: Stock[];
   announcement?: { message: string; impact: number };
   groups: Group[];
-  profiles: ReturnType<typeof profile>[];
+  profiles: (ReturnType<typeof profile> & {
+    genius?: boolean;
+    graduation?: number;
+  })[];
   firms: ReturnType<typeof firm>[];
   demand: number;
   wage: number;
+  lastIntake?: number;
+  retirees?: number;
+  graduates?: { week: number; total: number; hired: number; own: number[] };
   rate: number;
   markets: Market[];
   prices: number[];
@@ -92,6 +98,18 @@ export function genderFor(id: number): "female" | "male" {
     ? "female"
     : "male";
 }
+// Accumulated skills correlate with career stage. Innate traits keep independent rolls.
+function experienced(g: Game, id: number) {
+  const p = g.economy.profiles[id],
+    person = g.people[id];
+  const stage = 38 + Math.min(35, p.age - 20) * 1.35;
+  const blend = (raw: number) =>
+    clamp(Math.round(raw * 0.84 + stage * 0.26 - 4));
+  person.skills = person.skills.map(blend);
+  p.knowledge = blend(p.knowledge);
+  p.management = blend(p.management);
+  person.salary = startingPay(g, id);
+}
 function startingPay(g: Game, id: number) {
   const p = g.economy.profiles[id],
     person = g.people[id];
@@ -156,8 +174,7 @@ export function entrant(g: Game, employer: number | null) {
   });
   g.economy.profiles.push(profile(g, employer));
   if (g.industrial) {
-    if (employer == null) g.economy.profiles[id].age = 20;
-    g.people[id].salary = startingPay(g, id);
+    experienced(g, id);
   }
 }
 export function firm(g: Game, i: number) {
@@ -245,15 +262,26 @@ export function initialize(base: Omit<Game, "economy">): Game {
     })),
     trades: [],
   };
-  if (g.industrial)
-    g.people.forEach((p, id) => (p.salary = startingPay(g, id)));
+  if (g.industrial) g.people.forEach((_, id) => experienced(g, id));
   firms.forEach((f, i) => {
     for (let j = 0; j < 2 + Math.ceil(f.plants * 0.65); j++) entrant(g, i);
   });
   initializeBusinesses(g, true);
   initializeStocks(g, true);
   migrateLife(g, true);
-  for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++) markets(g, w);
+  for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++)
+    markets(g, w);
+  if (g.industrial && g.week === 1) {
+    const employed = g.economy.profiles.filter(
+      (p) => p.employer != null,
+    ).length;
+    for (
+      let n = g.people.length - employed;
+      n < Math.round(employed * 0.1);
+      n++
+    )
+      entrant(g, null);
+  }
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;

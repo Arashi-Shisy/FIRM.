@@ -134,13 +134,11 @@ export function Units() {
           >
             {u.task ? "解除" : "割当"}
           </button>
-          {u.task &&
-            u.task.role !== 4 &&
-            !(u.task.role === 0 && u.task.done) && (
-              <button onClick={() => open({ kind: "task", index })}>
-                割当編集
-              </button>
-            )}
+          {u.task && !(u.task.role === 0 && u.task.done) && (
+            <button onClick={() => open({ kind: "task", index })}>
+              {u.task.role === 4 ? "採用状況" : "割当編集"}
+            </button>
+          )}
           {u.task?.role === 0 && u.task.done && (
             <button
               onClick={() => {
