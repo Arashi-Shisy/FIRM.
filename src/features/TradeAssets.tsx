@@ -8,7 +8,7 @@ import { Panel, Modal, Table, money, useGame } from "../components/ui";
 import { Directory } from "../components/Directory";
 import { CompanyLink } from "./Connections";
 import { A, earnings } from "../engine/accounting";
-import { offers } from "../engine/partners";
+import { sourcingCost, sourcingRecommendation } from "../engine/sourcing";
 import { productionPlan } from "../engine/planning";
 import { inputQty, type Game, type Unit } from "../engine";
 import {
@@ -17,7 +17,6 @@ import {
   holdings,
   requirement,
   packageFor,
-  estimate,
   upkeep,
 } from "../engine/facilities";
 import { rateOf, type Contract } from "../engine/contracts";
@@ -187,13 +186,11 @@ export function CostComparison({
 }) {
   const { g } = useGame(),
     p = g.items[id];
-  const base = p.own
-    ? g.items.findIndex((x) => x.name === p.category && !x.own)
-    : id;
   const [volume, set] = useState(p.weekly?.made || 8);
   const n = Math.max(1, volume);
-  const best = offers(g, base, true, 60, n).find((o) => o.capacity >= n),
-    v = estimate(g, id, n);
+  const comparison = sourcingCost(g, id, n);
+  const { make, buy } = comparison;
+  const value = (n?: number) => (n == null ? "—" : n.toFixed(2));
   return (
     <>
       <h3>内製と外部調達　｜　万円 / 個</h3>
@@ -210,25 +207,56 @@ export function CostComparison({
         />
       </label>
       <Table
-        titles="材料・操業 人件費 維持・償却 内製計 外部調達"
+        titles="比較項目 内製 外部調達"
         rows={[
+          ["材料・操業／仕入", value(make.direct), value(buy?.direct)],
+          ["担当人件費", value(make.labor), value(buy?.labor)],
+          ["維持・償却", value(make.fixed), "0.00"],
           [
-            v.direct.toFixed(2),
-            v.labor.toFixed(2),
-            v.fixed.toFixed(2),
-            <b>{v.total.toFixed(2)}</b>,
-            best ? (
-              <>
-                <CompanyLink id={best.company} />　{best.price}
-              </>
-            ) : (
-              "見積なし"
-            ),
+            "総コスト（万円/個）",
+            <b>{value(make.total)}</b>,
+            <b>{value(buy?.total)}</b>,
+          ],
+          [
+            "追加負担（万円/個）",
+            value(make.additional),
+            value(buy?.additional),
+          ],
+          [
+            "追加採用",
+            make.newWorkers + "人",
+            buy ? buy.newWorkers + "人" : "—",
+          ],
+          [
+            "新規設備取得",
+            money(make.investment) + (make.feasible ? "" : "（設備上限超過）"),
+            "不要",
+          ],
+          [
+            "週次取引可能数量（推計）",
+            "—",
+            buy ? buy.covered + " / " + n + "個" : "—",
           ],
         ]}
       />
+      {buy && buy.lines.length > 0 && (
+        <small>
+          参考仕入先：
+          {buy.lines.map((q, i) => (
+            <span key={q.company}>
+              {i > 0 && " ・ "}
+              <CompanyLink id={q.company} /> {q.count}個×{q.price}万円
+            </span>
+          ))}
+          （{buy.points}pt/週、スポット想定）
+        </small>
+      )}
+      <p>{sourcingRecommendation(comparison, g.cash)}</p>
       <small>
-        材料は在庫原価または市場価格。追加人員は技能60・平均賃金で試算。設備不足分は小規模投資を仮定。外部は同カテゴリで全量供給を見込める先の参考最安値（調達能力60、調達人件費別）。設備取得額は別途必要です。実際の生産には人員と材料が必要です。
+        総コストは対象人員の給与と設備の維持・償却を含む管理会計上の試算です。追加負担は既存人員の給与・既存設備の固定費を除きます。
+        既存設備は他製品の計画使用枠を差し引き、追加分は小型設備で試算。材料は在庫原価または市場価格（材料の調達人件費は別）。
+        既存の対象・待機ユニットを利用し、新規人員は技能60・平均賃金で試算。外部は最大3社の参考スポット見積で、全量見込めない場合は総単価を表示しません。
+        設備取得額は別途必要、実際の契約・供給を保証するものではありません。既存給与・固定費が自動的に減るわけではありません。
       </small>
       {!compact && (
         <>

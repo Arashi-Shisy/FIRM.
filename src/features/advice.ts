@@ -5,6 +5,11 @@ import { cashPlan, playerBook } from "../engine/accounting";
 import { visible } from "../engine/economy";
 import { facility, holdings, estimate, packageFor } from "../engine/facilities";
 import { offers } from "../engine/partners";
+import {
+  makeCost,
+  sourcingCost,
+  sourcingRecommendation,
+} from "../engine/sourcing";
 import { productionPlan, purchaseRoom } from "../engine/planning";
 import { budgets, direction, forecast } from "../engine/design";
 import {
@@ -345,7 +350,9 @@ export function assignmentTip(
         )
       : Math.min(allowance, stock + (plan.planned.get(id) ?? 0) - committed);
     const volume = Math.min(qty, room);
-    const comparison = buy ? `同量の内製は約${fmt(cost)}万円/個。` : "";
+    const comparison = buy
+      ? `同量の内製総コストは約${fmt(makeCost(g, id, qty).total)}万円/個。`
+      : "";
     if (volume < 1)
       return (
         current +
@@ -378,18 +385,24 @@ export function assignmentTip(
     const backup = options.find(
       (o) => o.company !== partner.company && o.capacity > 0,
     );
-    const unitCost = estimate(g, id, count).total;
+    const comparisonCost = buy
+      ? sourcingCost(g, id, count, unit, { ...partner, capacity: count })
+      : undefined;
     const stable =
       !f.tight &&
       (partner.stability ?? 0) >= 70 &&
       (partner.fulfillment ?? 100) >= 85 &&
       (buy
-        ? partner.price < unitCost
+        ? comparisonCost?.buy?.total != null &&
+          comparisonCost.buy.total < comparisonCost.make.total &&
+          comparisonCost.buy.additional != null &&
+          comparisonCost.buy.additional < comparisonCost.make.additional
         : (p.weekly?.made ?? 0) >= committed + count);
 
-    const sourcing = buy
-      ? `週${count}個の内製は約${fmt(unitCost)}万円/個。${partner.price < unitCost ? "単価では外製が有利です。" : "内製を候補に、設備取得費の回収期間も比較しましょう。"}`
-      : "";
+    const sourcing =
+      comparisonCost?.buy?.total != null
+        ? `週${count}個の総コストは内製${fmt(comparisonCost.make.total)}、外部調達${fmt(comparisonCost.buy.total)}万円/個（調達人件費込み）。${sourcingRecommendation(comparisonCost, g.cash)}`
+        : "";
     if (!buy && partner.price <= (p.cost ?? cost))
       return current + "参考単価が原価以下なので契約は見送りましょう。";
     const diversify = backup
@@ -419,15 +432,17 @@ export function assignmentTip(
     shortage,
   );
   const limit = stock >= target.goalStock ? 0 : Math.min(cap, target.target);
-  const quote = p.own
-    ? undefined
-    : offers(g, id, true, 60, qty).find((o) => o.capacity >= qty && o.accepted);
-  const sourcing = quote
-    ? `外製は能力60で${quote.price}万円/個。${quote.price < cost || cap < qty ? "費用か設備枠の面で外製を優先。" : "単価と設備枠から内製を優先。"}`
-    : "同一品の外製条件は未確認です。";
+  // Include the proposed assignment but not a hypothetical equipment purchase:
+  // the comparison explicitly includes its acquisition cost.
+  const costState = draft ? { ...g, units: state.units } : g;
+  const compare = sourcingCost(costState, id, qty);
+  const sourcing =
+    compare.buy?.total != null
+      ? `外部調達は人件費込み${fmt(compare.buy.total)}万円/個。${sourcingRecommendation(compare, g.cash)}`
+      : "全量の外部見積は未確認です。";
   return (
     (n === 0 ? "入力は計画休止です。" : "") +
-    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!installed ? "設備がなく内製は見送りましょう。" : !cap ? "人員・共有枠・入力上限・在庫目標から今週は休止です。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製は約${fmt(cost)}万円/個。${sourcing}` +
+    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!installed ? "設備がなく内製は見送りましょう。" : !cap ? "人員・共有枠・入力上限・在庫目標から今週は休止です。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製総コストは約${fmt(compare.make.total)}万円/個、追加設備取得${fmt(compare.make.investment)}万円。${sourcing}` +
     productTip(g, id)
   );
 }

@@ -327,6 +327,8 @@ try {
   const detail = p.getByRole("dialog");
   await detail.getByText(/内製と外部調達/).waitFor();
   await detail.getByLabel(/試算数量/).fill("4");
+  await detail.getByText("総コスト（万円/個）", { exact: true }).waitFor();
+  await detail.getByText("追加負担（万円/個）", { exact: true }).waitFor();
   await detail.getByRole("button", { name: /＋10個.*104 万円で取得/ }).click();
   await detail
     .getByText(/週 20個/)
