@@ -13,6 +13,12 @@ import {
 import type { Game } from "./types";
 import { listing } from "./economy";
 import { firmState } from "./business";
+import {
+  initialStockTerms,
+  fairStockPrice,
+  stockOrderTarget,
+  stockAuctionPrice,
+} from "./stockPricing";
 
 export interface Holding {
   qty: number;
@@ -106,14 +112,26 @@ export function initializeStocks(g: Game, seed = false) {
       ? (f.business?.shares?.slice() ?? e.investors.map(() => 20))
       : e.investors.map((i) => i.shares);
     const founder = f ? 40 : 10;
+    const issued = founder + total(funds);
+    // New expanded-world NPCs only. Never re-denominate restored shares,
+    // player shares, ownership or existing trading history.
+    const opening =
+      seed && g.industrial && f
+        ? initialStockTerms(
+            equity(f.book.balance),
+            issued,
+            0.8 + (((g.seed ^ Math.imul(id + 1, 2654435761)) >>> 0) % 51) / 100,
+          )
+        : undefined;
+    if (opening && f) f.price = opening.price;
     const x: Stock = {
       listed,
-      issued: founder + total(funds),
+      issued,
       treasury: 0,
       founder,
       founderCash: 0,
-      ...(g.industrial ? { lot: 10000 } : {}),
-      price: f?.price ?? g.stock,
+      ...(g.industrial ? { lot: opening?.lot ?? 10000 } : {}),
+      price: opening?.price ?? f?.price ?? g.stock,
       funds,
       holders: {},
       bars: [],
@@ -542,8 +560,7 @@ export function matchStocks(g: Game, w: number) {
 
     const v = valuation(x, w);
     const fundamental = r
-      ? Math.max(1, (v.bps ?? 0) * 0.65 + (v.eps ?? 0) * 4) *
-        (1 + r.growth * 0.3)
+      ? fairStockPrice(v.bps ?? 0, v.eps ?? 0, r.growth)
       : x.price;
     // A release can surprise the market once. Expensive shares already price in good news.
     const expectations = Math.min(
@@ -576,8 +593,7 @@ export function matchStocks(g: Game, w: number) {
             Math.min(
               1000000,
               Math.round(
-                Math.min(reference * 1.08, Math.max(reference * 0.92, target)) *
-                  (1 + tilt + sentiment[i]),
+                stockOrderTarget(reference, target) * (1 + tilt + sentiment[i]),
               ),
             ),
           );
@@ -590,15 +606,7 @@ export function matchStocks(g: Game, w: number) {
           .reverse()
           .find((o) => x.funds[o.i] > 0);
       if (!seller) continue;
-      const price = Math.max(
-        1,
-        Math.round(
-          Math.min(
-            reference * 1.1,
-            Math.max(reference * 0.9, (buyer.limit + seller.limit) / 2),
-          ),
-        ),
-      );
+      const price = stockAuctionPrice(reference, buyer.limit, seller.limit);
       if (buyer.limit < price || seller.limit > price) continue;
       const qty = Math.min(
         x.funds[seller.i],

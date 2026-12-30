@@ -284,7 +284,6 @@ export function initializeBusinesses(g: Game, seed = false) {
         b.units.length * (g.industrial ? 850 : 65) +
         800 +
         (g.industrial ? 60 * exposure : 0);
-      if (g.industrial) f.price = Math.round((f.assets + funds - f.debt) / 100);
       f.book.balance[A.Cash] += funds;
       f.book.balance[A.Capital] -= funds;
       f.assets += funds;

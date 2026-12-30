@@ -35,13 +35,23 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
   const listed = g.economy.exchange.filter((x) => x.listed);
   assert.equal(g.economy.firms[0].book.quarters.length, 4);
   for (const x of listed) {
-    assert.equal(x.lot, 10000);
-    assert.equal(
-      yen(x) * shares(x, outstanding(x)),
-      valuation(x, g.week).cap * 10000,
+    assert.ok(
+      [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000].includes(
+        x.lot,
+      ),
+    );
+    assert.ok(
+      Math.abs(
+        yen(x) * shares(x, outstanding(x)) - valuation(x, g.week).cap * 10000,
+      ) < 1,
     );
   }
-  assert.ok(listed.sort((a, b) => b.price - a.price)[0].report.sales > 50000);
+  assert.ok(new Set(listed.map((x) => x.lot)).size > 1);
+  assert.ok(
+    listed.sort(
+      (a, b) => valuation(b, g.week).cap - valuation(a, g.week).cap,
+    )[0].report.sales > 50000,
+  );
   assert.equal(g.items.length, 150);
   assert.equal(new Set(g.items.map((p) => p.name)).size, 150);
   assert.equal(g.items.filter((p) => p.mat && !p.component).length, 15);
