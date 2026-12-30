@@ -155,7 +155,8 @@ function resolve(
       if (random(g, 100) > score * 0.5 + 20 + 6 * (c.pay - e.wage)) continue;
       c.offers.push(i);
     }
-    const records = id == null ? undefined : e.firms[id].business!.known;
+    const records =
+      id == null ? undefined : (e.firms[id].business!.known ??= []);
     for (const i of c.offers) {
       if (
         (records ? records.includes(i) : g.people[i].known) ||

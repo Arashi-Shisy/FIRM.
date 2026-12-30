@@ -117,3 +117,17 @@ test("複数の採用ユニットで同一新卒を重複採用しない", () =>
     assert.match(g.economy.profiles[id].career[0], /2027年度 新卒入社/);
   }
 });
+
+test("他社の中途採用調査は自社や別企業の評価に混ざらない", () => {
+  const g = world("未調査", 42, "test", { companies: 20 });
+  const [a, b] = g.economy.firms.map((f) => f.business);
+  delete a.known;
+  b.known = [1];
+  const task = recruitment(g, 0, 1, 2, 10);
+  Object.assign(task.campaign, { weeks: 1, ability: 100, offers: [0] });
+  a.units.push({ name: "中途", role: 4, ids: [48], task });
+  recruitingRound(g);
+  assert.ok(a.known.includes(0));
+  assert.deepEqual(b.known, [1]);
+  assert.equal(g.people.filter((p) => p.known).length, 0);
+});
