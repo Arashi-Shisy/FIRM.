@@ -1,8 +1,11 @@
+import { awareness, fame, releases } from "../engine/publicity";
 import { Recruitment } from "./Recruitment";
 import { equipmentFor } from "../engine/planning";
 import { CompanyLink } from "./Connections";
 import {
   forecast,
+  stage,
+  difficulty,
   direction,
   budgets,
   type Effort,
@@ -341,17 +344,24 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       ? selected
       : options.findIndex(Boolean);
   const p = items[item];
-  const keep =
-    dev?.item === item &&
-    (dev.focus ?? 0) === (p?.own ? 0 : focus) &&
-    (dev.effort ?? 1) === effort;
+  const [investment, fund] = useState(dev?.investment ?? budgets[effort].fee);
+  const [goal, targetQ] = useState(dev?.goal);
+  const keep = dev?.item === item;
+  const proposal = {
+    ...(keep ? dev : {}),
+    role: 0 as const,
+    label: "開発",
+    item,
+    predecessor,
+    focus,
+    effort,
+    investment: investment || budgets[effort].fee,
+    goal,
+  };
   const spec =
-    role === 0 && p
-      ? forecast(p, skill(g, unit), focus, effort, keep ? dev : undefined)
-      : undefined;
-  const weeks = spec
-    ? Math.ceil((100 - (keep ? (dev?.progress ?? 0) : 0)) / spec.step)
-    : 0;
+    role === 0 && p ? forecast(g, proposal, skill(g, unit)) : undefined;
+  const weeks = spec?.weeks ?? 0;
+  const ir = role === 5 && mode === 2 ? releases(g) : [];
   const [count, setCount] = useState(trade?.count ?? 10),
     [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
@@ -372,13 +382,23 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       case 0:
         if (!p) throw Error("更新できる自社製品がありません");
         return p.own
-          ? { role, item, effort, label: p.name + " 改良" }
+          ? {
+              role,
+              item,
+              effort,
+              focus,
+              investment,
+              goal,
+              label: p.name + " 改良",
+            }
           : {
               role,
               item,
               name,
               ...(predecessor == null ? {} : { predecessor }),
               focus,
+              investment,
+              goal,
               effort,
               label: name + " 開発・" + direction(focus),
             };
@@ -420,11 +440,30 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       case 4:
         throw Error("採用活動を設定してください");
       case 5: {
+        const budget = Number(f.get("budget")),
+          duration = Number(f.get("duration"));
+        if (mode === 0 && !p) throw Error("対象製品を選択してください");
         if (mode === 0)
-          return { role, mode, item, label: modes[0] + " " + p.name };
-        if (mode === 1) return { role, mode, label: modes[1] };
+          return {
+            role,
+            mode,
+            budget,
+            duration,
+            item,
+            label: modes[0] + " " + p.name,
+          };
+        if (mode === 1)
+          return { role, mode, budget, duration, label: modes[1] };
         const message = String(f.get("message"));
-        return { role, mode: 2, message, label: modes[2] + " " + message };
+        const event = ir.find((r) => r.key === message);
+        if (!event) throw Error("未発信の経営イベントがありません");
+        return {
+          role,
+          mode: 2,
+          budget,
+          message,
+          label: modes[2] + " " + event.text,
+        };
       }
     }
   }
@@ -479,51 +518,93 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             <p className={!keep ? "warn" : ""}>
               {keep
                 ? "進捗 " + dev.progress + "% を引き継ぎます。"
-                : "対象・配分・投資を変更すると開発進捗はリセットされます。"}
+                : "対象を変えると開発進捗はリセットされます。"}
             </p>
           )}
           {spec && (
             <>
-              {!p.own && (
-                <div className="design-focus">
-                  <div>
-                    <span>
-                      生産効率 <b>{Math.round(spec.efficiency * 100)}%</b>
-                    </span>
-                    <span>{direction(focus)}</span>
-                    <span>
-                      性能 <Rating value={spec.q} />
-                    </span>
-                  </div>
-                  <input
-                    aria-label="生産効率と性能の配分"
-                    aria-valuetext={direction(focus) + " " + Math.abs(focus)}
-                    type="range"
-                    name="focus"
-                    min="-5"
-                    max="5"
-                    value={focus}
-                    onChange={(e) => aim(e.target.valueAsNumber)}
-                  />
+              <p>
+                {spec.kind} ・ {stage(keep ? dev?.progress : 0)}　難易度{" "}
+                {difficulty(p)}　技術 {Math.round(spec.tech)}
+                <br />
+                必要工数 {spec.required} ・ 週 {spec.pace} 進行
+              </p>
+              <div className="design-focus">
+                <div>
+                  <span>
+                    生産効率 <b>{Math.round(spec.efficiency * 100)}%</b>
+                  </span>
+                  <span>{direction(focus)}</span>
+                  <span>
+                    性能 <Rating value={spec.q} />
+                  </span>
                 </div>
-              )}
+                <input
+                  aria-label="生産効率と性能の配分"
+                  aria-valuetext={direction(focus) + " " + Math.abs(focus)}
+                  type="range"
+                  name="focus"
+                  min="-5"
+                  max="5"
+                  value={focus}
+                  onChange={(e) => aim(e.target.valueAsNumber)}
+                />
+              </div>
               <Select
                 name="effort"
-                label="開発投資"
+                label="開発方針（初期予算）"
                 options={budgets.map(
                   (d) => d.name + "　" + money(d.fee) + " / 週",
                 )}
                 value={effort}
-                onChange={(i) => choose(i as Effort)}
+                onChange={(i) => {
+                  choose(i as Effort);
+                  fund(budgets[i].fee);
+                }}
               />
+              <div className="grid">
+                <label>
+                  週次投資（万円）
+                  <input
+                    name="investment"
+                    type="number"
+                    required
+                    min={4}
+                    max={100}
+                    value={investment || ""}
+                    onChange={(e) => fund(+e.target.value)}
+                  />
+                </label>
+                <label>
+                  目標性能
+                  <input
+                    type="number"
+                    name="goal"
+                    min={1}
+                    max={200}
+                    value={goal ?? ""}
+                    placeholder="標準"
+                    onChange={(e) =>
+                      targetQ(e.target.value ? +e.target.value : undefined)
+                    }
+                  />
+                </label>
+              </div>
+              <small>
+                高い目標には追加の試作が必要です。実績分の配分は変更されません。
+              </small>
+              {goal != null && spec.q < goal && (
+                <p className="warn">予測性能が目標を下回ります。</p>
+              )}
               <p>
                 残り約 <b>{weeks} 週</b>　開発費見込{" "}
-                <b>{money(weeks * spec.fee)}</b>
+                <b>{money(weeks * spec.fee + (proposal.project?.cost ?? 0))}</b>
+                （支出済 {money(proposal.project?.cost ?? 0)}）
               </p>
               {p.own ? (
                 <p>
                   性能 <Rating value={p.q} /> → <Rating value={spec.q} />
-                  {spec.q === p.q && (
+                  {spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1) && (
                     <strong className="warn">
                       {" "}
                       この条件では改良できません。後継開発を検討してください。
@@ -722,7 +803,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         <>
           <Select
             name="mode"
-            label="広報活動（5 万円 / 週）"
+            label="広報活動"
             options={modes.map((m, i) =>
               !step || step.shared === (i !== 0) || (!step.shared && !i)
                 ? m
@@ -731,16 +812,78 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             value={mode}
             onChange={setMode}
           />
+          {ad && (
+            <p>
+              実施 {ad.elapsed ?? 0}週 ・ 支出 {money(ad.spent ?? 0)} ・
+              期間売上 {money(ad.sales ?? 0)}
+              {ad.initial != null && (
+                <>
+                  {" "}
+                  ・ {ad.mode === 0 ? "認知度" : "知名度"} {ad.initial} →{" "}
+                  {ad.mode === 0
+                    ? awareness(g.items[ad.item])
+                    : Math.round(fame(g))}
+                </>
+              )}
+              <br />
+              変更を保存すると新しい活動を開始します。
+            </p>
+          )}
           {mode === 0 ? (
-            itemSelect("宣伝する製品")
+            <>
+              {itemSelect("宣伝する製品")}
+              <p>現在の認知度 {p ? awareness(p) : "—"}</p>
+            </>
           ) : mode === 1 ? (
-            "企業ブランドを向上させます。"
+            <p>
+              企業知名度 {Math.round(fame(g))} ・ 採用や企業間取引に影響します。
+            </p>
           ) : (
-            <Field
-              initial={ad?.mode === 2 ? ad.message : undefined}
-              name="message"
-              label="市場へのメッセージ"
+            <>
+              <label>
+                発信する経営イベント
+                <select required name="message">
+                  {ir.length ? (
+                    ir.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        第{r.week}週 {r.text}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="">
+                      直近13週に未発信の出来事がありません
+                    </option>
+                  )}
+                </select>
+              </label>
+              <small>
+                発信は各イベント1回。業績や市場の期待に応じて反応が変わります。IRの予算効果は5万円で上限です。
+              </small>
+            </>
+          )}
+          <label>
+            週次予算（万円）
+            <input
+              name="budget"
+              type="number"
+              min={1}
+              max={100}
+              required
+              defaultValue={ad?.budget ?? 5}
             />
+          </label>
+          {mode !== 2 && (
+            <label>
+              実施期間（週）
+              <input
+                name="duration"
+                type="number"
+                min={1}
+                max={52}
+                required
+                defaultValue={ad?.duration ?? 13}
+              />
+            </label>
           )}
         </>
       )}

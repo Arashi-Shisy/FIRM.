@@ -1,3 +1,4 @@
+import { expertise } from "../engine/design";
 import { RelatedNews } from "./News";
 import { ProductIcon } from "../components/Visual";
 import { PersonLink } from "./Personnel";
@@ -135,6 +136,9 @@ export function ProfileView({
               累計販売 <b>{display(summary.total[2], 2)}</b>　累計売上{" "}
               <b>{display(summary.total[3], 3)}</b>　{!own && "（公表分）"}
             </p>
+          )}
+          {own && (
+            <p>開発に活用できる自社技術　{Math.round(expertise(g, p))} / 100</p>
           )}
           {l.focus != null && (
             <p>

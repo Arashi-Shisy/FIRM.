@@ -90,8 +90,10 @@ test("小売店で複数の商品を販売、調査・広告・IR", () => {
   assert.equal(g.items[5].qty + g.items[6].qty, 0);
   assert.ok(g.history[0].sales > 150);
   assert.ok(g.people.some((p) => p.known));
-  assert.ok(g.items[5].ad && g.brand && g.stock > 100);
-  assert.ok(g.history[0].log.some((x) => x.includes("増産")));
+  assert.ok(g.items[5].ad && g.publicity.fame > 0);
+  assert.equal(g.brand, 0);
+  assert.equal(g.stock, 100);
+  assert.ok(g.history[0].log.some((x) => x.includes("発信対象なし")));
 });
 test("保存を復元して資金不足時の取引を確認", () => {
   let { g, add } = setup();
@@ -310,7 +312,7 @@ test("開発方針で生産効率と性能を配分し、開発力と投入量�
   const edit = (focus) =>
     apply(g, { type: "editTask", index: 0, task: { ...u.task, focus } });
   assert.equal(edit(5).units[0].task.progress, u.task.progress);
-  assert.equal(edit(-5).units[0].task.progress, undefined);
+  assert.equal(edit(-5).units[0].task.progress, u.task.progress);
   assert.throws(() => edit(6));
   const saved = restore(JSON.parse(JSON.stringify(g)));
   for (let i = 0; i < 6 && !saved.units[0].task.done; i++) advance(saved);

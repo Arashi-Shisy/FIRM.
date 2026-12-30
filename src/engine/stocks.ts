@@ -539,12 +539,21 @@ export function matchStocks(g: Game, w: number) {
     }
     bar(x, w);
     const r = x.report;
-    const news = x.ir && w - x.ir.week < 4 ? x.ir.impact * 0.01 : 0;
+
     const v = valuation(x, w);
     const fundamental = r
       ? Math.max(1, (v.bps ?? 0) * 0.65 + (v.eps ?? 0) * 4) *
         (1 + r.growth * 0.3)
       : x.price;
+    // A release can surprise the market once. Expensive shares already price in good news.
+    const expectations = Math.min(
+      1,
+      Math.max(-1, (x.price - fundamental) / fundamental),
+    );
+    const news =
+      x.ir?.week === w
+        ? 0.01 * x.ir.impact * (1 - Math.sign(x.ir.impact) * expectations * 0.7)
+        : 0;
     const expected =
       (x.price * 0.85 + fundamental * 0.15) *
       (1 +

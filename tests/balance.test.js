@@ -46,18 +46,18 @@ function run(initial, rate, target) {
 }
 
 test("同じ開発完了セーブから価格・週産を変え、短期と中期で利益順位が変わる", () => {
-  // Recruiting changes the workforce and demand trajectory. This market crosses over between Q1 and Q2.
+  // Compare the first four weeks with the first half year.
   const g = setup(21);
-  const lean = run(g, 145, 8),
-    volume = run(g, 145, 10),
+  const lean = run(g, 140, 8),
+    volume = run(g, 140, 10),
     premium = run(g, 150, 10);
   assert.ok(
-    lean[1][0] > volume[1][0] &&
-      lean[1][1] > volume[1][1] &&
-      lean[1][2] < volume[1][2],
+    lean[0][0] > volume[0][0] &&
+      lean[0][1] > volume[0][1] &&
+      lean[0][2] < volume[0][2],
   );
   assert.ok(volume[2][0] > lean[2][0] && volume[2][0] > premium[2][0]);
-  assert.deepEqual(run(JSON.parse(JSON.stringify(g)), 145, 8), lean);
+  assert.deepEqual(run(JSON.parse(JSON.stringify(g)), 140, 8), lean);
   assert.equal(g.week, 4);
 });
 test("目標在庫・休止を仕入枠に反映し、掛金と現金を超えない", () => {

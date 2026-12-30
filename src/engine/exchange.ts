@@ -1,3 +1,4 @@
+import { awareness, fame } from "./publicity";
 import { relationKey } from "./indexes";
 import { productionPlan, purchaseRoom } from "./planning";
 import { firmState } from "./business";
@@ -207,7 +208,7 @@ export function negotiate(
   const demand = bound(1 + 0.3 * pressure(m), 0.75, 1.25);
   const bid =
     (average * 0.55 + p.price * 0.45) *
-    (1 + (quality - 60) / 350 + (p.ad ?? 0) / 400 + g.brand / 1000) *
+    (1 + (quality - 60) / 350 + fame(g) / 1000) *
     demand *
     (g.companies[t.company].rate / 100);
   const inventory = (p.qty ?? 0) / Math.max(1, volume);
@@ -346,7 +347,7 @@ export function productStats(g: Pick<Game, "brand">, x: Item) {
     performance: x.q,
     reliability: Math.round(x.quality ?? x.q),
     brand: x.own ? Math.round(bound(g.brand + reputation, 0, 100)) : 60,
-    awareness: Math.min(100, 35 + (x.ad ?? 0) * 2 + g.brand * 0.3),
+    awareness: awareness(x),
   };
 }
 export function clearMarkets(g: Game, week: number, all: Company[]) {
@@ -430,6 +431,8 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
             price,
             age: Math.max(0, week - (model.launched ?? 1)),
             ...productStats(producer ?? a, model),
+            // A shop can advertise a stocked category, even when the maker is known.
+            awareness: Math.max(awareness(x), awareness(model)),
             supply: count,
             sold: 0,
             bySegment: [0, 0, 0, 0],
@@ -624,7 +627,22 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
         score +=
           n * ((x.quality ?? x.q) - 60 - Math.max(0, m.tech - x.q) * 0.6);
       }
-      const target = sales ? bound(52 + score / sales, 10, 90) : 0;
+      const stable = a.items.some(
+        (x) =>
+          x.own &&
+          x.life?.rows.slice(-3).filter((r) => r[2] > 0).length === 3 &&
+          x.weekly?.sold,
+      );
+      const target = sales
+        ? bound(
+            45 +
+              Math.min(7, Math.sqrt(sales)) +
+              (stable ? 6 : 0) +
+              score / sales,
+            10,
+            95,
+          )
+        : 0;
       a.brand = bound(a.brand + Math.sign(target - a.brand), 0, 100);
     }
     for (const [id, p] of a.items.entries())

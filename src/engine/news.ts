@@ -333,6 +333,14 @@ export function weeklyNews(g: Game, staff: Int32Array) {
           : {}),
       });
     }
+    if (x.ir?.week === week)
+      add({
+        key: "ir:" + id + ":" + week,
+        companies,
+        section: "企業",
+        title: name + "、IR発信",
+        body: x.ir.message,
+      });
     if (book.failed === week)
       add({
         key: "failed:" + id,

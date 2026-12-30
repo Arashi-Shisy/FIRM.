@@ -12,6 +12,7 @@ test("経営企業を変更して採用・編成・借入し、同条件の開�
   for (const p of g.economy.profiles) if (p.employer === 0) p.employer = null;
   b.units = [];
   b.inventory = {};
+  delete b.technology; // Equalize accumulated engineering experience as well as equipment.
   f.debt = 0;
   f.book = openBook(1000, 0);
   const previous = g;

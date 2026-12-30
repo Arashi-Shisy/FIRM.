@@ -1,3 +1,5 @@
+import { awareness } from "../engine/publicity";
+import { Investments } from "./Investments";
 import { useView } from "../components/navigation";
 import { sharePrice } from "../engine/stocks";
 import { Office } from "./Office";
@@ -344,7 +346,7 @@ export function Screens({ page }: { page: number }) {
               p.q,
               p.qty ? p.quality : null,
               p.batch,
-              p.ad ?? 0,
+              p.mat ? null : awareness(p),
               p.component || p.own
                 ? materials(p)
                     .map((m) => m.name)
@@ -353,7 +355,7 @@ export function Screens({ page }: { page: number }) {
                   ? "2 万円"
                   : "仕入のみ",
             ]}
-            titles="品目 区分 在庫 前週販売 前週売上 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 広告効果 生産に必要なもの"
+            titles="品目 区分 在庫 前週販売 前週売上 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 認知度 生産に必要なもの"
             row={(p, i) => [
               <button className="entity" onClick={() => show(i)}>
                 <ProductIcon p={p} />
@@ -382,7 +384,7 @@ export function Screens({ page }: { page: number }) {
               <Rating value={p.q} />,
               <Rating value={p.qty ? p.quality : undefined} />,
               <Rating value={p.batch} />,
-              p.ad || 0,
+              p.mat ? "—" : awareness(p),
               p.component || p.own ? bill(p) : p.mat ? "2 万円" : "仕入のみ",
             ]}
           />
@@ -463,12 +465,16 @@ export function Screens({ page }: { page: number }) {
                   　次回決算 第{Math.ceil(g.week / 13) * 13}週末
                 </article>
               </Panel>
+              <Investments />
               <Panel title="市場への発信">
                 <Table
                   titles="週 IR"
                   rows={history.flatMap((x) =>
                     x.log
-                      .filter((l) => l.includes("市場に発信"))
+                      .filter(
+                        (l) =>
+                          l.includes("市場に発信") || l.includes("IR発信「"),
+                      )
                       .map((l) => [x.week, l]),
                   )}
                 />
@@ -481,7 +487,8 @@ export function Screens({ page }: { page: number }) {
       return (
         <>
           <Liquidity bank={() => switchPane(1)} />
-          {sections("財務分析", "銀行・設備", "資金繰り")}
+          {sections("財務分析", "銀行・設備", "資金繰り", "開発・広報")}
+          {pane === 3 && <Investments />}
           <div className="pane" hidden={pane !== 0}>
             <Financials />
           </div>

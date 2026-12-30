@@ -1,3 +1,4 @@
+import { runMedia, results } from "./publicity";
 import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
 import { recordAssignments } from "./careers";
@@ -25,6 +26,8 @@ import { clearMarkets, negotiate, receive } from "./exchange";
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
 export interface Business {
+  technology?: Game["technology"];
+  publicity?: Game["publicity"];
   management?: Management;
   listed?: number;
   proceeds?: number;
@@ -289,7 +292,10 @@ export function firmState(
   for (const [id, p] of Object.entries(b.inventory)) items[+id] = p;
   for (const u of b.units) {
     const t = u.task ?? u.vacancy;
-    if (t?.role === 1 && items[t.item] === base[t.item])
+    if (
+      (t?.role === 1 || (t?.role === 5 && t.mode === 0)) &&
+      items[t.item] === base[t.item]
+    )
       items[t.item] = { ...base[t.item] };
   }
   return {
@@ -299,6 +305,8 @@ export function firmState(
     items,
     units: b.units,
     book: f.book,
+    technology: b.technology,
+    publicity: b.publicity,
     brand: b.brand,
     stock: f.price,
     cash: f.book.balance[A.Cash],
@@ -589,7 +597,7 @@ export function operate(g: Game, week: number) {
         x.weekly = { sold: 0, revenue: 0 };
     for (const u of a.units) {
       const t = u.task;
-      if (!t || !u.ids.length || t.role === 3) continue;
+      if (!t || !u.ids.length || t.role === 3 || t.role === 5) continue;
       const phase =
         t.role === 1 || t.role === 2 ? depth(categoryOf(c, t.item)) * 4 : 0;
       const stage =
@@ -627,6 +635,7 @@ export function operate(g: Game, week: number) {
         : 0;
     for (let j = 0; j < phase.length; j++) phase[(start + j) % phase.length]();
   }
+  runMedia(all);
   clearMarkets(g, week, all);
   recordWeek(g, all, week);
   for (const c of all) {
@@ -637,7 +646,7 @@ export function operate(g: Game, week: number) {
     const result = closeBook(b, week);
     a.cash = b.balance[A.Cash];
 
-    for (const x of a.items) if (x.ad) x.ad--;
+    results(a, result.sales, b.weeks.at(-1)![A.Ads], a === g);
     if (a.economy.announcement) {
       const issue = g.economy.exchange?.[c.id];
       if (issue) {
@@ -655,6 +664,8 @@ export function operate(g: Game, week: number) {
     }
     if (a.people !== g.people)
       business.known = a.people.flatMap((p, i) => (p.known ? [i] : []));
+    business.technology = a.technology;
+    business.publicity = a.publicity;
     business.brand = a.brand;
     business.inventory = {};
     b.stock = {};

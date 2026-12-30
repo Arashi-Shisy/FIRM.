@@ -31,6 +31,9 @@ export type Task = { label: string; item?: number } & (
       contributors?: number[];
       predecessor?: number;
       abilityWork?: number;
+      project?: import("./design").Work;
+      investment?: number;
+      goal?: number;
       focus?: number;
       effort?: import("./design").Effort;
       item: number;
@@ -50,9 +53,12 @@ export type Task = { label: string; item?: number } & (
     }
   | { role: 3; name: string; list: number[]; rate: number }
   | { role: 4; campaign?: import("./recruitment").Campaign }
-  | { role: 5; mode: 0; item: number }
-  | { role: 5; mode: 1 }
-  | { role: 5; mode: 2; message: string }
+  | (import("./publicity").Campaign &
+      (
+        | { role: 5; mode: 0; item: number }
+        | { role: 5; mode: 1 }
+        | { role: 5; mode: 2; message: string }
+      ))
 );
 export type Role = Task["role"];
 export interface Unit {
@@ -88,6 +94,8 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  technology?: import("./design").Technology;
+  publicity?: import("./publicity").Publicity;
   worldSize?: number;
   industrial?: boolean;
   news?: import("./news").Article[];

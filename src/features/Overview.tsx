@@ -1,3 +1,4 @@
+import { finished } from "../engine/publicity";
 import { Periods } from "../components/Periods";
 import { statements } from "../engine/accounting";
 import { longCandles, yen } from "../engine/stocks";
@@ -12,7 +13,8 @@ export function state(u: Unit) {
     ? 2
     : !u.task ||
         u.status === "次週から稼働" ||
-        (u.task.role === 0 && u.task.done)
+        (u.task.role === 0 && u.task.done) ||
+        (u.task.role === 5 && finished(u.task))
       ? 1
       : 0;
 }

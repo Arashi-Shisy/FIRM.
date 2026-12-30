@@ -1,3 +1,4 @@
+import { Assets } from "./Investments";
 import { useView } from "../components/navigation";
 import { scale } from "../engine/management";
 import { RelatedNews } from "./News";
@@ -382,6 +383,7 @@ export function World() {
             ))}
             <RelatedNews target={{ company: id }} />
           </div>
+          {part === 2 && f.business && <Assets company={f.business} />}
           {part === 4 && (
             <Panel title={name + "　企業沿革"}>
               <CompanyHistory key={id} id={id} />

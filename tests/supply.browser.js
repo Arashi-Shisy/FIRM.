@@ -106,6 +106,9 @@ try {
   await sel("effort", 2);
   assert.match(await p.innerText("dialog"), /開発費見込/);
   await sel("effort", 1);
+  await p.fill("[name=investment]", "20");
+  await p.fill("[name=goal]", "85");
+  assert.match(await p.innerText("dialog"), /必要工数/);
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
   await p.waitForSelector("header button:not([disabled])");
@@ -135,6 +138,10 @@ try {
   await click("×");
   for (let text of ["製品生産", "売却", "製品広告", "店舗", "企業広告"]) {
     await create(text);
+    if (text.includes("広告")) {
+      await p.fill("[name=budget]", "6");
+      await p.fill("[name=duration]", "4");
+    }
     if (text === "店舗") await p.fill("[name=name]", "東京店");
     else if (
       text !== "企業広告" &&
@@ -150,6 +157,14 @@ try {
   await p.waitForSelector(".chain svg g path");
   await p.waitForSelector("header button:not([disabled])");
   await click("財務・銀行");
+  await click("開発・広報");
+  await p.getByText("広報活動の比較").waitFor();
+  await p
+    .locator(".content")
+    .getByText(/情報機器/)
+    .first()
+    .waitFor();
+  await click("財務分析");
   await click("貸借対照表");
   await p.getByText("負債・純資産合計", { exact: true }).first().waitFor();
   await click("キャッシュフロー");

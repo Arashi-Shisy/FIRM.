@@ -116,7 +116,6 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
             ]}
           />
           <p>
-            {!p.mat && "広告効果 " + (p.ad ?? 0) + "　"}
             {p.supplier != null &&
               "直近仕入先 " + g.companies[p.supplier]?.name}
           </p>

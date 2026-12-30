@@ -120,6 +120,7 @@ export function Units() {
         <div className="mission">
           {t?.label ?? "未割当"}
           {t?.role === 2 && "　週" + t.count + "個まで"}
+          {t?.role === 0 && t.project && " ・ 累計" + t.project.cost + "万円"}
         </div>
         <div className="signal" data-mode={mode}>
           <i />

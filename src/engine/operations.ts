@@ -1,6 +1,7 @@
 import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
-import { forecast, throughput } from "./design";
+import { publicize } from "./publicity";
+import { forecast, throughput, stage, learn } from "./design";
 import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
 import { capacity, materials, inputIds, inputQty } from "./catalog";
@@ -26,26 +27,64 @@ function develop(
   const p = g.items[t.item];
 
   if (t.done) return "完了・解除待ち";
-  const spec = forecast(p, s, t.focus, t.effort, t);
-  if (p.own && spec.q === p.q) return "改良限界・後継開発を検討";
+  const spec = forecast(g, t, s);
+  if (p.own && spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1))
+    return "改良限界・後継開発を検討";
   if (!pay(g, spec.fee, A.Research)) return "開発費不足";
   if (t.started == null && !t.progress) {
     t.started = g.week;
     if (p.own) note((p.life ??= start(g.week)), g.week, "改良開始", ids);
   }
   t.contributors = [...new Set([...(t.contributors ?? []), ...ids])];
+  t.project = spec.next;
   t.abilityWork = spec.abilityWork;
   t.progress = Math.min(100, (t.progress ?? 0) + spec.step);
-  if (t.progress < 100) return "開発 " + t.progress + "%";
+  if (t.progress < 100)
+    return (
+      stage(t.progress) +
+      " " +
+      t.progress +
+      "% ・ 残り約" +
+      (spec.weeks - 1) +
+      "週"
+    );
+  learn(g, p);
+  const detail =
+    spec.kind +
+    " ・ " +
+    spec.next.weeks +
+    "週 ・ " +
+    spec.next.cost +
+    "万円 ・ 性能 " +
+    spec.q +
+    " ・ 生産効率 " +
+    Math.round(100 * spec.efficiency) +
+    "%";
+  for (const id of t.contributors)
+    g.economy.profiles[id].career.push(
+      "第" +
+        g.week +
+        "週 " +
+        g.name +
+        "「" +
+        (t.name ?? p.name) +
+        "」" +
+        detail +
+        " ・ 参加" +
+        t.contributors.length +
+        "名",
+    );
   if (p.own) {
     p.q = spec.q;
+    p.efficiency = spec.efficiency;
     p.version = (p.version ?? 1) + 1;
     const l = (p.life ??= start(g.week));
-    note(l, g.week, "改良 v" + p.version + "　性能 " + p.q, t.contributors);
+    note(l, g.week, "改良 v" + p.version + "　" + detail, t.contributors);
   } else {
     const life = start(g.week);
     if (t.started != null) note(life, t.started, "開発開始");
     note(life, g.week, "開発完了", t.contributors);
+    note(life, g.week, detail, t.contributors);
     note(life, g.week, "発売");
     life.effort = t.effort ?? 1;
     life.focus = t.focus ?? 0;
@@ -143,26 +182,6 @@ function recruit(g: Game, t: Extract<Task, { role: 4 }>, s: number) {
   a.forEach((x) => (x.known = true));
   return a.length + " 名を調査";
 }
-function publicity(g: Game, t: Extract<Task, { role: 5 }>, s: number) {
-  if (!pay(g, 5, A.Ads)) return "広報費不足";
-  let n = Math.ceil(s / 15);
-  if (t.mode === 0) {
-    const p = g.items[t.item];
-    p.ad = Math.min(30, (p.ad || 0) + n);
-    return "広告効果 " + p.ad;
-  }
-  if (t.mode === 1) g.brand = Math.min(100, g.brand + n);
-  if (t.mode === 2) {
-    if (!g.economy.listed)
-      g.stock += n; // 未上場時の公開価格の目安
-    else g.economy.announcement = { message: t.message, impact: n };
-    g.items
-      .filter((x) => x.own)
-      .forEach((x) => (x.ad = Math.min(30, (x.ad || 0) + n)));
-    return "製品・株式市場に発信「" + t.message + "」";
-  }
-  return "ブランド " + g.brand;
-}
 export function execute(
   g: Game,
   t: Task,
@@ -183,6 +202,6 @@ export function execute(
     case 4:
       return t.campaign ? progress(g, t.campaign, s) : recruit(g, t, s);
     case 5:
-      return publicity(g, t, s);
+      return publicize(g, t, s);
   }
 }

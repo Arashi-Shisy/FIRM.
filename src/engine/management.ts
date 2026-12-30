@@ -1,3 +1,4 @@
+import { awareness, fame, finished, releases } from "./publicity";
 import { buyEquipment } from "./accounting";
 import { join, minimum } from "./careers";
 import { field, materials, roles, skill } from "./catalog";
@@ -47,7 +48,13 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
   const free = c.employees.filter((i) => !busy.has(i));
   for (const u of g.units)
     free.push(
-      ...u.ids.slice(u.task && !(u.task.role === 0 && u.task.done) ? 1 : 0),
+      ...u.ids.slice(
+        u.task &&
+          !(u.task.role === 0 && u.task.done) &&
+          !(u.task.role === 5 && finished(u.task))
+          ? 1
+          : 0,
+      ),
     );
   const hires = Math.max(0, tasks.length - free.length);
   if (
@@ -213,6 +220,7 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
   }
   const spare = g.cash - payroll * rule.reserve;
   if (tight || spare < 100) return;
+  promote(c, pool, active, spare, profit, style);
   if (
     busy &&
     profit > 0 &&
@@ -260,6 +268,7 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
         {
           role: 0,
           item: market,
+          goal: style === "技術重視" ? 110 : 80,
           focus: rule.focus,
           effort: rule.effort,
           name,
@@ -277,7 +286,11 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     .filter(
       ([id, sku]) =>
         c.output.has(id) &&
-        forecast(g.items[sku], ability, 0, rule.effort).q > g.items[sku].q,
+        forecast(
+          g,
+          { role: 0, label: "改良", item: sku, effort: rule.effort },
+          ability,
+        ).q > g.items[sku].q,
     )
     .sort(([, a], [, b]) => g.items[a].q - g.items[b].q)[0];
   if (targetSku) {
@@ -487,7 +500,18 @@ function selectMarket(
       const gap = (demand.demand - demand.supply) / demand.demand;
       if (gap < -0.25 || (style === "堅実経営" && (gap < 0.15 || !rivals)))
         continue;
-      const spec = forecast(x, ability, rule.focus, rule.effort);
+      const spec = forecast(
+        g,
+        {
+          role: 0,
+          label: "開発",
+          goal: style === "技術重視" ? 110 : 80,
+          item: id,
+          focus: rule.focus,
+          effort: rule.effort,
+        },
+        ability,
+      );
       const cost = parts.length
         ? parts.reduce(
             (v, a) => v + a.count * g.economy.markets[a.id].average,
@@ -505,8 +529,7 @@ function selectMarket(
       const margin =
         (price - cost) * volume -
         g.economy.wage * (1 + parts.length + Number(!x.mat));
-      const hurdle =
-        (x.mat ? 0 : Math.ceil(100 / spec.step) * spec.fee) + cost * volume;
+      const hurdle = (x.mat ? 0 : spec.weeks * spec.fee) + cost * volume;
       if (
         margin <= 0 ||
         spare < hurdle + 100 ||
@@ -518,6 +541,7 @@ function selectMarket(
         gap * 20 -
         rivals * 3 +
         Math.min(10, observed / 2) +
+        spec.tech * 0.22 +
         (related ? 14 : 0) +
         (shared ? 8 : 0) +
         (!rivals && (startup || style === "成長投資") ? 22 : 0) +
@@ -536,4 +560,72 @@ function selectMarket(
   }
 
   return market;
+}
+
+// A staffed campaign competes with development and expansion for cash and staff.
+function promote(
+  c: Company,
+  pool: number[],
+  active: [number, number][],
+  spare: number,
+  profit: number,
+  style: string,
+) {
+  const g = c.state;
+  const team = g.units.find((u) => u.role === 5 && u.ids.length);
+  if (team?.task && !(team.task.role === 5 && finished(team.task))) return;
+  const growth = style === "成長投資",
+    channel = style === "販路重視";
+  const budget = channel ? 12 : growth ? 9 : style === "堅実経営" ? 3 : 5;
+  const duration = channel || growth ? 13 : 6;
+  if (
+    spare < (budget + g.economy.wage) * duration * 2 ||
+    (!growth && profit <= 0)
+  )
+    return;
+  const targets = active
+    .flatMap(([id, sku]) => {
+      const x = g.items[sku],
+        m = g.economy.markets[id];
+      if (!m?.demand || !x.qty || x.life?.salesEnd != null) return [];
+      const score =
+        (100 - awareness(x)) *
+        Math.min(1, x.qty / 6) *
+        Math.min(1, m.demand / 30) *
+        Math.min(1, x.q / Math.max(1, m.tech));
+      return [{ sku, score }];
+    })
+    .sort((a, b) => b.score - a.score);
+  const top = targets[0];
+  let task: Task | undefined;
+  if (top && top.score > (channel ? 12 : style === "価格競争" ? 45 : 30))
+    task = {
+      role: 5,
+      mode: 0,
+      item: top.sku,
+      duration,
+      budget,
+      label: g.items[top.sku].name + " 製品広告",
+    };
+  else if (
+    (growth || channel || g.units.some((u) => u.vacancy)) &&
+    fame(g) < 60
+  )
+    task = { role: 5, mode: 1, duration, budget, label: "企業広告" };
+  else if (team && g.economy.listed) {
+    const news = releases(g).find((r) => r.impact > 0);
+    if (news)
+      task = {
+        role: 5,
+        mode: 2,
+        budget: 5,
+        message: news.key,
+        label: "IR " + news.text,
+      };
+  }
+  if (!task) return;
+  if (team) {
+    team.task = null;
+    assign(g, team, task);
+  } else if (channel || growth || spare > 2000) launch(c, pool, [task]);
 }

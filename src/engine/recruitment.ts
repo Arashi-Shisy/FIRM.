@@ -1,3 +1,4 @@
+import { fame } from "./publicity";
 import { random, roles } from "./catalog";
 import { join, minimum } from "./careers";
 import { clamp, entrant } from "./economy";
@@ -290,7 +291,7 @@ export function recruitingRound(g: Game) {
   function collect(
     units: Unit[],
     id: number | null,
-    brand: number,
+    recognition: number,
     profit: number,
     history: { sales: number }[],
   ) {
@@ -307,7 +308,7 @@ export function recruitingRound(g: Game) {
           : 0;
       const score =
         c.ability * 0.55 +
-        brand * 0.3 +
+        recognition * 0.3 +
         (c.pay - e.wage) * 6 +
         (profit > 0 ? 10 : 0) +
         Math.min(40, c.weeks) +
@@ -316,13 +317,13 @@ export function recruitingRound(g: Game) {
     }
   }
   if (g.book?.failed == null)
-    collect(g.units, null, g.brand, g.history.at(-1)?.net ?? 0, g.history);
+    collect(g.units, null, fame(g), g.history.at(-1)?.net ?? 0, g.history);
   for (const [i, f] of e.firms.entries())
     if (f.book.failed == null)
       collect(
         f.business!.units,
         i,
-        f.business!.brand,
+        fame(f.business!),
         f.history.at(-1)?.profit ?? 0,
         f.history,
       );

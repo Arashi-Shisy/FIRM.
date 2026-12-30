@@ -1,3 +1,4 @@
+import { restoreTechnology } from "./design";
 import { recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
 import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
@@ -18,6 +19,8 @@ import type { Game, Task, Role, Unit } from "./types";
 import { roles } from "./catalog";
 import { canTrade } from "./partners";
 export function assign(g: Game, u: Unit, t: Task) {
+  if (t.role === 5 && t.mode === 0 && (!g.items[t.item] || g.items[t.item].mat))
+    throw Error("広告の対象製品を選択してください");
   if (t.role === 0 && t.predecessor != null) {
     const parent = g.items[t.predecessor];
     if (
@@ -38,11 +41,27 @@ export function assign(g: Game, u: Unit, t: Task) {
   if (t.role !== u.role) throw Error("部門が異なります");
   if (
     t.role === 0 &&
-    (![0, 1, 2].includes(t.effort ?? 1) ||
+    ((t.investment != null &&
+      (!Number.isInteger(t.investment) ||
+        t.investment < 4 ||
+        t.investment > 100)) ||
+      (t.goal != null &&
+        (!Number.isInteger(t.goal) || t.goal < 1 || t.goal > 200)) ||
+      ![0, 1, 2].includes(t.effort ?? 1) ||
       !Number.isInteger(t.focus ?? 0) ||
       Math.abs(t.focus ?? 0) > 5)
   )
     throw Error("開発方針を確認してください");
+  if (
+    t.role === 5 &&
+    (!Number.isInteger(t.budget ?? 5) ||
+      (t.budget ?? 5) < 1 ||
+      (t.budget ?? 5) > 100 ||
+      !Number.isInteger(t.duration ?? 1) ||
+      (t.duration ?? 1) < 1 ||
+      (t.duration ?? 1) > 52)
+  )
+    throw Error("広報予算は1〜100万円、期間は1〜52週です");
   if (t.role === 2 && t.buy && g.items[t.item].own)
     throw Error("自社製品は仕入れできません");
   if (t.role === 2 && !canTrade(g, t.item, t.company, !!t.buy))
@@ -334,15 +353,15 @@ function applyLocal(state: Game, c: LocalCommand): Game {
         delete task.done;
         delete task.progress;
         delete task.abilityWork;
+        delete task.project;
         delete task.started;
         delete task.contributors;
         if (
           old.role === 0 &&
           old.item === task.item &&
-          old.predecessor === task.predecessor &&
-          (old.focus ?? 0) === (task.focus ?? 0) &&
-          (old.effort ?? 1) === (task.effort ?? 1)
+          old.predecessor === task.predecessor
         ) {
+          if (old.project) task.project = old.project;
           if (old.started != null) task.started = old.started;
           if (old.contributors) task.contributors = old.contributors;
           if (old.progress != null) task.progress = old.progress;
@@ -466,5 +485,9 @@ export function restore(value: unknown): Game {
   initializeBusinesses(g);
   initializeStocks(g);
   migrateLife(g);
+  restoreTechnology(g, g.items);
+  for (const f of g.economy.firms)
+    if (f.business && !f.business.technology)
+      restoreTechnology(f.business, Object.values(f.business.inventory));
   return g;
 }

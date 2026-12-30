@@ -1,3 +1,4 @@
+import { fame } from "./publicity";
 import { A } from "./accounting";
 import type { Game, Unit } from "./types";
 import { roles, random } from "./catalog";
@@ -66,7 +67,7 @@ export function recordAssignments(g: Game, company: number) {
     const place = [places.get(i), u.name].filter(Boolean).join(" / ");
     const active =
       !!t &&
-      !/不足|なし|解除待ち|在庫充足|不成立|計画休止|改良限界/.test(
+      !/不足|なし|解除待ち|実施終了|在庫充足|不成立|計画休止|改良限界/.test(
         u.status ?? "",
       );
     for (const id of u.ids) record(id, place, job, active);
@@ -134,7 +135,7 @@ export function minimum(
       Number(g.people[id].skills[job] >= 85 && g.economy.wage >= salary) +
       premium -
       (job === p.preference ? 1 : 0) -
-      Math.floor((target?.brand ?? g.brand) / 40) -
+      Math.floor(fame(target ?? g) / 40) -
       Number(!!(target ? target.listed : g.economy.listed)),
   );
 }
@@ -365,7 +366,8 @@ export function careers(g: Game) {
       u = placement?.u;
     const working =
       office ||
-      (u?.task && !/不足|なし|解除待ち|在庫充足|不成立/.test(u.status || ""));
+      (u?.task &&
+        !/不足|なし|解除待ち|実施終了|在庫充足|不成立/.test(u.status || ""));
     if (u) p.job = u.role;
     if (!working && !person.hired && p.employer == null && p.age < 65) {
       person.salary = clamp(
