@@ -309,15 +309,48 @@ export function Financials({ company = -1 }: { company?: number }) {
 }
 export function Capital() {
   const { g, go } = useGame();
-  const { payable, receivable, forecast } = cashPlan(g);
+  const {
+    payable,
+    receivable,
+    wages,
+    interest,
+    maintenance,
+    research,
+    advertising,
+    recruiting,
+    activities,
+    fixedForecast,
+    forecast,
+  } = cashPlan(g);
   return (
     <Panel title="資金計画・設備投資">
       <article>
-        回収予定 {money(receivable)}　支払予定 {money(payable)}
-        　確定分の回収・支払、給与・利息・設備維持費後の予測残高（万円）{" "}
-        <b>{money(forecast)}</b>
+        <Table
+          titles="項目 金額(万円)"
+          rows={[
+            ["現在の現預金", money(g.cash)],
+            ["売掛金回収予定", money(receivable)],
+            ["買掛金支払予定", money(-payable)],
+            ["給与", money(-wages)],
+            ["利息・設備維持費", money(-interest - maintenance)],
+            ["確定支払い後の残高", money(fixedForecast)],
+            ["開発費", money(-research)],
+            ["広報費・IR", money(-advertising)],
+            ["採用活動費", money(-recruiting)],
+            ["計画支出合計", money(-activities)],
+            [
+              "計画支出後の見込残高",
+              <b className={forecast < 0 ? "warn" : ""}>{money(forecast)}</b>,
+            ],
+          ]}
+        />
         <p className={forecast < 0 ? "warn" : ""}>
-          週末に現金が不足すると、黒字でも倒産します。見込残高には新規取引・開発費・広告費・採用費・税金等を含みません。
+          {fixedForecast < 0
+            ? "確定支払いに不足する見込みです。週末に現金が不足すると黒字でも倒産します。"
+            : forecast < 0
+              ? "計画支出の全額を賄えない見込みです。開発・広報・採用活動の一部が休止する可能性があります。"
+              : "確定支払いと割当済み活動の予定支出を反映しています。"}
+          新規売上・仕入・操業費・税金等は含みません。
         </p>
         <AssetLedger />
         <button onClick={() => go("market")}>株式投資へ</button>

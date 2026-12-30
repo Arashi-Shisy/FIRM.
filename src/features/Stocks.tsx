@@ -123,7 +123,7 @@ export function Order({
           after
             ? "実行後の現預金は" +
               after.現預金 +
-              "、今週の支払い反映後は約" +
+              "、今週の確定支払い・計画支出反映後は約" +
               money(cashPlan(g).forecast + delta) +
               "の見込みです。" +
               (issue

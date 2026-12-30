@@ -76,7 +76,7 @@ export function briefing(g: Game): Brief[] {
   const last = g.history.at(-1),
     prior = g.history.at(-2);
   const failed = g.book?.failed;
-  const { forecast } = cashPlan(g);
+  const { fixedForecast, forecast } = cashPlan(g);
   if (failed != null)
     return [
       {
@@ -96,9 +96,15 @@ export function briefing(g: Game): Brief[] {
       mood: "worried",
       score: 100,
       text:
-        "社長、今週の支払いをご確認ください。売掛金の回収と買掛金・給与・利息・設備維持費の支払いを反映すると、" +
-        yen(-forecast) +
-        "不足する見込みです。新規取引・開発費・広告費・採用費・税金等は含んでいません。",
+        fixedForecast < 0
+          ? "社長、今週の確定支払いを反映すると、" +
+            yen(-fixedForecast) +
+            "不足する見込みです。計画支出まで含めると" +
+            yen(-forecast) +
+            "不足します。新規売上・仕入・操業費・税金等は含みません。"
+          : "社長、確定支払いは可能ですが、開発・広報・採用の計画支出まで含めると" +
+            yen(-forecast) +
+            "不足する見込みです。一部の活動が休止する可能性があるので、予算や資金調達を見直しましょう。",
       action: ["資金計画", "bank"],
     });
   const staff = g.people.some((p) => p.hired);

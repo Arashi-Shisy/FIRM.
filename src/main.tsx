@@ -268,6 +268,7 @@ function App() {
     );
   }
   const depth = stack.length;
+  const liquidity = g && g.book?.failed == null ? cashPlan(g) : undefined;
   const exitDesk = () => {
     expand(false);
     back();
@@ -375,9 +376,11 @@ function App() {
                         {error}
                       </p>
                     )}
-                    {!g.book?.failed && cashPlan(g).forecast < 0 && (
+                    {liquidity && liquidity.forecast < 0 && (
                       <p className="warn">
-                        今週の決済・給与・利息・設備維持費を差し引くと資金不足です。週末に現金が不足すると倒産します。
+                        {liquidity.fixedForecast < 0
+                          ? "今週の確定支払いに不足する見込みです。週末に現金が不足すると倒産します。"
+                          : "確定支払いは可能ですが、計画支出の全額を賄えない見込みです。一部の活動が休止する可能性があります。"}
                         <button onClick={() => go("bank", page === 0)}>
                           資金計画を確認
                         </button>

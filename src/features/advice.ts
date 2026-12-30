@@ -32,8 +32,8 @@ export function expression(r: ReturnType<typeof briefing>[number]) {
 const fmt = (n: number) =>
   n.toLocaleString("ja-JP", { maximumFractionDigits: 1 });
 
-function finances(g: Game) {
-  const plan = cashPlan(g);
+function finances(g: Game, excludeUnit?: number) {
+  const plan = cashPlan(g, excludeUnit);
   const reserve =
     (plan.wages + plan.maintenance + plan.interest) * policies.販路重視.reserve;
   const spare = Math.min(g.cash, plan.forecast - reserve);
@@ -88,7 +88,7 @@ export function hiring(
     count +
     "人なら週" +
     fmt(pay * count) +
-    "万円の増額です。週末の簡易予測" +
+    "万円の増額です。計画支出後の資金見通し" +
     fmt(f.forecast) +
     "万円。" +
     (people < 1 || offer > 100
@@ -190,6 +190,7 @@ export function assignmentTip(
   mode: number,
   spec?: { q: number; fee: number; weeks: number },
   draft?: Draft,
+  editingIndex?: number,
 ) {
   const p = g.items[id],
     base = p?.own
@@ -197,7 +198,10 @@ export function assignmentTip(
       : id,
     m = g.economy.markets[base];
 
-  const f = finances(g),
+  const f = finances(
+      g,
+      role === 0 || role === 5 ? (editingIndex ?? draft?.index) : undefined,
+    ),
     cash = f.forecast;
   if (role === 3) {
     const x = g.items
@@ -416,7 +420,7 @@ export function screenTip(g: Game, page: number) {
     "取引量を増やす前に、需要と供給の差、相手の履行実績を確認しましょう。",
     "週末予測は" +
       fmt(available) +
-      "万円。新規投資や税金は含みません。" +
+      "万円。割当済み活動費を含みます。新規売上・仕入・操業費・税金等は含みません。" +
       (plant
         ? investmentTip(g, plant)
         : "借入時は毎週の利息も見込んでください。"),
@@ -447,11 +451,11 @@ export function bankTip(g: Game, change: number) {
     advice +
     "この条件で週の利息は" +
     fmt(interest) +
-    "万円。週末の簡易予測は" +
+    "万円。計画支出後の資金見通しは" +
     fmt(remaining) +
     "万円です。" +
     (remaining < 0
       ? "支払いに不足します。借入額と予定支出を見直しましょう。"
-      : "開発・広告・税金などは別途確保しましょう。")
+      : "新規取引・操業費・税金等は別途確保しましょう。計画支出は反映済みです。")
   );
 }

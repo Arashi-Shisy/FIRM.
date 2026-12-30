@@ -35,6 +35,7 @@ try {
   await click("設立する");
   // Finance the test's eleven immediate hires, idle pilot line and retail launch.
   await click("財務・銀行");
+  assert.match(await p.locator(".waterfall").innerText(), /計画支出/);
   await click("銀行・設備");
   await click("借り入れる");
   await p.fill("[name=amount]", "1000");

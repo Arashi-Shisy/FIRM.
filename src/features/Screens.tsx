@@ -622,8 +622,19 @@ export function Screens({ page }: { page: number }) {
 }
 function Liquidity({ bank }: { bank: () => void }) {
   const { g } = useGame();
-  const { receivable, payable, wages, interest, maintenance, forecast } =
-    cashPlan(g);
+  const {
+    receivable,
+    payable,
+    wages,
+    interest,
+    maintenance,
+    research,
+    advertising,
+    recruiting,
+    activities,
+    fixedForecast,
+    forecast,
+  } = cashPlan(g);
   return (
     <Panel
       title="週末の資金見通し（万円）"
@@ -634,7 +645,7 @@ function Liquidity({ bank }: { bank: () => void }) {
       }
     >
       <small>
-        確定分の回収・支払、給与・利息・維持費後の簡易予測。新規取引・開発費・広告費・採用費・税金等は除外。
+        確定分の回収・支払と固定費、割当済み活動の予定支出を反映。新規売上・仕入・操業費・税金等は除外。
       </small>
       <div className="waterfall">
         {[
@@ -643,6 +654,7 @@ function Liquidity({ bank }: { bank: () => void }) {
           -payable,
           -wages,
           -interest - maintenance,
+          -activities,
           forecast,
         ].map((v, i) => (
           <div key={i}>
@@ -654,6 +666,7 @@ function Liquidity({ bank }: { bank: () => void }) {
                   "買掛支払",
                   "給与",
                   maintenance ? "利息・維持費" : "利息",
+                  "計画支出",
                   "見込残高",
                 ][i]
               }
@@ -665,6 +678,16 @@ function Liquidity({ bank }: { bank: () => void }) {
           </div>
         ))}
       </div>
+      <small>
+        確定支払い後 {money(fixedForecast)}　計画支出内訳： 開発費{" "}
+        {money(research)}　広報費・IR {money(advertising)}　採用活動費{" "}
+        {money(recruiting)}
+      </small>
+      {fixedForecast >= 0 && forecast < 0 && (
+        <p className="warn">
+          確定支払いは可能ですが、計画支出の全額を賄えない見込みです。一部の活動が休止する可能性があります。
+        </p>
+      )}
     </Panel>
   );
 }

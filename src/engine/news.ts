@@ -721,7 +721,7 @@ function marketStories(g: Game, week: number, add: Add) {
   }
 }
 function managementStories(g: Game, me: number, add: Add) {
-  const { forecast } = cashPlan(g);
+  const { fixedForecast, forecast } = cashPlan(g);
   if (forecast < 0)
     add({
       key: "cash:" + me,
@@ -729,13 +729,25 @@ function managementStories(g: Game, me: number, add: Add) {
       internal: me,
       section: "経営",
       importance: 3,
-      title: g.name + "、次週の資金不足に注意",
+      title:
+        g.name +
+        (fixedForecast < 0
+          ? "、次週の資金不足に注意"
+          : "、次週の活動予算が不足"),
       body:
         "週末の現預金は" +
         fmt(g.cash) +
-        "万円。売掛金の回収、買掛金・給与・利息・設備維持費の支払いを反映すると" +
-        fmt(-forecast) +
-        "万円不足する見込み。新規取引と税金は含まない。",
+        "万円。" +
+        (fixedForecast < 0
+          ? "確定支払い後に" +
+            fmt(-fixedForecast) +
+            "万円、計画支出まで含めると" +
+            fmt(-forecast) +
+            "万円不足する見込み。"
+          : "確定支払いは可能だが、開発・広報・採用活動を予定通り実施すると" +
+            fmt(-forecast) +
+            "万円不足する見込み。一部活動が休止する可能性がある。") +
+        "新規売上・仕入・操業費・税金等は含まない。",
     });
   const last = g.history.at(-1)!,
     old = g.history.at(-2);

@@ -613,6 +613,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                       },
                     }
                   : undefined,
+            index,
           )}
         />
       )}

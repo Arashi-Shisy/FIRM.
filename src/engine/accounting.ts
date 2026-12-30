@@ -1,6 +1,7 @@
 import { facility, upkeep, type Facility } from "./facilities";
 import { removeLots, type Ref, type Origin } from "./lifecycle";
 import type { Game, Item } from "./types";
+import { activitySpending } from "./activitySpending";
 
 // Signed trial balance, in whole 万円. Debits are positive, credits negative.
 // Indices are persisted. Changing their order or Count requires a save migration.
@@ -96,7 +97,7 @@ export function playerPost(g: Game, dr: A, cr: A, n: number) {
 }
 export const liabilities = (v: number[]) =>
   0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
-export function cashPlan(g: Game) {
+export function cashPlan(g: Game, excludeUnit?: number) {
   const wages = g.people.reduce((n, p) => n + (p.hired ? p.salary : 0), 0);
   const interest = Math.ceil(
     (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
@@ -104,13 +105,25 @@ export function cashPlan(g: Game) {
   const maintenance = upkeep(g.book);
   const receivable = g.book?.balance[A.Receivable] ?? 0;
   const payable = 0 - (g.book?.balance[A.Payable] ?? 0);
+  const { research, advertising, recruiting } = activitySpending(
+    g,
+    excludeUnit,
+  );
+  const activities = research + advertising + recruiting;
+  const fixedForecast =
+    g.cash + receivable - payable - wages - interest - maintenance;
   return {
     wages,
     interest,
     receivable,
     payable,
     maintenance,
-    forecast: g.cash + receivable - payable - wages - interest - maintenance,
+    research,
+    advertising,
+    recruiting,
+    activities,
+    fixedForecast,
+    forecast: fixedForecast - activities,
   };
 }
 export function settle(b: Book) {
