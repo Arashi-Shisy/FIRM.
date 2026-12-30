@@ -227,7 +227,12 @@ export function negotiate(
       0.03 * Math.min(1, volume / seller.capacity) +
       0.001 * (seller.quality - 60));
   const sellPrice = (ask * 0.35 + bid * 0.65) * (1 + leverage);
-  const price = Math.max(1, Math.round(t.buy ? buyPrice : sellPrice));
+  const floor =
+    p.mat && t.buy && g.worldSize ? (p.component ? baseCost(g, id) + 2 : 4) : 1;
+  const price = Math.max(
+    Math.round(floor),
+    Math.round(t.buy ? buyPrice : sellPrice),
+  );
   let capacity = seller.capacity;
   if (!t.buy) {
     const buyer = peer?.state ?? firmState(g, t.company, week);
@@ -454,17 +459,22 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       products.reduce((s, x) => s + x.price * x.supply, 0) /
       Math.max(1, supply);
     const launches = launchCount.get(p.name) ?? 0;
-    const base =
-      14 +
-      ((id * 7) % 10) +
-      Math.round(
-        preferences(
-          p.group
-            ? groups[p.group as keyof typeof groups].split(" ")[0]
-            : p.name,
-          0,
-        )[3] * 30,
-      );
+    const base = g.worldSize
+      ? Math.round(
+          (1 + (g.worldSize - 300) / 800) *
+            (p.price >= 60 ? 13 : p.price < 25 ? 30 : 20) *
+            (0.75 + ((id * 7) % 11) / 18),
+        )
+      : 14 +
+        ((id * 7) % 10) +
+        Math.round(
+          preferences(
+            p.group
+              ? groups[p.group as keyof typeof groups].split(" ")[0]
+              : p.name,
+            0,
+          )[3] * 30,
+        );
     const reference = previous?.average ?? p.price;
     const innovation = Math.min(
       1,

@@ -21,7 +21,7 @@ test("長期決算と製品四半期集計はフロー・期末残・順位を�
 });
 
 test("週足の保存範囲をまたいでも四半期足・出来高・需給・製品記録を維持", () => {
-  const g = world("長期", 42);
+  const g = world("長期", 42, undefined, { companies: 20 });
   const stock = g.economy.exchange[0];
   const first = stock.bars[0].week;
   const start = structuredClone(g.economy.markets[0].closes[0]);
@@ -49,7 +49,7 @@ test("週足の保存範囲をまたいでも四半期足・出来高・需給�
   );
 });
 test("配置の継続・管理職の退任・移行前の経歴を維持", () => {
-  let g = world("組織", 42);
+  let g = world("組織", 42, undefined, { companies: 20 });
   for (const id of [0, 1]) g = apply(g, { type: "hire", id });
   g = apply(g, { type: "team", role: 1, ids: [0], name: "第一班" });
   g = apply(g, {

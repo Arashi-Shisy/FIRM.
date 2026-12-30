@@ -1,7 +1,8 @@
-﻿import type { Game, Item } from "./types";
+﻿import { allocateIndustries } from "./industries";
+import type { Game, Item } from "./types";
 import { groups, materials, random } from "./catalog";
 
-export const worldDefaults = { companies: 20, categories: 50 };
+export const worldDefaults = { companies: 500, categories: 100 };
 const families = [
   [
     "情報機器",
@@ -69,6 +70,10 @@ export function generateCompanies(
       plants: 1 + Math.floor((15 * random(rng, 100) ** 2) / 10000),
     };
   });
+  if (items.length >= 100) {
+    allocateIndustries(items, firms, rng);
+    return firms;
+  }
   // Keep related product lines together without assigning permanent industries.
   const products = Object.entries(groups).flatMap(([group, names]) =>
     items.flatMap((p, i) =>

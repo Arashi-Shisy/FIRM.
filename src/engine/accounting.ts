@@ -117,6 +117,13 @@ export function settle(b: Book) {
   post(b, A.Cash, A.Receivable, b.balance[A.Receivable]);
   post(b, A.Payable, A.Cash, -b.balance[A.Payable]);
 }
+export function buyEquipment(g: Game) {
+  const b = g.book!;
+  if (g.cash < 260 || b.equipment.length >= 5)
+    throw Error("資金不足または設備上限です");
+  invest(b, 260);
+  g.cash = b.balance[A.Cash];
+}
 export function invest(b: Book, amount: number) {
   post(b, A.Plant, A.Cash, amount);
   b.equipment.push([amount, 260]);
@@ -203,10 +210,24 @@ export function closeBook(b: Book, week: number) {
   b.equipment = b.equipment.filter((x) => x[1] > 0);
   const tax = Math.max(0, Math.floor(earnings(b.delta).ordinary * 0.2));
   post(b, A.Tax, A.Cash, tax);
+  return finish(b, week);
+}
+// A failed company still clears the final week's credit trades. No new operating expenses.
+export function windDown(b: Book, week: number) {
+  if (
+    b.failed == null ||
+    b.failed >= week ||
+    !(b.balance[A.Receivable] || b.balance[A.Payable])
+  )
+    return;
+  settle(b);
+  finish(b, week);
+}
+function finish(b: Book, week: number) {
   const short = -b.balance[A.Cash];
   if (short > 0) {
     post(b, A.Cash, A.Unpaid, short);
-    b.failed = week;
+    b.failed ??= week;
   }
   const result = earnings(b.delta);
   append(b.weeks, b.delta, week, 1, 104);

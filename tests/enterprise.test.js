@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { world, apply, advance, restore, skill } from "../src/engine/index.ts";
 import { calendar, limit, multiplier } from "../src/engine/economy.ts";
 function staffed() {
-  let g = world("自社", 22);
+  let g = world("自社", 22, undefined, { companies: 20 });
   for (let i = 0; i < 8; i++) g = apply(g, { type: "hire", id: i });
   return g;
 }
 test("世界生成、事前取引、四半期、年度、旧セーブ移行", () => {
-  const g = world("自社", 42);
+  const g = world("自社", 42, undefined, { companies: 20 });
   assert.equal(calendar(13), "2026年 Q1");
   assert.equal(calendar(14), "2026年 Q2");
   assert.equal(calendar(53), "2027年 Q1");
@@ -76,7 +76,7 @@ test("IPO条件・資金調達・二重上場防止", () => {
   assert.throws(() => apply(listed, { type: "ipo" }));
 });
 test("引き抜き、評価、昇給、再ロード", () => {
-  let g = world("自社", 3);
+  let g = world("自社", 3, undefined, { companies: 20 });
   assert.throws(() => apply(g, { type: "hire", id: 48, salary: 1 }));
   g = apply(g, { type: "hire", id: 48, salary: 15, job: 2 });
   assert.equal(g.economy.profiles[48].employer, null);

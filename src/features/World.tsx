@@ -1,5 +1,6 @@
+import { scale } from "../engine/management";
 import { RelatedNews } from "./News";
-import { CompanyPeople, Executive } from "./Connections";
+import { CompanyPeople, Executive, CompanyHistory } from "./Connections";
 import { ProductLinks } from "./ProductDetails";
 import { useState } from "react";
 import { Crest, Delta, Gauge } from "../components/Visual";
@@ -304,6 +305,10 @@ export function World() {
                 [
                   g.companies[i].name,
                   c.ceo.name,
+                  c.ceo.strategy,
+                  scale(c.plants),
+                  g.companies[i].channel,
+                  c.business?.management?.specialty,
                   ...c.products.map((j) => g.items[j].name),
                 ].join(" ")
               }
@@ -314,7 +319,7 @@ export function World() {
                 c.founded,
                 staffCount(g, i),
                 c.tech,
-                c.plants,
+                c.book.equipment.length,
                 stocks[i].report?.sales,
                 stocks[i].report?.equity,
               ]}
@@ -327,7 +332,7 @@ export function World() {
                   c.founded,
                   staffCount(g, i),
                   c.tech,
-                  c.plants,
+                  c.book.equipment.length,
                   r ? money(r.sales) : "—",
                   r ? money(r.equity) : "—",
                 ];
@@ -343,27 +348,33 @@ export function World() {
         <>
           <p>
             経営者 <Executive id={id} />（{f.ceo.age}歳）　{f.ceo.strategy}　
-            {f.plants === 1
-              ? "スタートアップ"
-              : f.plants >= 8
-                ? "大企業"
-                : "中堅企業"}
+            {scale(f.plants)}　{g.companies[id].channel}　
+            {f.business?.management?.specialty}
           </p>
           <div className="tabs">
             <b>{name}</b>
-            {["公表決算", "業績推移", "人材・製品", "販売・取引"].map(
-              (t, i) => (
-                <button
-                  key={i}
-                  className={part === i ? "on" : ""}
-                  onClick={() => detail(i)}
-                >
-                  {t}
-                </button>
-              ),
-            )}
+            {[
+              "公表決算",
+              "業績推移",
+              "人材・製品",
+              "販売・取引",
+              "企業沿革",
+            ].map((t, i) => (
+              <button
+                key={i}
+                className={part === i ? "on" : ""}
+                onClick={() => detail(i)}
+              >
+                {t}
+              </button>
+            ))}
             <RelatedNews target={{ company: id }} />
           </div>
+          {part === 4 && (
+            <Panel title={name + "　企業沿革"}>
+              <CompanyHistory key={id} id={id} />
+            </Panel>
+          )}
           {part === 1 && (
             <>
               {series.length < 2 && (

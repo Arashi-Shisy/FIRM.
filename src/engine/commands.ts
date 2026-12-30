@@ -5,7 +5,7 @@ import { initializeBusinesses, firmState } from "./business";
 import {
   assets,
   A,
-  invest,
+  buyEquipment,
   openBook,
   playerBook,
   playerPost,
@@ -255,11 +255,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       break;
     }
     case "invest": {
-      const b = g.book!;
-      if (g.cash < 260 || b.equipment.length >= 5)
-        throw Error("資金不足または設備上限です");
-      invest(b, 260);
-      g.cash = b.balance[A.Cash];
+      buyEquipment(g);
       break;
     }
     case "product":

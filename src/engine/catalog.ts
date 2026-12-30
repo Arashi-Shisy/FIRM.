@@ -1,3 +1,4 @@
+import { extendIndustry } from "./industries";
 import { founding } from "./news";
 import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
 import { genderFor, initialize, leadership } from "./economy";
@@ -10,6 +11,15 @@ export const groups = {
   化学: "食器用洗剤 洗濯洗剤 コスメ",
   自動車: "コンパクトカー SUV セダン スーパーカー",
 };
+export const field = (p: Item) =>
+  p.group ??
+  (p.mat
+    ? p.component
+      ? "部品"
+      : "素材"
+    : (Object.entries(groups).find(([, names]) =>
+        names.split(" ").includes(p.category ?? p.name),
+      )?.[0] ?? "製造"));
 export const mats = ["電子部品", "鋼材", "繊維", "化学原料", "合金"];
 // IDs 0–22 are referenced by original save files.
 export const motorId = 23;
@@ -103,7 +113,19 @@ export function world(
   );
   items.push(motor(), theater());
   const settings = { ...worldDefaults, ...options };
-  expandCatalog(items, rng, settings.categories);
+  const categories =
+    options.categories ??
+    (settings.companies < 500 ? 50 : worldDefaults.categories);
+  if (
+    categories > 50 &&
+    (settings.companies < 300 ||
+      categories > 100 ||
+      !Number.isInteger(categories))
+  )
+    throw Error("拡張カテゴリは300社以上、最大100カテゴリです");
+  const expanded = settings.companies >= 300 && categories >= 50;
+  expandCatalog(items, rng, Math.min(categories, 50));
+  if (expanded) extendIndustry(items, rng, categories + 50);
   let people = Array.from({ length: 48 }, (_, i) => ({
     gender: genderFor(i),
     name:
@@ -128,6 +150,7 @@ export function world(
       history: [],
       companies: generateCompanies(items, rng, settings.companies, name),
       seed: rng.seed,
+      ...(expanded ? { worldSize: settings.companies } : {}),
     }),
   );
 }

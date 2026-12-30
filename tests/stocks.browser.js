@@ -4,7 +4,7 @@ import { preview, createServer } from "vite";
 import { world, apply, advance } from "../src/engine/index.ts";
 import { openBook, A, post } from "../src/engine/accounting.ts";
 
-let g = world("市場検証", 7);
+let g = world("市場検証", 7, undefined, { companies: 20 });
 for (let i = 0; i < 5; i++) g = apply(g, { type: "hire", id: i });
 g.book = openBook(1000, 0, 0, 0, 500);
 post(g.book, A.Cash, A.Sales, 500);

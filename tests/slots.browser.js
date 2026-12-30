@@ -72,6 +72,21 @@ async function device(width) {
 try {
   const a = await device(1320),
     b = await device(390);
+  await b.p.evaluate(async () => {
+    const { world } = await import("/src/engine/index.ts");
+    const old = world("旧世界", 42, undefined, { companies: 20 });
+    delete old.seed;
+    localStorage.setItem("firm:" + old.id, JSON.stringify(old));
+    const { list, read } = await import("/src/storage/local.ts");
+    const { slots } = await list();
+    const loaded = await read(slots[0].id);
+    if (
+      loaded.companies.length !== 20 ||
+      loaded.items.length !== 56 ||
+      localStorage.getItem("firm:" + old.id)
+    )
+      throw Error("旧世界の移行に失敗");
+  });
   await a.click("ニューゲーム");
   await a.p.fill("[name=name]", "共同産業");
   await a.click("設立する");

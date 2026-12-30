@@ -7,7 +7,7 @@ import { design } from "../src/engine/design.ts";
 import { world, advance, assign, restore } from "../src/engine/index.ts";
 
 function setup(seed) {
-  const g = world("Firm", seed, "fixed");
+  const g = world("Firm", seed, "fixed", { companies: 20 });
   function add(role, t) {
     const id = g.units.length;
     Object.assign(g.people[id], {
@@ -46,7 +46,7 @@ function run(initial, rate, target) {
 }
 
 test("同じ開発完了セーブから価格・週産を変え、短期と中期で利益順位が変わる", () => {
-  const g = setup(3);
+  const g = setup(23);
   const lean = run(g, 145, 8),
     volume = run(g, 145, 10),
     premium = run(g, 150, 10);

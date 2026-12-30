@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { apply, advance, world, restore } from "../src/engine/index.ts";
 import { briefing } from "../src/features/briefing.ts";
 test("凪の報告は発令・週次損益・支払見通しに追随し、旧セーブでも閲覧できる", () => {
-  let g = world("社長室", 42);
+  let g = world("社長室", 42, undefined, { companies: 20 });
   assert.equal(briefing(g)[0].mood, "normal");
   g = apply(g, { type: "hire", id: 0, salary: 400 });
   g = apply(g, { type: "person", id: 0, action: "昇進" });

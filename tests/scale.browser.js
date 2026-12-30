@@ -1,8 +1,9 @@
 ﻿import assert from "node:assert/strict";
+import { advance, world } from "../src/engine/index.ts";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 const server = await createServer({
-  server: { host: "127.0.0.1", port: 5196 },
+  server: { host: "127.0.0.1", port: 5196, hmr: false },
   define: { "import.meta.env.VITE_COMPANY_COUNT": "500" },
 });
 await server.listen();
@@ -14,40 +15,70 @@ const page = await browser.newPage({
   isMobile: true,
 });
 const cdp = await page.context().newCDPSession(page);
-page.on("pageerror", console.error);
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+const uploads = [];
+await page.addInitScript(() => {
+  localStorage.setItem(
+    "sb-zjodjfuhslajimpuienq-auth-token",
+    JSON.stringify({
+      access_token: "mock",
+      refresh_token: "mock",
+      expires_at: Date.now() / 1000 + 3600,
+      user: { id: "14dbb20b-90cd-46cc-9450-ea556614461e" },
+    }),
+  );
+});
+// Measure the real IndexedDB, gzip and Supabase client path with a simulated 10 Mbps uplink.
+await page.route("https://*.supabase.co/**", async (route) => {
+  const request = route.request();
+  if (!["POST", "PATCH"].includes(request.method())) return route.abort();
+  const body = request.postDataJSON();
+  const bytes = request.postDataBuffer().length;
+  assert.ok(body.state.gzip);
+  assert.equal(
+    body.state.week,
+    uploads.length === 14 ? 262 : uploads.length + 1,
+  );
+  uploads.push(bytes);
+  await new Promise((resolve) => setTimeout(resolve, 80 + (bytes * 8) / 10000));
+  await route.fulfill({ json: [{ revision: body.revision ?? 1 }] });
+});
 const click = (name) =>
   page.getByRole("button", { name, exact: true }).first().click();
 try {
   await page.goto(server.resolvedUrls.local[0]);
   await click("ニューゲーム");
   await page.fill("[name=name]", "規模確認");
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  const synced = () =>
+    page
+      .locator(".syncStatus")
+      .filter({ hasText: "同期済み" })
+      .waitFor({ state: "attached", timeout: 30000 });
+  const start = performance.now();
   await click("設立する");
   await page.waitForSelector(".shell");
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-  const times = await page.evaluate(async () => {
-    const result = [];
-    for (let i = 0; i < 12; i++) {
-      const start = performance.now();
-      document.querySelector("header button").click();
-      await new Promise((resolve, reject) => {
-        function check() {
-          if (performance.now() - start > 10000)
-            return reject(Error("週送りがタイムアウトしました"));
-          if (
-            document
-              .querySelector("header")
-              .innerText.includes("第 " + (i + 2) + " 週")
-          )
-            resolve();
-          else requestAnimationFrame(check);
-        }
-        requestAnimationFrame(check);
-      });
-      result.push(Math.round(performance.now() - start));
-    }
-    return result;
-  });
-  console.log(times);
+  const create = Math.round(performance.now() - start);
+  await synced();
+  const firstSave = Math.round(performance.now() - start) - create;
+  const times = [],
+    saves = [];
+  for (let i = 0; i < 13; i++) {
+    const before = performance.now();
+    await click("次週へ");
+    await page
+      .locator("header")
+      .filter({ hasText: "第 " + (i + 2) + " 週" })
+      .waitFor();
+    const shown = performance.now();
+    await synced();
+    times.push(Math.round(shown - before));
+    saves.push(Math.round(performance.now() - shown));
+  }
+  console.log({ create, firstSave, times, saves, uploads });
+  assert.equal(uploads.length, 14);
+  assert.deepEqual(errors, []);
   await click("企業・IPO");
   assert.match(await page.locator(".directory").first().innerText(), /500 件/);
   await click("人事・採用");
@@ -59,6 +90,35 @@ try {
   await directory.getByText("次へ").click();
   assert.match(await directory.innerText(), /16–30/);
   assert.equal(await rows.count(), 15);
+  // Build five years of history outside the measurement. Use the same browser worker and save code.
+  const old = world("5年後", 42);
+  for (let i = 0; i < 260; i++) advance(old);
+  await page.route("**/long-world.json", (route) =>
+    route.fulfill({ json: old }),
+  );
+  const late = await page.evaluate(async () => {
+    const { run } = await import("/src/workers/simulation.ts");
+    const { user, snapshot, persist } = await import("/src/storage/slots.ts");
+    const owner = (await user()).id;
+    const state = await (await fetch("/long-world.json")).json();
+    const start = performance.now();
+    const next = await run({ kind: "next", state });
+    const shown = performance.now();
+    const result = await persist(
+      next.state,
+      snapshot(next.state, owner),
+      next.json,
+    );
+    return {
+      workerWithLoad: Math.round(shown - start),
+      save: Math.round(performance.now() - shown),
+      status: result.status,
+    };
+  });
+  assert.equal(uploads.length, 15);
+  assert.match(late.status, /同期済み/);
+  console.log({ ...late, bytes: uploads.at(-1) });
+  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
   await server.close();

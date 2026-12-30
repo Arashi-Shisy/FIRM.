@@ -6,7 +6,7 @@ import {
   capitalDecisions,
   type Stock,
 } from "./stocks";
-import { openBook } from "./accounting";
+import { openBook, A, assets } from "./accounting";
 import { indexFor } from "./indexes";
 import { type Market } from "./exchange";
 import type { Game, Unit } from "./types";
@@ -135,14 +135,31 @@ export function entrant(g: Game, employer: number | null) {
   });
   g.economy.profiles.push(profile(g, employer));
 }
-function firm(g: Game, i: number) {
+export function firm(g: Game, i: number) {
   const plants = g.companies[i].plants ?? [8, 16, 1, 4, 10, 3][i] ?? 3;
+  const modern = !!g.worldSize;
+  const machines = g.companies[i].channel
+    ? 0
+    : plants >= 12
+      ? 4
+      : plants >= 6
+        ? 3
+        : plants >= 2
+          ? 1
+          : 0;
+  const book = modern
+    ? openBook(600 + plants * 750, plants * 200, 0, machines * 260)
+    : openBook(plants * 1960, plants * 500, 0, plants * 1040);
+  if (modern)
+    book.equipment = Array.from({ length: machines }, () => [260, 260]);
   return {
     business: undefined as Business | undefined,
     ceo: {
       tenure: null as { from: number; to: number; peak: number } | null,
       age: 35 + random(g, 25),
-      strategy: ["技術重視", "販路重視", "堅実経営"][random(g, 3)],
+      strategy: ["技術重視", "販路重視", "堅実経営", "価格競争", "成長投資"][
+        random(g, 5)
+      ],
       name: g.companies[i].makes
         ? g.companies[i].name.slice(0, 2) +
           " " +
@@ -150,9 +167,9 @@ function firm(g: Game, i: number) {
         : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],
     },
     founded: 2026 - plants * 2,
-    book: openBook(plants * 1960, plants * 500, 0, plants * 1040),
-    assets: plants * 3000,
-    debt: plants * 500,
+    book,
+    assets: assets(book.balance),
+    debt: -book.balance[A.Loan],
     tech: 40 + random(g, 50),
     plants,
     price: 80 + random(g, 120),

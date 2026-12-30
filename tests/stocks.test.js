@@ -58,7 +58,7 @@ function run(g, c) {
   return next;
 }
 test("未公表の損益・帳簿は価格に反映せず、決算公表後に更新する", () => {
-  const g = world("公開", 19),
+  const g = world("公開", 19, undefined, { companies: 20 }),
     h = structuredClone(g);
   const f = h.economy.firms[0];
   post(f.book, A.Cash, A.Sales, 100000);
@@ -83,7 +83,7 @@ test("未公表の損益・帳簿は価格に反映せず、決算公表後に�
   );
 });
 test("買付・配当・売却と発行会社の分割併合を通じて原価・株数・資金を保存", () => {
-  let g = world("投資", 42);
+  let g = world("投資", 42, undefined, { companies: 20 });
   const home = g.controlledId;
   const price = quoteStock(g.economy.exchange[0], true, g.week);
   const original = structuredClone(g);
@@ -116,7 +116,7 @@ test("買付・配当・売却と発行会社の分割併合を通じて原価�
   assert.throws(() => apply(g, { type: "sell", target: 0, qty: 1 }));
 });
 test("IPO、公募増資、自社株買い、消却、配当を記帳し旧帳簿も移行", () => {
-  let g = world("上場", 7);
+  let g = world("上場", 7, undefined, { companies: 20 });
   for (let i = 0; i < 5; i++) g = apply(g, { type: "hire", id: i });
   g.book = openBook(1000, 0, 0, 0, 500);
   post(g.book, A.Cash, A.Sales, 500);

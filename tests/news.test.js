@@ -5,7 +5,7 @@ import { visibleNews, weeklyNews, staffSnapshot } from "../src/engine/news.ts";
 import { catalogueOf, itemAt } from "../src/engine/lifecycle.ts";
 
 test("人事発令は本人と自社に紐づき、他社視点では非公開。転職と引退は記録を残す", () => {
-  const initial = world("人事", 42);
+  const initial = world("人事", 42, undefined, { companies: 20 });
   const hired = apply(initial, { type: "hire", id: 48, salary: 20, job: 2 });
   assert.equal(initial.news.length, 1);
   assert.equal(hired.news[0].companies.length, 2);
@@ -27,7 +27,7 @@ test("人事発令は本人と自社に紐づき、他社視点では非公開�
   );
 });
 test("実際の開発と終売から記事を生成し、開発者、製品、市場をたどれる", () => {
-  let g = world("光", 42);
+  let g = world("光", 42, undefined, { companies: 20 });
   g = apply(g, { type: "hire", id: 0 });
   g = apply(g, { type: "team", name: "開発", role: 0, ids: [0] });
   g = apply(g, {
@@ -51,7 +51,7 @@ test("実際の開発と終売から記事を生成し、開発者、製品、�
   assert.equal(save.news.filter((a) => a.key === article.key).length, 1);
 });
 test("他社の販売と決算は公表週まで掲載しない。配信週と発生週を区別する", () => {
-  const g = world("試験", 42),
+  const g = world("試験", 42, undefined, { companies: 20 }),
     ref = catalogueOf(g, 0)[0],
     life = itemAt(g, ref).life;
   g.economy.trades.push({
@@ -83,7 +83,7 @@ test("他社の販売と決算は公表週まで掲載しない。配信週と�
   );
 });
 test("旧セーブには過去記事を補わず、重要記事は104週を超えて保持", () => {
-  const g = world("保存", 42);
+  const g = world("保存", 42, undefined, { companies: 20 });
   const legacy = structuredClone(g);
   delete legacy.news;
   const migrated = restore(legacy);

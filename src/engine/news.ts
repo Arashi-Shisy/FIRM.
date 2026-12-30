@@ -311,6 +311,25 @@ export function weeklyNews(g: Game, staff: Int32Array) {
       name = companyName(g, id),
       companies = [id],
       mine = id === me;
+    for (const [n, event] of (
+      f?.business?.management?.events ?? []
+    ).entries()) {
+      if (event.week !== week) continue;
+      add({
+        key: "business:" + id + "/" + n,
+        section: "企業",
+        companies,
+        title: name + "、" + event.text.split("。")[0],
+        body: name + "が第" + week + "週に発表。" + event.text + "。",
+        market: event.market,
+        ...(event.sku == null
+          ? {}
+          : { product: { company: id, sku: event.sku } }),
+        ...(/創業|撤退|方針を|へ成長/.test(event.text)
+          ? { importance: 2 as const }
+          : {}),
+      });
+    }
     if (book.failed === week)
       add({
         key: "failed:" + id,

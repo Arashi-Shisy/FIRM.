@@ -1,3 +1,4 @@
+import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
 import { recordAssignments } from "./careers";
 import { addLots, recordWeek, type Origin } from "./lifecycle";
@@ -7,6 +8,7 @@ import {
   assets,
   carrying,
   closeBook,
+  windDown,
   playerBook,
   playerPost,
   settle,
@@ -15,7 +17,7 @@ import {
 import type { Game, Item, Unit, Task } from "./types";
 import type { Group } from "./economy";
 import { entrant } from "./economy";
-import { materials, roles, skill } from "./catalog";
+import { field, materials, roles, skill } from "./catalog";
 import { indexFor, shareIndex } from "./indexes";
 import { execute } from "./operations";
 import { clearMarkets, negotiate, receive } from "./exchange";
@@ -23,6 +25,7 @@ import { clearMarkets, negotiate, receive } from "./exchange";
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
 export interface Business {
+  management?: Management;
   listed?: number;
   proceeds?: number;
   shares?: number[];
@@ -69,21 +72,23 @@ export function initializeBusinesses(g: Game, seed = false) {
   const base = catalogue(g);
   const required = base.map(() => 0),
     sellers = base.map(() => 0);
+  const expanded = !!g.worldSize;
+  function requireInputs(id: number, n: number) {
+    for (const part of materials(base[id])) {
+      required[part.id] += n * part.count;
+      requireInputs(part.id, n * part.count);
+    }
+  }
   for (const f of firms)
     for (const id of f.products) {
       sellers[id]++;
-      if (!base[id].mat)
-        for (const part of materials(base[id]))
-          required[part.id] += part.count * 10;
+      if (!base[id].mat) requireInputs(id, expanded ? 4.5 : 10);
     }
-  for (const [id, p] of base.entries())
-    if (p.component || (!p.mat && required[id]))
-      for (const part of materials(p))
-        required[part.id] += required[id] * part.count;
   const staff = firms.map(() => [] as number[]);
   g.economy.profiles.forEach((p, id) => {
     if (p.employer != null) staff[p.employer].push(id);
   });
+  const contracted = new Set<number>();
   firms.forEach((f, i) => {
     if (f.business) return;
     const b: Business = {
@@ -94,6 +99,10 @@ export function initializeBusinesses(g: Game, seed = false) {
       bank: 0,
     };
     f.business = b;
+    const info = g.companies[i];
+    const main = f.products[0] ?? info.buys?.[0];
+    if (seed && expanded && main != null)
+      b.management = { specialty: field(base[main]), events: [] };
     const add = (task: Task) =>
       b.units.push({
         role: task.role,
@@ -109,11 +118,13 @@ export function initializeBusinesses(g: Game, seed = false) {
       const sku = p.mat ? id : next++;
       if (!p.mat) {
         const focus =
-          f.ceo.strategy === "技術重視"
-            ? 3
-            : f.ceo.strategy === "販路重視"
-              ? -3
-              : 0;
+          expanded && f.ceo.strategy === "価格競争"
+            ? -4
+            : f.ceo.strategy === "技術重視"
+              ? 3
+              : f.ceo.strategy === "販路重視"
+                ? -3
+                : 0;
         const spec = design(p, f.tech, focus);
         b.inventory[sku] = {
           ...p,
@@ -137,7 +148,7 @@ export function initializeBusinesses(g: Game, seed = false) {
     }
     for (const [item, n] of needs)
       if (!f.products.includes(item)) {
-        for (let j = 0; j < Math.ceil(n * 1.25); j++)
+        for (let j = 0; j < Math.ceil(n * (expanded ? 1 : 1.25)); j++)
           add({
             role: 2,
             item,
@@ -148,8 +159,41 @@ export function initializeBusinesses(g: Game, seed = false) {
             label: base[item].name + " 仕入",
           });
       }
-    for (const id of g.companies[i].buys ?? [])
-      if (!base[id].mat && !needs.has(id)) list.push(id);
+    for (const id of info.buys ?? []) {
+      if (base[id].mat || needs.has(id)) continue;
+      if (info.channel === "卸売") {
+        add({
+          role: 2,
+          item: id,
+          buy: true,
+          count: 10,
+          credit: true,
+          company: -1,
+          label: base[id].name + " 仕入",
+        });
+        add({
+          role: 2,
+          item: id,
+          buy: false,
+          count: 10,
+          credit: true,
+          company: -1,
+          label: base[id].name + " 卸売",
+        });
+      } else {
+        list.push(id);
+        if (info.channel === "小売")
+          add({
+            role: 2,
+            item: id,
+            buy: true,
+            count: 10,
+            credit: true,
+            company: -1,
+            label: base[id].name + " 仕入",
+          });
+      }
+    }
     if (list.length && b.inventory[list[0]]?.own)
       add({
         role: 0,
@@ -162,7 +206,18 @@ export function initializeBusinesses(g: Game, seed = false) {
       { length: Math.max(1, Math.ceil(owned.length * 0.7)) },
       () => [] as number[],
     );
-    list.forEach((id, j) => stores[j % stores.length].push(id));
+    // Some single-line suppliers sell entirely through downstream sales teams.
+    const contractOnly =
+      expanded &&
+      owned.length === 1 &&
+      f.plants === 1 &&
+      sellers[f.products[0]] > 1 &&
+      !contracted.has(f.products[0]) &&
+      g.companies.some(
+        (peer) => peer.channel === "卸売" && peer.buys?.includes(f.products[0]),
+      );
+    if (contractOnly) contracted.add(f.products[0]);
+    else list.forEach((id, j) => stores[j % stores.length].push(id));
     stores.forEach((items, j) => {
       if (items.length)
         add({
@@ -186,6 +241,13 @@ export function initializeBusinesses(g: Game, seed = false) {
         cost: book / qty,
         value: book / qty,
       };
+    }
+    if (expanded && seed) {
+      // Opening working capital covers material-intensive production and the pre-game payroll.
+      const funds = b.units.length * 125;
+      f.book.balance[A.Cash] += funds;
+      f.book.balance[A.Capital] -= funds;
+      f.assets += funds;
     }
     while (staff[i].length < b.units.length) {
       staff[i].push(g.people.length);
@@ -372,81 +434,6 @@ function rebalanceStores(g: Game) {
   other.list = [...new Set([...other.list, ...rest])];
   source.list = [focus];
 }
-function review(c: Company) {
-  const g = c.state,
-    f = g.economy.firms[c.id];
-  const tight = g.cash < c.employees.length * 12;
-  const loss = (f?.history.at(-1)?.profit ?? 0) < 0;
-  let candidate: number | undefined,
-    gap = 0;
-  for (const u of g.units) {
-    const t = u.task;
-    if (t?.role !== 1 || !u.ids.length) continue;
-    const x = g.items[t.item];
-    if (!x.own) continue;
-    const m = g.economy.markets[categoryOf(c, t.item)];
-    if (!m) continue;
-    const sold = x.weekly?.sold ?? 0,
-      stock = x.qty ?? 0;
-    const share = x.life?.rows.at(-1)?.[6] ?? 0;
-    const weak = share < 80 / Math.max(1, m.products.length);
-    const excess = stock > Math.max(3, sold * 2);
-    t.target = excess
-      ? 0
-      : tight || loss || weak
-        ? Math.max(2, sold + 1)
-        : Math.max(4, sold + 2);
-    if (weak && m.tech - x.q > gap && x.life?.salesEnd == null) {
-      gap = m.tech - x.q;
-      candidate = t.item;
-    }
-  }
-  if ((g.week + c.id) % 4) return;
-  rebalanceStores(g);
-  for (const u of g.units) {
-    const t = u.task;
-    if (t?.role === 3) {
-      const stocked = t.list.filter((id) => (g.items[id].qty ?? 0) > 0);
-      const surplus = stocked.some(
-        (id) =>
-          (g.items[id].qty ?? 0) > 2 * (g.items[id].weekly?.sold ?? 0) + 3,
-      );
-      t.rate = Math.max(
-        100,
-        Math.min(
-          155,
-          t.rate + (surplus || tight ? -5 : loss || !stocked.length ? 4 : 0),
-        ),
-      );
-      const margin = (id: number) => {
-        const x = g.items[id],
-          w = x.weekly;
-        return (
-          (w?.revenue ?? 0) -
-          (w?.cost ?? 0) -
-          (x.qty ?? 0) * (x.cost ?? 0) * 0.05
-        );
-      };
-      t.list.sort((a, b) => margin(b) - margin(a));
-    }
-    if (
-      u.role === 0 &&
-      (!t || (t.role === 0 && t.done)) &&
-      candidate != null &&
-      !tight &&
-      !loss &&
-      u.ids.length
-    ) {
-      u.task = {
-        role: 0,
-        item: candidate,
-        effort: gap > 15 ? 2 : 1,
-        label: g.items[candidate].name + " 改良",
-      };
-      candidate = undefined;
-    }
-  }
-}
 type Trade = Extract<Task, { role: 2 }>;
 function order(all: Company[], c: Company, t: Trade, s: number) {
   const g = c.state,
@@ -463,10 +450,11 @@ function order(all: Company[], c: Company, t: Trade, s: number) {
       const stock = peer.state.items[sku].qty ?? 0;
       if (!stock) continue;
       const q = negotiate(g, { ...t, company: j }, s);
+      const style = g.economy.firms[c.id].ceo.strategy;
       const score =
-        Math.min(stock, t.count) * 3 -
-        q.price +
-        q.quality * 0.05 +
+        Math.min(stock, t.count) * (style === "販路重視" ? 5 : 3) -
+        q.price * (style === "価格競争" ? 1.6 : 1) +
+        q.quality * (style === "技術重視" ? 0.2 : 0.05) +
         q.credit * 0.02 -
         q.delivery +
         q.history * 0.01;
@@ -475,6 +463,22 @@ function order(all: Company[], c: Company, t: Trade, s: number) {
         t.company = j;
       }
     }
+  }
+  if (
+    c.controller === "policy" &&
+    !t.buy &&
+    g.companies[c.id]?.channel === "卸売"
+  ) {
+    t.company =
+      indexFor(g)
+        .buyers[id].filter(
+          (i) => g.companies[i].channel === "小売" && all[i].plan,
+        )
+        .sort(
+          (a, b) =>
+            (all[a].state.items[id].qty ?? 0) -
+            (all[b].state.items[id].qty ?? 0),
+        )[0] ?? -1;
   }
   const peer = all[t.company];
   if (!peer || peer === c || peer.state.book?.failed != null)
@@ -499,17 +503,37 @@ function order(all: Company[], c: Company, t: Trade, s: number) {
     return "仕入資金不足";
   return (t.buy ? "仕入 " : "売却 ") + n + " 個 / " + n * offer.price + "万円";
 }
-function depth(p: Item): number {
-  if (p.mat) return p.component ? 1 : 0;
-  return (p.category ?? p.name) === "ホームシアター" ? 3 : 2;
-}
 export function operate(g: Game, week: number) {
   const all = companiesForWeek(g, week);
-  const phases = Array.from({ length: 10 }, () => [] as (() => void)[]);
+  const plans = new Set<number>();
+  const pool =
+    week > 0
+      ? g.economy.profiles.flatMap((p, i) =>
+          p.employer == null && !g.people[i].hired && !p.retired && !p.founder
+            ? [i]
+            : [],
+        )
+      : [];
+  const depths = new Map<number, number>();
+  function depth(id: number): number {
+    if (depths.has(id)) return depths.get(id)!;
+    const d = Math.max(
+      0,
+      ...materials(g.items[id]).map((m) => 1 + depth(m.id)),
+    );
+    depths.set(id, d);
+    return d;
+  }
+  const last = 1 + 4 * (1 + Math.max(...g.items.map((_, id) => depth(id))));
+  const phases = Array.from({ length: last + 1 }, () => [] as (() => void)[]);
   for (const c of all) {
     const a = c.state,
       b = a.book!;
-    if (b.failed != null) continue;
+    if (b.failed != null) {
+      windDown(b, week);
+      if (a !== g) g.economy.firms[c.id].assets = assets(b.balance);
+      continue;
+    }
     if (c.controller === "policy") plan(c);
     if (a !== g && a.units.some((u) => u.task?.role === 4)) {
       const known = new Set(g.economy.firms[c.id].business!.known);
@@ -520,6 +544,11 @@ export function operate(g: Game, week: number) {
       }));
     }
     settle(b);
+    a.cash = b.balance[A.Cash];
+    if (c.controller === "policy" && week > 0 && a !== g) {
+      if (week % 13 === 0) rebalanceStores(a);
+      decide(c, pool, plans);
+    }
     playerPost(
       a,
       A.Wages,
@@ -532,7 +561,7 @@ export function operate(g: Game, week: number) {
       A.Cash,
       Math.ceil((a.debt * (g.economy.rate - 3 * a.economy.bank)) / 10000),
     );
-    if (c.controller === "policy" && week > 0) review(c);
+
     const schedule = (c.plan = productionPlan(a));
     if (schedule.maintenance)
       playerPost(a, A.Admin, A.Cash, schedule.maintenance);
@@ -542,14 +571,18 @@ export function operate(g: Game, week: number) {
     for (const u of a.units) {
       const t = u.task;
       if (!t || !u.ids.length || t.role === 3) continue;
+      const phase =
+        t.role === 1 || t.role === 2 ? depth(categoryOf(c, t.item)) * 4 : 0;
       const stage =
         t.role === 1
-          ? 1 + depth(a.items[t.item]) * 2
-          : t.role === 2
-            ? t.buy
-              ? 2 + depth(a.items[t.item]) * 2
-              : 9
-            : 0;
+          ? phase + 1
+          : t.role !== 2
+            ? 0
+            : g.companies[c.id]?.channel === "卸売"
+              ? phase + (t.buy ? 2 : 3)
+              : t.buy
+                ? phase + 4
+                : last;
       phases[stage].push(() => {
         if (
           t.role === 2 &&

@@ -77,6 +77,9 @@ export function indexFor(g: Game, week = g.week) {
   cache.set(g, data);
   return data;
 }
+export function invalidateIndex(g: Game) {
+  cache.delete(g);
+}
 export function shareIndex(g: Game, index: ReturnType<typeof build>) {
   cache.set(g, index);
 }

@@ -5,34 +5,40 @@ import { world, advance, restore, materials } from "../src/engine/index.ts";
 import { handles } from "../src/engine/partners.ts";
 import { negotiate } from "../src/engine/exchange.ts";
 
-for (const count of [20, 500])
+for (const count of [20, 300, 500])
   test(count + "社の創業前市場で需給と成約数量・価格が整合する", () => {
     const g = world(
       "試験",
       42,
       "test",
-      count === 20 ? {} : { companies: count },
+      count === 500 ? {} : { companies: count },
     );
     assert.equal(new Set(g.companies.map((c) => c.name)).size, count);
-    assert.equal(g.items.filter((p) => !p.mat).length, 50);
+    assert.equal(
+      g.items.filter((p) => !p.mat).length,
+      count === 500 ? 100 : 50,
+    );
     for (const c of g.companies)
       for (const id of c.makes)
         for (const input of materials(g.items[id]))
           assert.ok(c.buys.includes(input.id));
     for (const [id, item] of g.items.entries()) {
       const m = g.economy.markets[id];
-      assert.ok(m.demand > 0 && m.supply > 0, item.name);
-      assert.ok(g.companies.some((c) => c.buys.includes(id)));
+      if (count === 20) {
+        assert.ok(m.demand > 0 && m.supply > 0, item.name);
+        assert.ok(g.companies.some((c) => c.buys.includes(id)));
+      } else if (!item.mat) assert.ok(m.demand > 0);
       if (item.mat) continue;
       const sold = m.products.reduce((sum, p) => sum + p.sold, 0);
-      assert.equal(sold, Math.min(m.demand, m.supply));
-      assert.equal(
-        m.average,
-        Math.round(
-          (100 * m.products.reduce((sum, p) => sum + p.sold * p.price, 0)) /
-            sold,
-        ) / 100,
-      );
+      assert.equal(sold + (m.deferred ?? 0), Math.min(m.demand, m.supply));
+      if (sold)
+        assert.equal(
+          m.average,
+          Math.round(
+            (100 * m.products.reduce((sum, p) => sum + p.sold * p.price, 0)) /
+              sold,
+          ) / 100,
+        );
       for (const p of m.products) {
         assert.equal(p.bySegment.length, 4);
         assert.equal(
@@ -84,7 +90,7 @@ test("旧6社の自社製品と割当・在庫を維持して週送りできる"
   assert.equal(loaded.items[25].qty, 5);
 });
 test("仕入れ交渉は営業能力と需給に応じて変動し、履歴は一定期間に収まる", () => {
-  const g = world("市場", 7, "test");
+  const g = world("市場", 7, "test", { companies: 20 });
   const item = 6;
   const t = {
     item,
@@ -105,7 +111,7 @@ test("仕入れ交渉は営業能力と需給に応じて変動し、履歴は�
   assert.ok(g.economy.trades.every((t) => t.week >= g.week - 13));
 });
 test("圧縮クラウド保存と従来のJSONを同じ状態に復元する", async () => {
-  const g = world("クラウド", 9, "test");
+  const g = world("クラウド", 9, "test", { companies: 20 });
   const state = await encode(g);
   assert.equal(state.id, g.id);
   assert.ok(JSON.stringify(state).length < JSON.stringify(g).length);

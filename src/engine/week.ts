@@ -3,16 +3,15 @@ import { cashPlan, earnings } from "./accounting";
 import { markets } from "./economy";
 import { careers } from "./careers";
 import type { Game } from "./types";
-import { random } from "./catalog";
+import { incorporate } from "./startups";
 export function advance(g: Game) {
   if (g.book?.failed) throw Error("倒産した会社です");
+  incorporate(g);
   const { wages, interest } = cashPlan(g);
   const active = g.units.filter((u) => u.task && u.ids.length);
   markets(g, g.week);
   const row = g.book!.weeks.at(-1)!;
   const { net, sales } = earnings(row);
-  for (const c of g.companies)
-    c.rate = Math.min(110, Math.max(90, c.rate + random(g, 7) - 3));
   for (const p of g.people)
     if (p.hired) p.previousSkills = p.skills.slice();
     else if (p.previousSkills) delete p.previousSkills;

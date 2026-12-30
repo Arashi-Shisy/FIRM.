@@ -5,7 +5,7 @@ import { A, openBook, carrying } from "../src/engine/accounting.ts";
 import { companiesForWeek, transfer, operate } from "../src/engine/business.ts";
 
 test("経営企業を変更して採用・編成・借入し、同条件の開発を両社で実行", () => {
-  let g = world("創業", 22);
+  let g = world("創業", 22, undefined, { companies: 20 });
   const home = g.controlledId;
   const f = g.economy.firms[0],
     b = f.business;
@@ -71,7 +71,7 @@ test("経営企業を変更して採用・編成・借入し、同条件の開�
   );
 });
 test("実在庫の移転と掛取引は両社に同額を記録し、在庫超過時は双方不変", () => {
-  const g = world("商社", 3);
+  const g = world("商社", 3, undefined, { companies: 20 });
   const all = companiesForWeek(g, g.week);
   const seller = all.find((c) => c.state.items.some((x) => x.mat && x.qty));
   const buyer = all.at(-1);
@@ -94,7 +94,7 @@ test("実在庫の移転と掛取引は両社に同額を記録し、在庫超�
     );
 });
 test("旧企業の在庫・簿価を維持し、引き抜き後に旧所属が残らない", () => {
-  const g = world("移行", 42);
+  const g = world("移行", 42, undefined, { companies: 20 });
   const f = g.economy.firms[0];
   delete f.business;
   delete g.controlledId;

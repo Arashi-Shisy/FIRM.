@@ -94,7 +94,7 @@ try {
   await sel("effort", 1);
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
-  await sel("chainProduct", 56);
+  await sel("chainProduct", 150);
   await create("仕入", 1);
   if (
     (await p.inputValue("[name=buy]")) !== "1" ||
@@ -121,7 +121,7 @@ try {
     if (text === "店舗") await p.fill("[name=name]", "東京店");
     else if (
       text !== "企業広告" &&
-      (await p.inputValue("[name=item]")) !== "56"
+      (await p.inputValue("[name=item]")) !== "150"
     )
       throw Error(text);
     await click("割り当てる");
@@ -165,11 +165,17 @@ try {
         throw Error("借入は手動枠のみ");
       delete state.seed;
       for (const unit of state.units) if (unit.task) delete unit.task.role;
-      localStorage.setItem("firm:" + state.id, JSON.stringify(state));
+      // Large worlds already used IndexedDB. Test legacy localStorage separately on a 20-company save.
       tx.objectStore("states").clear();
       tx.objectStore("slots").clear();
+      tx.objectStore("states").put(JSON.stringify(state), state.id);
+      const { id, name, week, cash } = state;
+      tx.objectStore("slots").put({ id, name, week, cash });
     };
-    await new Promise((resolve) => (tx.oncomplete = resolve));
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error ?? Error("保存データの移行に失敗"));
+    });
     db.close();
   });
   await p.reload();
@@ -191,7 +197,7 @@ try {
     "サプライチェーン",
   ])
     await click(name);
-  await sel("chainProduct", 56);
+  await sel("chainProduct", 150);
   assert.equal(await p.locator(".worker").count(), 8);
   await p.locator(".worker button.entity").first().click();
   await p.locator("dialog .portrait").first().click();
@@ -203,11 +209,11 @@ try {
   await p.locator(".worker .crest").first().click();
   await p.getByText("在籍メンバー", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
-  assert.equal(await p.inputValue("[name=chainProduct]"), "56");
+  assert.equal(await p.inputValue("[name=chainProduct]"), "150");
   await click("Arc One");
   await p.getByRole("dialog").getByText("現在の製品ステータス").waitFor();
   await click("×");
-  assert.equal(await p.inputValue("[name=chainProduct]"), "56");
+  assert.equal(await p.inputValue("[name=chainProduct]"), "150");
   await click("製品・在庫");
   await p.locator(".content input[type=search]").first().fill("Arc One");
   await click("Arc One");
@@ -303,6 +309,11 @@ try {
   await click("企業実績");
   await click("貸借対照表");
   await p.getByText("資産合計", { exact: true }).first().waitFor();
+  await click("企業沿革");
+  await p
+    .getByText(/年創業/)
+    .first()
+    .waitFor();
   await click("販売・取引");
   await p.getByText(name + "　取引履歴", { exact: false }).waitFor();
   assert.equal(

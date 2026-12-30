@@ -6,7 +6,9 @@ import { Crest, RoleIcon, Portrait } from "../components/Visual";
 import { Modal, useGame, money } from "../components/ui";
 import { roles } from "../engine/catalog";
 import { PersonLink } from "./Personnel";
-import { ProductLinks } from "./ProductDetails";
+import { calendar } from "../engine/economy";
+import { scale } from "../engine/management";
+import { ProductDetails, ProductLinks } from "./ProductDetails";
 
 export function CompanyPeople({ id }: { id: number }) {
   const { g } = useGame();
@@ -38,6 +40,78 @@ export function CompanyPeople({ id }: { id: number }) {
     </>
   );
 }
+export function CompanyHistory({ id }: { id: number }) {
+  const { g } = useGame();
+  const [sku, choose] = useState<number>();
+  const f = g.economy.firms[id],
+    info = g.companies[id],
+    b = f.business!;
+  const goods = [
+    ...new Set([...f.products, ...(info.channel ? (info.buys ?? []) : [])]),
+  ];
+  const operations =
+    info.channel ??
+    (f.products.length && f.products.every((i) => g.items[i].mat)
+      ? "素材・部品供給"
+      : b.units.some((u) => u.task?.role === 3)
+        ? "製造・直販"
+        : f.products.length
+          ? "製造"
+          : "");
+  const events = [...(b.management?.events ?? [])];
+  if (f.book.failed != null)
+    events.push({ week: f.book.failed, text: "資金不足で倒産" });
+  return (
+    <>
+      <p>
+        {f.founded}年創業　{scale(f.plants)}　{operations}　
+        {b.management?.specialty}
+      </p>
+      <p>
+        {f.book.failed == null ? "現在の取扱品目" : "倒産時の取扱品目"}　
+        {goods.map((i) => g.items[i].name).join("・") || "なし"}
+      </p>
+      {events.length ? (
+        <Directory
+          titles="時期 出来事"
+          data={events.reverse()}
+          search={(a) => a.text}
+          row={(a) => [
+            calendar(a.week) + " 第" + a.week + "週",
+            a.sku != null ? (
+              <button
+                type="button"
+                className="entity"
+                onClick={() => choose(a.sku)}
+              >
+                {a.text}
+              </button>
+            ) : (
+              a.text
+            ),
+          ]}
+        />
+      ) : (
+        <p>創業後の記録はまだありません。</p>
+      )}
+      {sku != null &&
+        createPortal(
+          <Modal
+            title={b.inventory[sku].name + "　製品詳細"}
+            close={() => choose(undefined)}
+          >
+            <ProductDetails
+              id={sku}
+              source={{ company: id, sku }}
+              close={() => choose(undefined)}
+            />
+          </Modal>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 export function CompanyLink({ id }: { id: number }) {
   const { g } = useGame();
   const [shown, show] = useState(false);
@@ -70,6 +144,12 @@ export function CompanyLink({ id }: { id: number }) {
               </div>
             </div>
             <RelatedNews target={{ company: id }} />
+            {f && (
+              <details>
+                <summary>企業沿革</summary>
+                <CompanyHistory id={id} />
+              </details>
+            )}
             <ProductLinks company={id} />
             <CompanyPeople id={id} />
           </Modal>,
@@ -167,6 +247,10 @@ export function Executive({ id }: { id: number }) {
               </article>
             )}
             <CompanyPeople id={id} />
+            <details>
+              <summary>企業沿革</summary>
+              <CompanyHistory id={id} />
+            </details>
             <ProductLinks company={id} />
           </Modal>,
           document.body,

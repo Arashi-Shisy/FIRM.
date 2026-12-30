@@ -13,7 +13,7 @@ import { receive, clearMarkets } from "../src/engine/exchange.ts";
 import { companiesForWeek, transfer } from "../src/engine/business.ts";
 import { recordWeek } from "../src/engine/lifecycle.ts";
 function setup() {
-  let g = world("製品", 42);
+  let g = world("製品", 42, undefined, { companies: 20 });
   for (let i = 0; i < 5; i++) g = apply(g, { type: "hire", id: i });
   const task = { role: 0, item: 5, name: "初代", focus: -1 };
   execute(g, task, 80, [0]);

@@ -48,7 +48,7 @@ function trade(g, buy, count = 5) {
   });
 }
 test("製造原価・掛売・回収を分け、在庫と両社の債権債務を照合", () => {
-  const g = world("単体", 42);
+  const g = world("単体", 42, undefined, { companies: 20 });
   team(g, { role: 1, item: 0 });
   trade(g, false);
   advance(g);
@@ -74,7 +74,7 @@ test("製造原価・掛売・回収を分け、在庫と両社の債権債務�
   assert.equal(g.history.at(-1).sales, 0);
 });
 test("掛仕入は翌週支払い。代金は販売前に費用にならない", () => {
-  const g = world("仕入", 42);
+  const g = world("仕入", 42, undefined, { companies: 20 });
   trade(g, true);
   advance(g);
   const r = check(g.book, 1)[0];
@@ -88,7 +88,7 @@ test("掛仕入は翌週支払い。代金は販売前に費用にならない",
   assert.equal(g.book.balance[A.Payable], 0);
 });
 test("設備、借入、返済、利息、配当を区別し、耐用年数で償却終了", () => {
-  const start = world("投資", 42);
+  const start = world("投資", 42, undefined, { companies: 20 });
   let g = apply(start, { type: "bank", amount: 500 });
   g = apply(g, { type: "invest" });
   g = apply(g, { type: "bank", amount: -100 });
@@ -110,7 +110,7 @@ test("設備、借入、返済、利息、配当を区別し、耐用年数で�
   assert.equal(b.balance[A.Plant], 0);
   assert.equal(b.equipment.length, 0);
   assert.equal(check(b, 1)[0].d[A.Depreciation], 0);
-  const listed = world("配当", 42);
+  const listed = world("配当", 42, undefined, { companies: 20 });
   listed.economy.listed = 1;
   listed.economy.investors[0].shares = 1;
   listed.book = openBook(1000, 0, 0, 0, 900);
@@ -122,7 +122,7 @@ test("設備、借入、返済、利息、配当を区別し、耐用年数で�
   assert.equal(r2.end[A.Retained], -90);
 });
 test("利益が出ていても掛売代金回収前に資金が尽きると倒産", () => {
-  const g = world("掛売", 42);
+  const g = world("掛売", 42, undefined, { companies: 20 });
   g.items[0].qty = 10;
   g.items[0].cost = 1;
   g.items[0].value = 1;
@@ -136,7 +136,7 @@ test("利益が出ていても掛売代金回収前に資金が尽きると倒�
   check(g.book, 1);
 });
 test("全社の年間集計、四半期、週次決算と実在庫・経営指標を照合", () => {
-  const g = world("年次", 3);
+  const g = world("年次", 3, undefined, { companies: 20 });
   team(g, { role: 1, item: 0 });
   trade(g, false, 9);
   for (let i = 0; i < 52; i++) {
@@ -176,7 +176,7 @@ test("全社の年間集計、四半期、週次決算と実在庫・経営指�
   }
 });
 test("旧セーブは現金・在庫・負債を引き継ぎ移行後から決算", () => {
-  const g = world("移行", 42);
+  const g = world("移行", 42, undefined, { companies: 20 });
   for (const f of g.economy.firms) delete f.book;
   g.items[0].qty = 5;
   g.items[0].value = 3;

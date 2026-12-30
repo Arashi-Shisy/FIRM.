@@ -10,7 +10,7 @@ import {
 import test from "node:test";
 import assert from "node:assert/strict";
 function setup() {
-  const g = world("テスト", 42);
+  const g = world("テスト", 42, undefined, { companies: 20 });
   function add(role, t) {
     let id = g.units.length;
     Object.assign(g.economy.profiles[id], { employer: null, experience: 0 });
@@ -108,7 +108,7 @@ test("保存を復元して資金不足時の取引を確認", () => {
   assert.equal(loaded.items[5].qty, undefined);
 });
 test("全50カテゴリの材料は自社製品と共通で旧入力に依存しない", () => {
-  const g = world();
+  const g = world("", undefined, undefined, { companies: 20 });
   const cats = g.items.filter((p) => !p.mat);
   assert.equal(cats.length, 50);
   for (const p of cats) {
@@ -180,7 +180,7 @@ test("旧セーブを復元し、52週間を同じ状態から再現できる", 
   assert.equal(a.history.length, 52);
 });
 test("編成・割当・改名・借入は前の状態に影響しない", () => {
-  let g = world();
+  let g = world("", undefined, undefined, { companies: 20 });
   g = apply(g, { type: "hire", id: 0 });
   const team = { type: "team", role: 1, ids: [0], name: "工場" };
   const staffed = apply(g, team);
@@ -200,7 +200,7 @@ test("編成・割当・改名・借入は前の状態に影響しない", () =>
 });
 import { offers } from "../src/engine/partners.ts";
 test("全品目の取引候補と自社製品の販路", () => {
-  const g = world();
+  const g = world("", undefined, undefined, { companies: 20 });
   for (const [i, p] of [...g.items].entries()) {
     const suppliers = offers(g, i, true);
     const buyers = offers(g, i, false);

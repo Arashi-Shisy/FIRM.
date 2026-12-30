@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { world, advance } from "../src/engine/index.ts";
+import { A, carrying, statements } from "../src/engine/accounting.ts";
+import { indexFor } from "../src/engine/indexes.ts";
+import { encode, decode } from "../src/storage/cloud.ts";
+
+function audit(g) {
+  const booked = new Set();
+  const traded = new Map();
+  for (const t of g.economy.trades)
+    if (t.week === g.week - 1) {
+      assert.ok(
+        t.amount > 0 && Number.isInteger(t.qty) && t.qty > 0 && t.from !== t.to,
+      );
+      if (t.credit) {
+        const a = traded.get(t.from) ?? [0, 0];
+        a[0] += t.amount;
+        traded.set(t.from, a);
+        const b = traded.get(t.to) ?? [0, 0];
+        b[1] += t.amount;
+        traded.set(t.to, b);
+      }
+    }
+  for (const [id, f] of g.economy.firms.entries()) {
+    const b = f.book,
+      inv = Object.values(f.business.inventory);
+    assert.equal(
+      b.balance.reduce((n, v) => n + v, 0),
+      0,
+    );
+    assert.equal(
+      b.balance[A.Inventory],
+      inv.reduce((n, p) => n + carrying(p), 0),
+    );
+    assert.ok(b.equipment.length <= 5 && b.balance[A.Cash] >= 0);
+    for (const p of inv) {
+      assert.ok(Number.isInteger(p.qty ?? 0) && (p.qty ?? 0) >= 0);
+      assert.ok(
+        (p.origins ?? []).reduce((s, l) => s + l.qty, 0) <= (p.qty ?? 0),
+      );
+    }
+
+    const [ar, ap] = traded.get(g.companies[id].name) ?? [0, 0];
+    assert.equal(b.balance[A.Receivable], ar);
+    assert.equal(-b.balance[A.Payable] || 0, ap);
+    for (const u of f.business.units) {
+      assert.ok(
+        !u.task || (u.role === u.task.role && u.ids.length && !u.vacancy),
+      );
+      for (const person of u.ids) {
+        assert.equal(g.economy.profiles[person].employer, id);
+        assert.ok(!booked.has(person));
+        booked.add(person);
+      }
+    }
+  }
+}
+
+function markets(g) {
+  const sellers = indexFor(g).sellers;
+  const finals = g.items.flatMap((x, id) =>
+    x.mat ? [] : [sellers[id].length],
+  );
+  return {
+    empty: finals.filter((n) => n === 0).length,
+    sole: finals.filter((n) => n === 1).length,
+    max: Math.max(...finals),
+    active: g.economy.markets.filter((m) => m.products.some((p) => p.sold))
+      .length,
+  };
+}
+for (const companies of [20, 300, 500]) {
+  for (const seed of [42, 7, 2026]) {
+    const start = performance.now();
+    const g = world("検証", seed, "test", { companies });
+    const initial = markets(g);
+    const generated = Math.round(performance.now() - start);
+    assert.equal(
+      g.items.length,
+      companies === 500 ? 150 : companies === 300 ? 100 : 56,
+    );
+    if (companies >= 300) {
+      assert.ok(initial.empty && initial.sole && initial.max >= 4);
+      assert.ok(g.economy.firms.every((f) => f.book.failed == null));
+    }
+    const weeks = companies === 500 ? 260 : 104;
+    const started = performance.now();
+    for (let i = 0; i < weeks; i++) {
+      advance(g);
+      audit(g);
+    }
+    const average = Math.round((performance.now() - started) / weeks);
+    const firms = g.economy.firms;
+    for (const f of firms) statements(f.book, 13);
+    const events = firms.flatMap((f) => f.business.management?.events ?? []);
+    const count = (text) => events.filter((a) => a.text.includes(text)).length;
+    const result = {
+      companies,
+      seed,
+      weeks,
+      initial,
+      final: markets(g),
+      generated,
+      average,
+      founded: firms.length - companies,
+      failed: firms.filter((f) => f.book.failed != null).length,
+      entries: count("市場に参入"),
+      exits: count("市場から撤退"),
+      policy: count("経営方針"),
+      investments: count("増設"),
+      growth: count("へ成長"),
+    };
+    console.log(JSON.stringify(result));
+    if (companies === 500) {
+      for (const key of [
+        "founded",
+        "failed",
+        "entries",
+        "exits",
+        "policy",
+        "investments",
+        "growth",
+      ])
+        assert.ok(result[key] > 0, key);
+      assert.ok(result.final.active >= 75);
+      if (seed === 42) {
+        const saved = await encode(g);
+        const loaded = await decode({ state: saved, revision: 1 });
+        advance(g);
+        advance(loaded);
+        assert.equal(loaded.seed, g.seed);
+        assert.deepEqual(loaded.economy.markets, g.economy.markets);
+        assert.deepEqual(
+          loaded.economy.firms.map((f) => f.book.balance),
+          g.economy.firms.map((f) => f.book.balance),
+        );
+        console.log("week 260 gzip/base64 bytes", saved.gzip.length);
+      }
+    }
+  }
+}
