@@ -89,6 +89,7 @@ export interface Report {
 }
 export interface Game {
   worldSize?: number;
+  industrial?: boolean;
   news?: import("./news").Article[];
   controlledId?: number;
   book?: import("./accounting").Book;

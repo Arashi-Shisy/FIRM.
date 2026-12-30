@@ -1,6 +1,6 @@
 import { Periods } from "../components/Periods";
 import { statements } from "../engine/accounting";
-import { longCandles } from "../engine/stocks";
+import { longCandles, yen } from "../engine/stocks";
 import { useState } from "react";
 import { Chart, Panel, useGame, money } from "../components/ui";
 import { Delta, Mix, Crest } from "../components/Visual";
@@ -35,7 +35,7 @@ export function Overview() {
   const bars = period ? stock.bars.slice(-period) : longCandles(stock);
   const data =
     series === 3
-      ? bars.map((b) => b.close)
+      ? bars.map((b) => yen(stock, b.close))
       : rows.map((r) => [r.sales, r.net, r.cash][series]);
   const counts = [0, 0, 0];
   for (const u of g.units) counts[state(u)]++;
@@ -57,7 +57,7 @@ export function Overview() {
             "売上",
             "純利益",
             "現預金",
-            ...(g.economy.listed ? ["株価"] : []),
+            ...(g.economy.listed ? ["株価（円）"] : []),
           ].map((s, i) => (
             <button
               key={i}

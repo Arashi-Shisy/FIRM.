@@ -1,3 +1,4 @@
+import { shares, yen, valuation, outstanding } from "../src/engine/stocks.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, advance, materials, restore } from "../src/engine/index.ts";
@@ -13,6 +14,22 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
     g.items.slice(0, 56).map((p) => p.name),
     old.items.map((p) => p.name),
   );
+  const pay = g.people.map((p) => p.salary * 52).sort((a, b) => a - b);
+  assert.equal(pay[0], 260);
+  assert.ok(pay.at(-1) >= 1000 && pay.at(-1) <= 1040);
+  assert.ok(
+    pay[Math.floor(pay.length / 2)] >= 400 &&
+      pay[Math.floor(pay.length / 2)] < 600,
+  );
+  const listed = g.economy.exchange.filter((x) => x.listed);
+  for (const x of listed) {
+    assert.equal(x.lot, 10000);
+    assert.equal(
+      yen(x) * shares(x, outstanding(x)),
+      valuation(x, g.week).cap * 10000,
+    );
+  }
+  assert.ok(listed.sort((a, b) => b.price - a.price)[0].report.sales > 50000);
   assert.equal(g.items.length, 150);
   assert.equal(new Set(g.items.map((p) => p.name)).size, 150);
   assert.equal(g.items.filter((p) => p.mat && !p.component).length, 15);

@@ -135,7 +135,7 @@ export function minimum(
       ? 0
       : Math.ceil(p.loyalty / 40 + p.satisfaction / 50) + prospects;
   return Math.max(
-    1,
+    g.industrial ? 5 : 1,
     salary +
       Number(g.people[id].skills[job] >= 85 && g.economy.wage >= salary) +
       premium -
@@ -269,9 +269,12 @@ export function careers(g: Game) {
       : [],
   );
   e.wage = clamp(
-    4 + Math.round((48 - available.length) / 7) + random(g, 3) - 1,
-    3,
-    9,
+    (g.industrial ? 8 : 4) +
+      Math.round((48 - available.length) / 7) +
+      random(g, 3) -
+      1,
+    g.industrial ? 6 : 3,
+    g.industrial ? 12 : 9,
   );
   // Rotate first choice across employers. Unfilled jobs compete for the same pool.
   for (let offset = 0; offset < e.firms.length && available.length; offset++) {
@@ -343,8 +346,8 @@ export function careers(g: Game) {
     if (!working && !person.hired && p.employer == null && p.age < 65) {
       person.salary = clamp(
         person.salary + Math.sign(e.wage - person.salary),
-        2,
-        10,
+        g.industrial ? 5 : 2,
+        g.industrial ? 20 : 10,
       );
       continue;
     }

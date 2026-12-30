@@ -102,6 +102,7 @@ export function incorporate(g: Game) {
     };
     e.firms.push(f);
     e.exchange!.splice(i, 0, {
+      ...(g.industrial ? { lot: 10000 } : {}),
       listed: false,
       issued: 10,
       founder: 10,

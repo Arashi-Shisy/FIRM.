@@ -461,7 +461,8 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
     const launches = launchCount.get(p.name) ?? 0;
     const base = g.worldSize
       ? Math.round(
-          (1 + (g.worldSize - 300) / 800) *
+          (g.industrial ? 3.5 : 1) *
+            (1 + (g.worldSize - 300) / 800) *
             (p.price >= 60 ? 13 : p.price < 25 ? 30 : 20) *
             (0.75 + ((id * 7) % 11) / 18),
         )

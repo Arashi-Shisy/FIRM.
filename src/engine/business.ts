@@ -73,6 +73,8 @@ export function initializeBusinesses(g: Game, seed = false) {
   const required = base.map(() => 0),
     sellers = base.map(() => 0);
   const expanded = !!g.worldSize;
+  const linesPerProduct = (plants: number) =>
+    !g.industrial ? 1 : plants >= 12 ? 8 : plants >= 6 ? 2 : 1;
   function requireInputs(id: number, n: number) {
     for (const part of materials(base[id])) {
       required[part.id] += n * part.count;
@@ -82,7 +84,8 @@ export function initializeBusinesses(g: Game, seed = false) {
   for (const f of firms)
     for (const id of f.products) {
       sellers[id]++;
-      if (!base[id].mat) requireInputs(id, expanded ? 4.5 : 10);
+      if (!base[id].mat)
+        requireInputs(id, expanded ? 4.5 * linesPerProduct(f.plants) : 10);
     }
   const staff = firms.map(() => [] as number[]);
   g.economy.profiles.forEach((p, id) => {
@@ -140,7 +143,8 @@ export function initializeBusinesses(g: Game, seed = false) {
       }
       const lines = p.mat
         ? Math.max(1, Math.ceil(required[id] / Math.max(1, sellers[id]) / 8))
-        : 1 + Math.ceil(required[id] / Math.max(1, sellers[id]) / 10);
+        : linesPerProduct(f.plants) +
+          Math.ceil(required[id] / Math.max(1, sellers[id]) / 10);
       for (let j = 0; j < lines; j++)
         add({ role: 1, item: sku, label: p.name + " 生産" });
       for (const m of materials(p))
@@ -203,7 +207,12 @@ export function initializeBusinesses(g: Game, seed = false) {
       });
     const owned = list.filter((id) => b.inventory[id]?.own);
     const stores = Array.from(
-      { length: Math.max(1, Math.ceil(owned.length * 0.7)) },
+      {
+        length: Math.max(
+          1,
+          Math.ceil(owned.length * 0.7 * linesPerProduct(f.plants)),
+        ),
+      },
       () => [] as number[],
     );
     // Some single-line suppliers sell entirely through downstream sales teams.
@@ -217,7 +226,13 @@ export function initializeBusinesses(g: Game, seed = false) {
         (peer) => peer.channel === "卸売" && peer.buys?.includes(f.products[0]),
       );
     if (contractOnly) contracted.add(f.products[0]);
-    else list.forEach((id, j) => stores[j % stores.length].push(id));
+    else
+      for (
+        let j = 0;
+        j < Math.max(list.length, stores.length) && list.length;
+        j++
+      )
+        stores[j % stores.length].push(list[j % list.length]);
     stores.forEach((items, j) => {
       if (items.length)
         add({
@@ -244,7 +259,8 @@ export function initializeBusinesses(g: Game, seed = false) {
     }
     if (expanded && seed) {
       // Opening working capital covers material-intensive production and the pre-game payroll.
-      const funds = b.units.length * 125;
+      const funds = b.units.length * (g.industrial ? 480 : 125);
+      if (g.industrial) f.price = Math.round((f.assets + funds - f.debt) / 100);
       f.book.balance[A.Cash] += funds;
       f.book.balance[A.Capital] -= funds;
       f.assets += funds;
@@ -600,7 +616,14 @@ export function operate(g: Game, week: number) {
       });
     }
   }
-  for (const phase of phases) for (const run of phase) run();
+  // Rotate procurement priority so late entrants also get a chance at scarce inputs.
+  for (const [stage, phase] of phases.entries()) {
+    const start =
+      g.industrial && stage % 4 === 0 && stage > 0 && phase.length
+        ? Math.floor(((((week * 0.61803398875) % 1) + 1) % 1) * phase.length)
+        : 0;
+    for (let j = 0; j < phase.length; j++) phase[(start + j) % phase.length]();
+  }
   clearMarkets(g, week, all);
   recordWeek(g, all, week);
   for (const c of all) {

@@ -1,5 +1,5 @@
 import { Crest, Delta } from "../components/Visual";
-import { longCandles } from "../engine/stocks";
+import { longCandles, shares, sharePrice, yen } from "../engine/stocks";
 import { useState } from "react";
 import { Panel, Table, Modal, useGame, money } from "../components/ui";
 import { Directory } from "../components/Directory";
@@ -63,10 +63,10 @@ export function Order({
       total = assets(net ?? b.balance);
     return {
       現預金: money(state.cash),
-      発行済株式数: fmt(y.issued),
-      自己株式: fmt(y.treasury),
+      発行済株式数: fmt(shares(y, y.issued)),
+      自己株式: fmt(shares(y, y.treasury)),
       [trade ? "保有株数" : "創業者持株数"]: fmt(
-        trade ? (h?.qty ?? 0) : y.founder,
+        shares(y, trade ? (h?.qty ?? 0) : y.founder),
       ),
       [trade ? "自社持株比率" : "創業者持株比率"]:
         fmt(percent(y, trade ? (h?.qty ?? 0) : y.founder)) + "%",
@@ -75,15 +75,16 @@ export function Order({
       ...(trade
         ? { 実現損益: money(h?.realized ?? 0), 取得原価: money(h?.cost ?? 0) }
         : {
-            EPS: fmt(
-              g.history.length
-                ? (g.history.slice(-52).reduce((v, r) => v + r.net, 0) * 52) /
+            EPS: g.history.length
+              ? sharePrice(
+                  y,
+                  (g.history.slice(-52).reduce((v, r) => v + r.net, 0) * 52) /
                     Math.min(52, g.history.length) /
-                    n
-                : null,
-            ),
-            BPS: fmt(value / n),
-            株価: y.listed ? money(y.price) : "未上場",
+                    n,
+                )
+              : "—",
+            BPS: sharePrice(y, value / n),
+            株価: y.listed ? sharePrice(y) : "未上場",
           }),
     };
   }
@@ -119,8 +120,12 @@ export function Order({
         {ratio
           ? "倍率（2〜10）"
           : action === "dividend"
-            ? "1株あたり配当（万円）"
-            : "株数"}
+            ? x.lot
+              ? "1株あたり配当（円）"
+              : "1株あたり配当（万円）"
+            : x.lot
+              ? "取引単位数（1単位＝10,000株）"
+              : "株数"}
         <input
           name="quantity"
           type="number"
@@ -131,7 +136,7 @@ export function Order({
       </label>
       {issue && (
         <label>
-          発行価格（万円）　基準 {reference} 万円
+          発行価格（{x.lot ? "円" : "万円"}）　基準 {sharePrice(x, reference)}
           <input
             name="issuePrice"
             type="number"
@@ -149,10 +154,17 @@ export function Order({
       )}
       {(trade || buying) && (
         <p>
-          提示価格 {money(quoteStock(x, buying, g.week))}　
+          1株 {sharePrice(x, quoteStock(x, buying, g.week))}　
           {buying
-            ? "売出可能 " + x.funds.reduce((a, b) => a + b, 0) + " 株"
-            : "保有 " + (x.holders[home]?.qty ?? 0) + " 株"}
+            ? "売出可能 " +
+              fmt(
+                shares(
+                  x,
+                  x.funds.reduce((a, b) => a + b, 0),
+                ),
+              ) +
+              " 株"
+            : "保有 " + fmt(shares(x, x.holders[home]?.qty ?? 0)) + " 株"}
         </p>
       )}
       {after && (
@@ -173,7 +185,7 @@ export function Order({
       />
       {!trade && (
         <small>
-          EPSは直近最大52週の純利益を年換算した試算。金額は万円単位。
+          EPSは直近最大52週の純利益を年換算した試算。EPSとBPSは1株あたりの円表示。
         </small>
       )}
     </Modal>
@@ -217,22 +229,22 @@ export function Candles({ x }: { x: Stock }) {
           {weekName(last.week)}　
           {last.volume
             ? "始 " +
-              fmt(last.open) +
+              sharePrice(x, last.open) +
               "　高 " +
-              fmt(last.high) +
+              sharePrice(x, last.high) +
               "　安 " +
-              fmt(last.low) +
+              sharePrice(x, last.low) +
               "　終 " +
-              fmt(last.close)
+              sharePrice(x, last.close)
             : "約定なし"}
-          　出来高 {fmt(last.volume)}株
+          　出来高 {fmt(shares(x, last.volume))}株
         </div>
         <svg viewBox="0 0 600 218" role="img" aria-label="ローソク足と出来高">
           {[max, (max + min) / 2, min].map((v, i) => (
             <g key={i}>
               <path d={`M0 ${12 + i * 67}H534`} stroke="var(--line)" />
               <text x="540" y={16 + i * 67}>
-                {fmt(v)}
+                {fmt(yen(x, v))}
               </text>
             </g>
           ))}
@@ -340,7 +352,7 @@ export function Details({
           <div>
             <small>株価</small>
             <strong>
-              {money(x.price)}{" "}
+              {sharePrice(x)}{" "}
               <Delta now={x.price} prev={x.bars.at(-2)?.close} />
             </strong>
           </div>
@@ -350,7 +362,8 @@ export function Details({
           　EPSは公表済み最大4四半期の年換算　BPSは開示後の資本政策を反映　利回りは直近52週
           {h && (
             <p>
-              保有 {h.qty}株　評価損益 {money(x.price * h.qty - h.cost)}
+              保有 {fmt(shares(x, h.qty))}株　評価損益{" "}
+              {money(x.price * h.qty - h.cost)}
               　実現損益 {money(h.realized)}
             </p>
           )}
@@ -359,13 +372,13 @@ export function Details({
           titles="発行済株式 自己株式 時価総額 PER(倍) PBR(倍) EPS BPS 配当利回り"
           rows={[
             [
-              x.issued,
-              x.treasury,
+              fmt(shares(x, x.issued)),
+              fmt(shares(x, x.treasury)),
               money(v.cap),
               fmt(v.per),
               fmt(v.pbr),
-              fmt(v.eps),
-              fmt(v.bps),
+              v.eps == null ? "—" : sharePrice(x, v.eps),
+              v.bps == null ? "—" : sharePrice(x, v.bps),
               fmt(v.yield) + "%",
             ],
           ]}
@@ -380,7 +393,11 @@ export function Details({
             data={owners}
             search={(o) => o.name}
             titles="株主 株数 持株比率"
-            row={(o) => [o.name, o.qty, fmt(percent(x, o.qty)) + "%"]}
+            row={(o) => [
+              o.name,
+              fmt(shares(x, o.qty)),
+              fmt(percent(x, o.qty)) + "%",
+            ]}
           />
           <h3>適時開示</h3>
           <article>

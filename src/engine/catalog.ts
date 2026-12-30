@@ -150,7 +150,7 @@ export function world(
       history: [],
       companies: generateCompanies(items, rng, settings.companies, name),
       seed: rng.seed,
-      ...(expanded ? { worldSize: settings.companies } : {}),
+      ...(expanded ? { worldSize: settings.companies, industrial: true } : {}),
     }),
   );
 }

@@ -6,7 +6,15 @@ import { useState } from "react";
 import { Crest, Delta, Gauge } from "../components/Visual";
 import { Panel, Table, Chart, useGame, money, Salary } from "../components/ui";
 import { listing, staffCount } from "../engine/economy";
-import { cutoff, percent, valuation, type Stock } from "../engine/stocks";
+import {
+  shares,
+  sharePrice,
+  yen,
+  cutoff,
+  percent,
+  valuation,
+  type Stock,
+} from "../engine/stocks";
 import { statements } from "../engine/accounting";
 import { Financials } from "./Financials";
 import { Directory } from "../components/Directory";
@@ -38,7 +46,7 @@ export function World() {
     return current && prior && current.week === g.week - 1
       ? [
           {
-            volume: current.volume,
+            volume: shares(x, current.volume),
             rate: 100 * (current.close / prior.close - 1),
           },
         ]
@@ -225,16 +233,16 @@ export function World() {
               order={{
                 時価総額順: (x) => valuation(x, g.week).cap,
                 騰落率順: change,
-                出来高順: (x) => x.bars.at(-1)?.volume ?? 0,
+                出来高順: (x) => shares(x, x.bars.at(-1)?.volume ?? 0),
                 配当利回り順: (x) => valuation(x, g.week).yield,
               }}
               values={(x, i) => {
                 const v = valuation(x, g.week);
                 return [
                   g.companies[i]?.name ?? g.name,
-                  e.firms[i]?.book.failed != null ? "停止" : x.price,
+                  e.firms[i]?.book.failed != null ? "停止" : yen(x),
                   x.bars.length > 1 ? change(x) : null,
-                  x.bars.at(-1)?.volume,
+                  shares(x, x.bars.at(-1)?.volume ?? 0),
                   v.cap,
                   v.per,
                   v.pbr,
@@ -246,12 +254,12 @@ export function World() {
                 const v = valuation(x, g.week);
                 return [
                   choose(i),
-                  e.firms[i]?.book.failed != null ? "停止" : money(x.price),
+                  e.firms[i]?.book.failed != null ? "停止" : sharePrice(x),
                   <>
                     {x.bars.length > 1 ? fmt(change(x)) + "%" : "—"}{" "}
                     <Delta now={x.price} prev={x.bars.at(-2)?.close} />
                   </>,
-                  fmt(x.bars.at(-1)?.volume),
+                  fmt(shares(x, x.bars.at(-1)?.volume ?? 0)),
                   money(v.cap),
                   fmt(v.per),
                   fmt(v.pbr),
@@ -274,10 +282,10 @@ export function World() {
                 search={(p) => g.companies[p.i].name}
                 values={({ x, h, i }) => [
                   g.companies[i].name,
-                  h.qty,
+                  shares(x, h.qty),
                   percent(x, h.qty),
-                  h.qty ? h.cost / h.qty : null,
-                  x.price,
+                  h.qty ? yen(x, h.cost / h.qty) : null,
+                  yen(x),
                   x.price * h.qty,
                   x.price * h.qty - h.cost,
                   h.realized,
@@ -286,10 +294,10 @@ export function World() {
                 titles="投資先 株数 持株比率 取得単価 株価 時価 評価損益 実現損益 受取配当"
                 row={({ x, h, i }) => [
                   choose(i),
-                  h.qty,
+                  shares(x, h.qty),
                   fmt(percent(x, h.qty)) + "%",
-                  h.qty ? money(h.cost / h.qty) : "—",
-                  money(x.price),
+                  h.qty ? sharePrice(x, h.cost / h.qty) : "—",
+                  sharePrice(x),
                   money(x.price * h.qty),
                   money(x.price * h.qty - h.cost),
                   money(h.realized),

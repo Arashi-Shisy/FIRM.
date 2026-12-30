@@ -28,7 +28,14 @@ export interface Candle {
   close: number;
   volume: number;
 }
+// Transactions use whole lots and 万円 so cash and ownership always reconcile.
+export const shares = (x: Stock, n: number) => n * (x.lot ?? 1);
+export const yen = (x: Stock, amount = x.price) =>
+  (amount * 10000) / (x.lot ?? 1);
+export const sharePrice = (x: Stock, amount = x.price) =>
+  yen(x, amount).toLocaleString("ja-JP", { maximumFractionDigits: 2 }) + "円";
 export interface Stock {
+  lot?: number;
   listed: boolean;
   price: number;
   issued: number;
@@ -105,6 +112,7 @@ export function initializeStocks(g: Game, seed = false) {
       treasury: 0,
       founder,
       founderCash: 0,
+      ...(g.industrial ? { lot: 10000 } : {}),
       price: f?.price ?? g.stock,
       funds,
       holders: {},
@@ -312,7 +320,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       );
       check(
         qty <= outstanding(x) && x.issued + qty <= 1000000,
-        "発行数は流通株数以下・発行後100万株以内です",
+        "発行数は流通株数以下・発行後100万取引単位以内です",
       );
       allocate(g, x, qty, price, true);
       post(b, A.Cash, A.Capital, qty * price);
@@ -333,7 +341,10 @@ function dealing(g: Game, id: number, c: StockCommand) {
       event(
         x,
         g.week,
-        (ipo ? "IPO " : "公募増資 ") + qty + "株 × " + price + "万円",
+        (ipo ? "IPO " : "公募増資 ") +
+          shares(x, qty) +
+          "株 × " +
+          sharePrice(x, price),
       );
       break;
     }
@@ -345,7 +356,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       post(b, A.Treasury, A.Cash, qty * price);
       x.adjustment = (x.adjustment ?? 0) - qty * price;
       print(g, id, g.week, price, qty);
-      event(x, g.week, "自社株買い " + qty + "株");
+      event(x, g.week, "自社株買い " + shares(x, qty) + "株");
       break;
     }
     case "cancel": {
@@ -354,7 +365,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       post(b, A.Retained, A.Treasury, cost);
       x.treasury -= qty;
       x.issued -= qty;
-      event(x, g.week, "自己株式消却 " + qty + "株");
+      event(x, g.week, "自己株式消却 " + shares(x, qty) + "株");
       break;
     }
     case "dividend":
@@ -368,7 +379,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
         const v = c.type === "split" ? n * qty : n / qty;
         check(
           Number.isInteger(v) && v <= 1000000,
-          "端株が発生するか、100万株を超えます",
+          "端株が発生するか、100万取引単位を超えます",
         );
         return v;
       };

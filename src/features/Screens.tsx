@@ -1,3 +1,4 @@
+import { sharePrice } from "../engine/stocks";
 import { Office } from "./Office";
 import { Units } from "./Units";
 import { ProductDetails } from "./ProductDetails";
@@ -437,7 +438,10 @@ export function Screens({ page }: { page: number }) {
               <Panel
                 title={
                   "株式市場　｜　" +
-                  (g.economy.listed ? "自社株価 " + money(g.stock) : "未上場")
+                  (g.economy.listed
+                    ? "自社株価 " +
+                      sharePrice(g.economy.exchange!.at(-1)!, g.stock)
+                    : "未上場")
                 }
                 action={<button onClick={() => go(8)}>銘柄分析・売買</button>}
               >
@@ -595,7 +599,8 @@ export function Screens({ page }: { page: number }) {
 }
 function Liquidity({ bank }: { bank: () => void }) {
   const { g } = useGame();
-  const { receivable, payable, wages, interest, maintenance, forecast } = cashPlan(g);
+  const { receivable, payable, wages, interest, maintenance, forecast } =
+    cashPlan(g);
   return (
     <Panel
       title="週末の資金見通し　｜　今週の新規取引・税金を除く"
@@ -606,28 +611,33 @@ function Liquidity({ bank }: { bank: () => void }) {
       }
     >
       <div className="waterfall">
-        {[g.cash, receivable, -payable, -wages, -interest - maintenance, forecast].map(
-          (v, i) => (
-            <div key={i}>
-              <small>
-                {
-                  [
-                    "現預金",
-                    "売掛回収",
-                    "買掛支払",
-                    "給与",
-                    maintenance ? "利息・維持費" : "利息",
-                    "見込残高",
-                  ][i]
-                }
-              </small>
-              <strong className={i === 1 ? "enough" : v < 0 ? "warn" : ""}>
-                {i === 1 && v > 0 ? "+" : ""}
-                {money(v || 0)}
-              </strong>
-            </div>
-          ),
-        )}
+        {[
+          g.cash,
+          receivable,
+          -payable,
+          -wages,
+          -interest - maintenance,
+          forecast,
+        ].map((v, i) => (
+          <div key={i}>
+            <small>
+              {
+                [
+                  "現預金",
+                  "売掛回収",
+                  "買掛支払",
+                  "給与",
+                  maintenance ? "利息・維持費" : "利息",
+                  "見込残高",
+                ][i]
+              }
+            </small>
+            <strong className={i === 1 ? "enough" : v < 0 ? "warn" : ""}>
+              {i === 1 && v > 0 ? "+" : ""}
+              {money(v || 0)}
+            </strong>
+          </div>
+        ))}
       </div>
     </Panel>
   );

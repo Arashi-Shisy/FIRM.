@@ -217,8 +217,14 @@ export function allocateIndustries(
   }
   // Mix sizes across the supply chain.
   const order = firms.map((_, i) => i);
-  for (let i = count - 1; i > 1; i--) {
-    const j = 1 + random(rng, i);
+  const leaders = Math.ceil(count * 0.02);
+  // The largest groups span consumer electronics, household goods, clothing and vehicles.
+  for (let i = 0; i < leaders; i++) {
+    const j = Math.floor((i * 19) / leaders);
+    [open[i], open[j]] = [open[j], open[i]];
+  }
+  for (let i = count - 1; i > leaders; i--) {
+    const j = leaders + random(rng, i - leaders + 1);
     [order[i], order[j]] = [order[j], order[i]];
   }
   for (let i = 0; i < makers; i++) {
@@ -229,7 +235,7 @@ export function allocateIndustries(
       const related = open.filter(
         (k) => k !== id && field(items[k]) === field(items[id]),
       );
-      for (let j = 0; j < (c.plants! >= 12 ? 3 : 1) && related.length; j++)
+      for (let j = 0; j < (c.plants! >= 12 ? 5 : 1) && related.length; j++)
         c.makes!.push(related.splice(random(rng, related.length), 1)[0]);
     }
     for (const item of c.makes!)

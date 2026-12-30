@@ -1,9 +1,10 @@
+import { sharePrice } from "../engine/stocks";
 import { RelatedNews } from "./News";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Directory } from "../components/Directory";
 import { Crest, RoleIcon, Portrait } from "../components/Visual";
-import { Modal, useGame, money } from "../components/ui";
+import { Modal, useGame } from "../components/ui";
 import { roles } from "../engine/catalog";
 import { PersonLink } from "./Personnel";
 import { calendar } from "../engine/economy";
@@ -139,7 +140,7 @@ export function CompanyLink({ id }: { id: number }) {
                   ) : (
                     "自社"
                   )}
-                  　{x?.listed ? "株価 " + money(x.price) : "未上場"}
+                  　{x?.listed ? "株価 " + sharePrice(x) : "未上場"}
                 </div>
               </div>
             </div>

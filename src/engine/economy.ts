@@ -92,6 +92,27 @@ export function genderFor(id: number): "female" | "male" {
     ? "female"
     : "male";
 }
+function startingPay(g: Game, id: number) {
+  const p = g.economy.profiles[id],
+    person = g.people[id];
+  const size = p.employer == null ? 0 : g.economy.firms[p.employer].plants;
+  const ability = (person.skills[p.preference] + p.management + p.sense) / 3;
+  const premium = size >= 12 ? 4 : size >= 6 ? 2 : size >= 2 ? 1 : 0;
+  return Math.min(
+    20,
+    Math.max(
+      5,
+      Math.round(
+        5 +
+          (p.age - 20) / 12 +
+          (ability - 55) / 9 +
+          premium +
+          (person.salary - 4) * 0.8 +
+          Math.max(0, ability - 75) / 3,
+      ),
+    ),
+  );
+}
 export function entrant(g: Game, employer: number | null) {
   const id = g.people.length;
   const name =
@@ -134,6 +155,10 @@ export function entrant(g: Game, employer: number | null) {
     salary: 3 + random(g, 4),
   });
   g.economy.profiles.push(profile(g, employer));
+  if (g.industrial) {
+    if (employer == null) g.economy.profiles[id].age = 20;
+    g.people[id].salary = startingPay(g, id);
+  }
 }
 export function firm(g: Game, i: number) {
   const plants = g.companies[i].plants ?? [8, 16, 1, 4, 10, 3][i] ?? 3;
@@ -207,7 +232,7 @@ export function initialize(base: Omit<Game, "economy">): Game {
       return info;
     }),
     demand: 100,
-    wage: 4,
+    wage: g.industrial ? 8 : 4,
     rate: 20,
     markets: [],
     prices: g.items.map(() => 100),
@@ -220,6 +245,8 @@ export function initialize(base: Omit<Game, "economy">): Game {
     })),
     trades: [],
   };
+  if (g.industrial)
+    g.people.forEach((p, id) => (p.salary = startingPay(g, id)));
   firms.forEach((f, i) => {
     for (let j = 0; j < 2 + Math.ceil(f.plants * 0.65); j++) entrant(g, i);
   });

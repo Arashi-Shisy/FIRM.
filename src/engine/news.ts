@@ -1,5 +1,5 @@
 import type { Game } from "./types";
-import { owner } from "./stocks";
+import { owner, shares, sharePrice } from "./stocks";
 import type { Command } from "./commands";
 import { catalogueOf, itemAt, type Ref } from "./lifecycle";
 import { cashPlan, earnings, A } from "./accounting";
@@ -212,7 +212,10 @@ export function commandNews(prev: Game, g: Game, c: Command) {
       importance: 3,
       title: name + "、株式を新規上場",
       body:
-        x.events[0].text + "。上場後の発行済株式数は" + fmt(x.issued) + "株。",
+        x.events[0].text +
+        "。上場後の発行済株式数は" +
+        fmt(shares(x, x.issued)) +
+        "株。",
     });
   }
   if (c.type === "hire") {
@@ -420,11 +423,11 @@ export function weeklyNews(g: Game, staff: Int32Array) {
             (delta > 0 ? "上昇" : "下落"),
           body:
             "終値は" +
-            fmt(before.close) +
-            "万円から" +
-            fmt(last.close) +
-            "万円に変化。今週の出来高は" +
-            fmt(last.volume) +
+            sharePrice(x, before.close) +
+            "から" +
+            sharePrice(x, last.close) +
+            "に変化。今週の出来高は" +
+            fmt(shares(x, last.volume)) +
             "株。",
         });
     }
