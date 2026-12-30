@@ -141,7 +141,7 @@ function Pick({ step }: { step: Step }) {
   );
 }
 export function Management({ popup }: { popup: Popup }) {
-  const { g, open, go, dispatch } = useGame();
+  const { g, open, dispatch } = useGame();
   const { kind, index, step } = popup,
     close = () => open(null);
   if (kind === "pick") return <Pick step={step!} />;
@@ -222,10 +222,7 @@ export function Management({ popup }: { popup: Popup }) {
           });
           if (step && ids(f).length)
             open({ kind: "task", index: g.units.length, step });
-          else {
-            go(2);
-            close();
-          }
+          else close();
         }}
       >
         {!u &&

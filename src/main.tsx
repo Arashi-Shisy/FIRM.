@@ -239,6 +239,7 @@ function App() {
     try {
       const { state, json } = await run({ kind: "next", state: g });
       setGame(state);
+      go(0);
       change(false);
       void store(state, json);
     } catch (e) {

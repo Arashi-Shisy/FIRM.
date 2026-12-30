@@ -94,6 +94,9 @@ try {
   await sel("effort", 1);
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
+  await p.waitForSelector("header button:not([disabled])");
+  await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
+  await click("サプライチェーン");
   await sel("chainProduct", 150);
   await create("仕入", 1);
   if (
@@ -127,6 +130,8 @@ try {
     await click("割り当てる");
   }
   await click("次週へ");
+  await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
+  await click("サプライチェーン");
   assert.equal(await p.locator(".worker").count(), 8);
   await p.waitForSelector(".chain svg g path");
   await p.waitForSelector("header button:not([disabled])");
@@ -206,6 +211,10 @@ try {
   await p.keyboard.press("Escape");
   await p.getByText("ユニット詳細", { exact: false }).first().waitFor();
   await p.keyboard.press("Escape");
+  await p.locator(".worker button.entity").first().click();
+  await click("編成");
+  await click("編成を更新");
+  assert.equal(await p.inputValue("[name=chainProduct]"), "150");
   await p.locator(".worker .crest").first().click();
   await p.getByText("在籍メンバー", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
