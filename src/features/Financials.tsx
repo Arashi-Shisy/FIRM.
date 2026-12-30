@@ -324,6 +324,11 @@ export function Capital() {
     creditIn,
     creditOut,
     fixedForecast,
+    contractForecast,
+    operating,
+    spotOut,
+    spotCreditOut,
+    unquotedItems,
     forecast,
   } = cashPlan(g);
   return (
@@ -343,8 +348,11 @@ export function Capital() {
             ["採用活動費", money(-recruiting)],
             ["計画支出合計", money(-activities)],
             ["契約の即時決済見込（差引）", money(contractIn - contractOut)],
+            ["活動・契約反映後の残高", money(contractForecast)],
+            ["計画操業費（上限目安）", money(-operating)],
+            ["スポット即時仕入見込", money(-spotOut)],
             [
-              "計画支出後の見込残高",
+              "変動費反映後の見込残高",
               <b className={forecast < 0 ? "warn" : ""}>{money(forecast)}</b>,
             ],
           ]}
@@ -353,11 +361,15 @@ export function Capital() {
           {fixedForecast < 0
             ? "確定支払いに不足する見込みです。週末に現金が不足すると黒字でも倒産します。"
             : forecast < 0
-              ? "計画支出の全額を賄えない見込みです。開発・広報・採用活動の一部が休止する可能性があります。"
-              : "確定支払いと割当済み活動の予定支出を反映しています。"}
+              ? "計画支出の全額を賄えない見込みです。生産・仕入・活動の一部が休止する可能性があります。"
+              : "確定支払い、活動、契約と変動費の見込みを反映しています。"}
           契約の即時決済は入金{money(contractIn)}・出金{money(contractOut)}
-          を見込みます。新たな掛取引（翌週回収{money(creditIn)}・支払
-          {money(creditOut)}）、スポット・操業費・税金等は含みません。
+          を全量履行と仮定します。操業費は計画数量を全量生産した場合の上限目安、スポットは担当・需要・在庫・契約と取引先条件から推計した即時仕入のみ。
+          新たな掛取引は翌週回収{money(creditIn)}・支払
+          {money(creditOut + spotCreditOut)}（うちスポット{money(spotCreditOut)}
+          ）。 スポット販売・店頭売上・税金等は含みません。
+          {unquotedItems > 0 &&
+            ` ${unquotedItems}品目で必要量の一部または全量の見積が未確認です。`}
         </p>
         <AssetLedger />
         <button onClick={() => go("market")}>株式投資へ</button>

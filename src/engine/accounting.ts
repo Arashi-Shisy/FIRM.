@@ -2,6 +2,7 @@ import { facility, upkeep, type Facility } from "./facilities";
 import { removeLots, type Ref, type Origin } from "./lifecycle";
 import type { Game, Item } from "./types";
 import { activitySpending } from "./activitySpending";
+import { operatingForecast } from "./operatingForecast";
 
 // Signed trial balance, in whole 万円. Debits are positive, credits negative.
 // Indices are persisted. Changing their order or Count requires a save migration.
@@ -129,6 +130,9 @@ export function cashPlan(g: Game, excludeUnit?: number) {
   const activities = research + advertising + recruiting;
   const fixedForecast =
     g.cash + receivable - payable - wages - interest - maintenance;
+  const variable = operatingForecast(g, excludeUnit);
+  const contractForecast =
+    fixedForecast - activities + contractIn - contractOut;
   return {
     wages,
     interest,
@@ -144,7 +148,9 @@ export function cashPlan(g: Game, excludeUnit?: number) {
     contractOut,
     creditIn,
     creditOut,
-    forecast: fixedForecast - activities + contractIn - contractOut,
+    ...variable,
+    contractForecast,
+    forecast: contractForecast - variable.operating - variable.spotOut,
   };
 }
 export function settle(b: Book) {

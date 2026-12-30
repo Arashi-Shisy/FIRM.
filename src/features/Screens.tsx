@@ -639,6 +639,11 @@ function Liquidity({ bank }: { bank: () => void }) {
     creditIn,
     creditOut,
     fixedForecast,
+    contractForecast,
+    operating,
+    spotOut,
+    spotCreditOut,
+    unquotedItems,
     forecast,
   } = cashPlan(g);
   return (
@@ -653,8 +658,10 @@ function Liquidity({ bank }: { bank: () => void }) {
       <small>
         確定分の回収・支払と固定費、割当済み活動の予定支出を反映。契約の即時決済は入金
         {money(contractIn)}・出金{money(contractOut)}
-        を見込みます。新たな掛取引（翌週回収{money(creditIn)}・支払
-        {money(creditOut)}）、スポット・操業費・税金等は除外。
+        を全量履行と仮定します。操業費は計画数量を生産した場合の上限目安、スポット仕入は参考見積。
+        新たな掛取引は翌週回収{money(creditIn)}・支払
+        {money(creditOut + spotCreditOut)}（うちスポット{money(spotCreditOut)}
+        ）。 スポット販売・店頭売上・税金等は除外。
       </small>
       <div className="waterfall">
         {[
@@ -663,7 +670,7 @@ function Liquidity({ bank }: { bank: () => void }) {
           -payable,
           -wages,
           -interest - maintenance,
-          -activities + contractIn - contractOut,
+          -activities + contractIn - contractOut - operating - spotOut,
           forecast,
         ].map((v, i) => (
           <div key={i}>
@@ -675,7 +682,7 @@ function Liquidity({ bank }: { bank: () => void }) {
                   "買掛支払",
                   "給与",
                   maintenance ? "利息・維持費" : "利息",
-                  "計画支出・契約差引",
+                  "計画支出・変動費・契約",
                   "見込残高",
                 ][i]
               }
@@ -692,9 +699,14 @@ function Liquidity({ bank }: { bank: () => void }) {
         {money(research)}　広報費・IR {money(advertising)}　採用活動費{" "}
         {money(recruiting)}
       </small>
+      <small>
+        活動・契約反映後 {money(contractForecast)}　変動費内訳：計画操業費{" "}
+        {money(operating)}　スポット即時仕入 {money(spotOut)}
+        {unquotedItems > 0 && `（${unquotedItems}品目の必要量に未見積あり）`}
+      </small>
       {fixedForecast >= 0 && forecast < 0 && (
         <p className="warn">
-          確定支払いは可能ですが、計画支出の全額を賄えない見込みです。一部の活動が休止する可能性があります。
+          確定支払いは可能ですが、計画支出の全額を賄えない見込みです。生産・仕入・活動が休止する可能性があります。
         </p>
       )}
     </Panel>

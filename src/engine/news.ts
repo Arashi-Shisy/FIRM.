@@ -734,7 +734,7 @@ function managementStories(g: Game, me: number, add: Add) {
         g.name +
         (fixedForecast < 0
           ? "、次週の資金不足に注意"
-          : "、次週の活動予算が不足"),
+          : "、次週の計画資金が不足"),
       body:
         "週末の現預金は" +
         fmt(g.cash) +
@@ -745,10 +745,10 @@ function managementStories(g: Game, me: number, add: Add) {
             "万円、計画支出まで含めると" +
             fmt(-forecast) +
             "万円不足する見込み。"
-          : "確定支払いは可能だが、活動費と契約の即時決済まで含めると" +
+          : "確定支払いは可能だが、活動費・操業費・スポット仕入見込みと契約の即時決済まで含めると" +
             fmt(-forecast) +
-            "万円不足する見込み。一部活動が休止する可能性がある。") +
-        "契約は全量履行を仮定し、スポット・操業費・税金等は含まない。",
+            "万円不足する見込み。生産・仕入・活動が休止する可能性がある。") +
+        "契約は全量履行を仮定し、操業費は計画上限、スポット販売・店頭売上・税金等は含まない。",
     });
   const last = g.history.at(-1)!,
     old = g.history.at(-2);

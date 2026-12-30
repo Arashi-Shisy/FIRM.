@@ -206,7 +206,9 @@ export function assignmentTip(
 
   const f = finances(
       g,
-      role === 0 || role === 5 ? (editingIndex ?? draft?.index) : undefined,
+      role === 0 || role === 5 || role === 6
+        ? (editingIndex ?? draft?.index)
+        : undefined,
     ),
     cash = f.forecast;
   if (role === 3) {
@@ -462,7 +464,7 @@ export function screenTip(g: Game, page: number) {
     "取引量を増やす前に、需要と供給の差、相手の履行実績を確認しましょう。",
     "週末予測は" +
       fmt(available) +
-      "万円。割当済み活動費と契約の即時決済を含み、スポット・操業費・税金等は含みません。" +
+      "万円。活動費、契約の即時決済、計画操業費とスポット即時仕入を含み、スポット販売・店頭売上・税金等は含みません。" +
       (plant
         ? investmentTip(g, plant)
         : "借入時は毎週の利息も見込んでください。"),
@@ -498,6 +500,6 @@ export function bankTip(g: Game, change: number) {
     "万円です。" +
     (remaining < 0
       ? "支払いに不足します。借入額と予定支出を見直しましょう。"
-      : "新規取引・操業費・税金等は別途確保しましょう。計画支出は反映済みです。")
+      : "未見積の取引や税金等は別途確保しましょう。計画支出は反映済みです。")
   );
 }

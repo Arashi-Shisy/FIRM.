@@ -125,7 +125,10 @@ test("複数契約で資金と需要を予約し、先着スポットと重複�
   playerPost(g, A.Research, A.Cash, g.cash - 27 - 18);
   const p = productionPlan(g);
   assert.equal(p.reservedCash, 24);
-  assert.equal(cashPlan(g).forecast, -6);
+  const forecast = cashPlan(g);
+  assert.equal(forecast.contractForecast, -6);
+  assert.equal(forecast.spotOut, 4); // only the two non-contracted units
+  assert.equal(forecast.forecast, -10);
   assert.equal(purchaseRoom(g, p, 0, 2), 2);
   advance(g);
   const contracts = g.economy.contracts.filter(
@@ -243,10 +246,13 @@ test("契約販売分を在庫目標・材料需要へ反映し、翌週入金�
   assert.equal(plan.limits.get(g.units[0]), 4);
   assert.equal(plan.needs.get(0), 4);
   const f = cashPlan(g);
-  assert.equal(f.forecast, f.fixedForecast + 100);
+  assert.equal(f.contractForecast, f.fixedForecast + 100);
+  assert.equal(f.operating, 4);
+  assert.equal(f.forecast, f.contractForecast - f.operating);
   d.credit = true;
   assert.equal(cashPlan(g).creditIn, 100);
-  assert.equal(cashPlan(g).forecast, f.fixedForecast);
+  assert.equal(cashPlan(g).contractForecast, f.fixedForecast);
+  assert.equal(cashPlan(g).forecast, f.fixedForecast - f.operating);
 });
 
 import {
