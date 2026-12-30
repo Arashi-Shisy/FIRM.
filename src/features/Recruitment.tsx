@@ -1,3 +1,5 @@
+import { hiring } from "./advice";
+import { Hint } from "./Guide";
 import { useState } from "react";
 import { Modal, Select, useGame } from "../components/ui";
 import { roles, skill } from "../engine";
@@ -89,6 +91,15 @@ export function Recruitment({
         close();
       }}
     >
+      <Hint
+        text={hiring(
+          g,
+          pay,
+          mode === 2 ? 1 : +goal,
+          mode === 2 ? selected : undefined,
+          job,
+        )}
+      />
       {c && (
         <>
           <strong>

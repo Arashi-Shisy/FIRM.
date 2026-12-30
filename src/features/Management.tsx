@@ -1,3 +1,7 @@
+import { bankTip, assignmentTip, productTip } from "./advice";
+import { Desk } from "./Guide";
+import { useContext } from "react";
+import { Hint } from "./Guide";
 import { itemAt } from "../engine/lifecycle";
 import { awareness, fame, releases } from "../engine/publicity";
 import { Recruitment } from "./Recruitment";
@@ -52,6 +56,7 @@ function Pick({ step }: { step: Step }) {
       }
       close={() => open(null)}
     >
+      <Hint text={productTip(g, step.target)} />
       {needsProduct ? (
         <>
           <p>先にこのカテゴリの自社製品を開発してください。</p>
@@ -285,7 +290,7 @@ export function Management({ popup }: { popup: Popup }) {
       }}
     >
       {max > 0 ? (
-        <Field label={"金額（万円） 上限 " + max} name="amount" max={max} />
+        <BankAmount loan={loan} max={max} />
       ) : loan ? (
         "限度額に達しました"
       ) : (
@@ -421,6 +426,11 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     Math.floor(candidates.findIndex((c) => c.company === company) / 15) * 15,
   );
   const deal = candidates.find((c) => c.company === company);
+  const desk = useContext(Desk);
+  const [price, setPrice] = useState<{ key: string; n: number }>();
+  const key = item + "/" + company + "/" + buy;
+  const [budget, spend] = useState(ad?.budget ?? 5),
+    [duration, runFor] = useState(ad?.duration ?? 13);
   const modes = ["製品広告", "企業広告", "IR発信"];
   function build(f: FormData): Task {
     const name = String(f.get("name") || "").trim();
@@ -546,6 +556,23 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         open(null);
       }}
     >
+      {desk && (
+        <Hint
+          text={assignmentTip(
+            g,
+            item,
+            role,
+            role === 1 ? (limit ?? (p?.weekly?.made || 8)) : count,
+            term && price?.key === key ? price.n : (deal?.price ?? 0),
+            term,
+            !!buy,
+            budget,
+            duration,
+            mode,
+            spec,
+          )}
+        />
+      )}
       {role === 0 && (
         <>
           <Select
@@ -749,7 +776,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             <select
               name="term"
               value={term}
-              onChange={(e) => changeTerm(+e.target.value)}
+              onChange={(e) => {
+                changeTerm(+e.target.value);
+                setPrice(undefined);
+              }}
             >
               <option value="0">スポット（毎週交渉）</option>
               {[13, 26, 52].map((n) => (
@@ -770,7 +800,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                   min={1}
                   max={99999}
                   required
-                  defaultValue={deal?.price}
+                  value={
+                    price?.key === key ? price.n || "" : (deal?.price ?? "")
+                  }
+                  onChange={(e) => setPrice({ key, n: +e.target.value })}
                 />
               </label>
               <p>
@@ -990,7 +1023,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               min={1}
               max={100}
               required
-              defaultValue={ad?.budget ?? 5}
+              value={budget || ""}
+              onChange={(e) => spend(+e.target.value)}
             />
           </label>
           {mode !== 2 && (
@@ -1002,12 +1036,24 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                 min={1}
                 max={52}
                 required
-                defaultValue={ad?.duration ?? 13}
+                value={duration || ""}
+                onChange={(e) => runFor(+e.target.value)}
               />
             </label>
           )}
         </>
       )}
     </Modal>
+  );
+}
+
+function BankAmount({ loan, max }: { loan: boolean; max: number }) {
+  const { g } = useGame();
+  const [amount, set] = useState(0);
+  return (
+    <div onChange={(e) => set(Number((e.target as HTMLInputElement).value))}>
+      <Hint text={bankTip(g, loan ? amount : -amount)} />
+      <Field label={"金額（万円） 上限 " + max} name="amount" max={max} />
+    </div>
   );
 }

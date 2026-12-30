@@ -5,6 +5,8 @@ import { cashPlan } from "../engine/accounting";
 type BriefAction = [string, number | Destination];
 type Mood = "normal" | "happy" | "serious" | "worried";
 type Brief = {
+  contract?: number;
+  unit?: number;
   label: string;
   text: string;
   mood: Mood;
@@ -140,11 +142,44 @@ export function briefing(g: Game): Brief[] {
       continue;
     list.push(story(a));
   }
-  const pending = g.economy.contracts?.findLast(
+  const signed = g.economy.contracts?.find(
     (d) =>
       d.owner === g.companies.length &&
-      ["counter", "expired", "rejected"].includes(d.status),
+      d.status === "active" &&
+      d.start === g.week - 1,
   );
+  if (signed)
+    list.push({
+      contract: signed.id,
+      label: "契約成立",
+      mood: "happy",
+      score: 82,
+      text:
+        g.items[signed.item].name +
+        "の契約が成立しました。週" +
+        signed.count +
+        "個を" +
+        signed.term +
+        "週間、単価" +
+        yen(signed.price) +
+        "で履行します。",
+      action: ["契約条件へ", "contracts"],
+    });
+  const pending = g.economy.contracts?.findLast((d) => {
+    if (d.owner !== g.companies.length) return false;
+    if (d.status === "expired") return d.end === g.week - 1;
+    if (d.status !== "counter" && d.status !== "rejected") return false;
+    const u = g.units.find(
+      (u) => u.task?.role === 2 && u.task.contractId === d.id,
+    );
+    const status = d.status === "counter" ? "対案あり" : d.reason;
+    return (
+      !!u &&
+      !!status &&
+      last?.log.includes(u.name + "　" + status) &&
+      !prior?.log.includes(u.name + "　" + status)
+    );
+  });
   if (pending) {
     const partner =
       g.companies[
@@ -162,6 +197,7 @@ export function briefing(g: Game): Brief[] {
           ? "契約が満了しました。更新条件をご確認ください。"
           : "今回は合意に至りませんでした。" + pending.reason + "。";
     list.push({
+      contract: pending.id,
       label: "契約",
       score: 84,
       mood: "serious",
@@ -178,6 +214,7 @@ export function briefing(g: Game): Brief[] {
   );
   if (limited)
     list.push({
+      unit: g.units.indexOf(limited),
       label: "卸売",
       score: 78,
       mood: "serious",
@@ -207,6 +244,7 @@ export function briefing(g: Game): Brief[] {
   );
   if (blocked)
     list.push({
+      unit: g.units.indexOf(blocked),
       label: "稼働状況",
       score: 76,
       mood: "serious",
@@ -254,5 +292,8 @@ export function briefing(g: Game): Brief[] {
       text: "社長、ユニットの割当が整いました。次週に進めると業務の結果をご報告します。",
       action: ["組織へ", "units"],
     });
-  return list.sort((a, b) => b.score - a.score).slice(0, 4);
+  return list
+    .sort((a, b) => b.score - a.score)
+    .filter((r, i, all) => all.findIndex((x) => x.text === r.text) === i)
+    .slice(0, 8);
 }

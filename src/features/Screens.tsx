@@ -1,3 +1,5 @@
+import { productTip } from "./advice";
+import { Hint } from "./Guide";
 import { Contracts } from "./TradeAssets";
 import { operatingCost } from "../engine/facilities";
 import { gameDate, completedNotice, activityText } from "./display";
@@ -254,6 +256,7 @@ export function Screens({ page }: { page: number }) {
               title={selected.name + "　品目詳細"}
               close={() => show(undefined)}
             >
+              <Hint text={productTip(g, detail)} />
               <ProductDetails close={() => show(undefined)} id={detail} />
               {!selected.own && (
                 <>
@@ -403,7 +406,7 @@ export function Screens({ page }: { page: number }) {
           {sections("市場分析", "取引先一覧", "経済・IR", "契約一覧")}
           {pane === 3 && <Contracts />}
           <div className="pane" hidden={pane !== 0}>
-            <ProductMarkets />
+            <ProductMarkets advising={pane === 0} />
           </div>
           <div className="pane" hidden={pane !== 1}>
             <Panel title="品目別の取引先　｜　今週の参考交渉単価（万円 / 個）">

@@ -1,3 +1,5 @@
+import { hiring } from "./advice";
+import { Hint } from "./Guide";
 import { useView } from "../components/navigation";
 import { RelatedNews } from "./News";
 import { CompanyLink } from "./Connections";
@@ -478,6 +480,16 @@ function Profile({ id, close }: { id: number; close: () => void }) {
       title={"人物プロフィール　" + a.age + "歳　等級 " + a.rank}
       close={close}
     >
+      <Hint
+        text={
+          p.hired || a.retired || a.founder
+            ? p.name +
+              "さんの実務経験は" +
+              a.experience +
+              "週です。志向と評価済みの技能を分けて確認しましょう。"
+            : hiring(g, required, 1, id, job)
+        }
+      />
       <div className="identity personnel">
         <Portrait person={p} id={id} />
         <div>

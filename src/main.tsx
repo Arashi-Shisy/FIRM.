@@ -1,3 +1,6 @@
+import { Desk, Guide, ContractFocus } from "./features/Guide";
+import { screenTip, productTip } from "./features/advice";
+
 import { Page, useNavigation } from "./components/navigation";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/noto-sans-jp/index.css";
@@ -8,6 +11,7 @@ import { cashPlan } from "./engine/accounting";
 import { World } from "./features/World";
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
+import "./styles/desk.css";
 import { createRoot } from "react-dom/client";
 import { useRef, useState } from "react";
 import {
@@ -172,7 +176,7 @@ function Home({ open }: { open: (p: Popup) => void }) {
 }
 function App() {
   const [g, setGame] = useState<Game>(),
-    { page, go, home, memory, revision } = useNavigation(),
+    { page, go, home, memory, revision, stack, back } = useNavigation(),
     [popup, open] = useState<Popup | null>(null);
   const [selection, setSelection] = useState<[number, number]>([5, -1]);
   const [busy, setBusy] = useState(false),
@@ -240,6 +244,7 @@ function App() {
     try {
       const { state, json } = await run({ kind: "next", state: g });
       setGame(state);
+      expand(false);
       home();
       change(false);
       void store(state, json);
@@ -249,7 +254,25 @@ function App() {
       setBusy(false);
     }
   }
+  const [wide, expand] = useState(false);
   const Icon = icons[page];
+  function screen(id: number) {
+    return id === 9 ? (
+      <News />
+    ) : id === 8 ? (
+      <World />
+    ) : id === 7 ? (
+      <Supply selection={selection} set={setSelection} />
+    ) : (
+      <Screens page={id} />
+    );
+  }
+  const depth = stack.length;
+  const exitDesk = () => {
+    expand(false);
+    back();
+  };
+
   return (
     <>
       {!g ? (
@@ -259,7 +282,7 @@ function App() {
           value={{
             g,
             open,
-            go,
+            go: (target, id) => go(target, page === 0, id),
             dispatch: (c) => {
               if (!g.book?.failed) {
                 setGame(apply(g, c));
@@ -268,106 +291,177 @@ function App() {
             },
           }}
         >
-          <div inert={busy}>
-            <header>
-              {logo}
-              <b>
-                <Crest name={g.name} />
-                {g.name}
-              </b>
-              <aside />
-              <CalendarDays />
-              <small>
-                {calendar(g.week)} 第{((g.week - 1) % 52) + 1}週
-              </small>{" "}
-              通算第 {g.week} 週 <strong>{money(g.cash)}</strong>
-              <button
-                className="primary"
-                disabled={busy || !!g.book?.failed}
-                onClick={next}
-              >
-                <Play />
-                {busy ? "計算中…" : "次週へ"}
-              </button>
-            </header>
-            <div className="shell">
-              <nav>
-                {titles.map((n, i) => {
-                  const Symbol = icons[i];
-                  return (
-                    <button
-                      key={n}
-                      className={page === i ? "on" : ""}
-                      onClick={() => go(i)}
-                    >
-                      <Symbol />
-                      {n}
-                    </button>
-                  );
-                })}
+          <Desk.Provider value={page === 0}>
+            <div inert={busy}>
+              <header>
+                {logo}
+                <b>
+                  <Crest name={g.name} />
+                  {g.name}
+                </b>
                 <aside />
-                <small className="syncStatus" role="status">
-                  {dirty ? "未保存 ・ " : ""}
-                  {status}
-                </small>
+                <CalendarDays />
+                <small>
+                  {calendar(g.week)} 第{((g.week - 1) % 52) + 1}週
+                </small>{" "}
+                通算第 {g.week} 週 <strong>{money(g.cash)}</strong>
                 <button
-                  disabled={saving}
-                  onClick={() => open({ kind: "cloud" })}
+                  className="primary"
+                  disabled={busy || !!g.book?.failed}
+                  onClick={next}
                 >
-                  <CloudIcon />
-                  手動セーブ
+                  <Play />
+                  {busy ? "計算中…" : "次週へ"}
                 </button>
-                <button
-                  disabled={saving}
-                  onClick={() => {
-                    if (
-                      !dirty ||
-                      confirm("未保存の変更を破棄してタイトルへ戻りますか？")
-                    )
-                      setGame(undefined);
-                  }}
-                >
-                  <LogOut />
-                  タイトルへ
-                </button>
-              </nav>
-              <Page key={page + ":" + revision} page={page} memory={memory}>
-                <h1>
-                  <Icon />
-                  {titles[page]}
-                </h1>
-                {g.book?.failed && (
-                  <p className="warn" role="alert">
-                    第{g.book.failed}
-                    週に資金不足で倒産しました。財務・銀行から最終決算を確認できます。
-                  </p>
-                )}
-                {error && (
-                  <p role="alert" className="warn">
-                    {error}
-                  </p>
-                )}
-                {!g.book?.failed && cashPlan(g).forecast < 0 && (
-                  <p className="warn">
-                    今週の決済・給与・利息・設備維持費を差し引くと資金不足です。週末に現金が不足すると倒産します。
-                    <button onClick={() => go("bank")}>資金計画を確認</button>
-                  </p>
-                )}
-                {page === 9 ? (
-                  <News />
-                ) : page === 8 ? (
-                  <World />
-                ) : page === 7 ? (
-                  <Supply selection={selection} set={setSelection} />
-                ) : (
-                  <Screens page={page} />
-                )}
-              </Page>
+              </header>
+              <div className="shell">
+                <nav>
+                  {titles.map((n, i) => {
+                    const Symbol = icons[i];
+                    return (
+                      <button
+                        key={n}
+                        className={page === i ? "on" : ""}
+                        onClick={() => {
+                          expand(false);
+                          go(i);
+                        }}
+                      >
+                        <Symbol />
+                        {n}
+                      </button>
+                    );
+                  })}
+                  <aside />
+                  <small className="syncStatus" role="status">
+                    {dirty ? "未保存 ・ " : ""}
+                    {status}
+                  </small>
+                  <button
+                    disabled={saving}
+                    onClick={() => open({ kind: "cloud" })}
+                  >
+                    <CloudIcon />
+                    手動セーブ
+                  </button>
+                  <button
+                    disabled={saving}
+                    onClick={() => {
+                      if (
+                        !dirty ||
+                        confirm("未保存の変更を破棄してタイトルへ戻りますか？")
+                      )
+                        setGame(undefined);
+                    }}
+                  >
+                    <LogOut />
+                    タイトルへ
+                  </button>
+                </nav>
+                <div className="pageRoot" inert={!!depth}>
+                  <Page key={page + ":" + revision} page={page} memory={memory}>
+                    <h1>
+                      <Icon />
+                      {titles[page]}
+                    </h1>
+                    {g.book?.failed && (
+                      <p className="warn" role="alert">
+                        第{g.book.failed}
+                        週に資金不足で倒産しました。財務・銀行から最終決算を確認できます。
+                      </p>
+                    )}
+                    {error && (
+                      <p role="alert" className="warn">
+                        {error}
+                      </p>
+                    )}
+                    {!g.book?.failed && cashPlan(g).forecast < 0 && (
+                      <p className="warn">
+                        今週の決済・給与・利息・設備維持費を差し引くと資金不足です。週末に現金が不足すると倒産します。
+                        <button onClick={() => go("bank", page === 0)}>
+                          資金計画を確認
+                        </button>
+                      </p>
+                    )}
+                    {page === 0 && (
+                      <div className="deskLinks">
+                        {titles.slice(1).map((title, i) => {
+                          const Glyph = icons[i + 1];
+                          return (
+                            <button
+                              key={title}
+                              aria-label={title + "を開く"}
+                              onClick={() => go(i + 1, true)}
+                            >
+                              <Glyph />
+                              {title}
+                            </button>
+                          );
+                        })}
+                        <button onClick={() => go("contracts", true)}>
+                          契約管理
+                        </button>
+                      </div>
+                    )}
+                    {screen(page)}
+                  </Page>
+                </div>
+                {stack.map((route, i) => (
+                  <div
+                    key={i}
+                    hidden={i !== depth - 1}
+                    role="dialog"
+                    aria-label={titles[route.page]}
+                    className={"workspace" + (wide ? " wide" : "")}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Escape" &&
+                        !e.defaultPrevented &&
+                        !document.querySelector("dialog[open]")
+                      )
+                        exitDesk();
+                    }}
+                  >
+                    <ContractFocus.Provider value={route.contract}>
+                      <Guide
+                        tip={
+                          route.page === 7
+                            ? productTip(
+                                g,
+                                selection[1] >= 0 ? selection[1] : selection[0],
+                              )
+                            : screenTip(g, route.page)
+                        }
+                      >
+                        <div className="deskWindow">
+                          <div className="deskBar">
+                            <strong>{titles[route.page]}</strong>
+                            <aside />
+                            <button onClick={() => expand(!wide)}>
+                              {wide ? "元の幅" : "最大化"}
+                            </button>
+                            <button
+                              autoFocus
+                              aria-label="専門画面を閉じる"
+                              onClick={exitDesk}
+                            >
+                              {i ? "戻る" : "閉じる"} ×
+                            </button>
+                          </div>
+                          <Page memory={route.memory} page={route.page}>
+                            {screen(route.page)}
+                          </Page>
+                        </div>
+                      </Guide>
+                    </ContractFocus.Provider>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-          {popup && popup.kind !== "cloud" && (
-            <Management key={popup.kind} popup={popup} />
-          )}
+            {popup && popup.kind !== "cloud" && (
+              <Management key={popup.kind} popup={popup} />
+            )}
+          </Desk.Provider>
         </SessionContext.Provider>
       )}
       {popup?.kind === "new" && (

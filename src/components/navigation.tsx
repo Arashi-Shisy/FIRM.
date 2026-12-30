@@ -40,7 +40,18 @@ export function useNavigation() {
     revision: 0,
     memory: new Map<string, unknown>(),
   });
-  function go(target: number | Destination) {
+  const [stack, stackTo] = useState<
+    {
+      page: number;
+      memory: ViewMemory;
+
+      contract?: number;
+    }[]
+  >([]);
+  function back() {
+    stackTo((s) => s.slice(0, -1));
+  }
+  function go(target: number | Destination, desk = false, contract?: number) {
     const [page, options] =
       typeof target === "number"
         ? ([target, null] as const)
@@ -64,6 +75,11 @@ export function useNavigation() {
         for (const key of memory.keys())
           if (key.startsWith("list:" + list + ":")) memory.delete(key);
     }
+    if (desk && page) {
+      stackTo((s) => [...s, { page, memory: new Map(memory), contract }]);
+      return;
+    }
+    stackTo([]);
     setRoute((r) => ({
       page,
       memory,
@@ -71,12 +87,13 @@ export function useNavigation() {
     }));
   }
   function home(reset = false) {
+    stackTo([]);
     if (reset) pages.current.clear();
     const memory = new Map<string, unknown>();
     pages.current.set(0, memory);
     setRoute((r) => ({ page: 0, revision: r.revision + 1, memory }));
   }
-  return { ...route, go, home };
+  return { ...route, go, home, stack, back };
 }
 
 // Keep only view preferences in memory. Dialogs and unfinished forms remain local.

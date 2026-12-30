@@ -1,3 +1,5 @@
+import { Hint } from "./Guide";
+import { cashPlan } from "../engine/accounting";
 import { gameDate } from "./display";
 import { Crest, Delta } from "../components/Visual";
 import { longCandles, shares, sharePrice, yen } from "../engine/stocks";
@@ -116,6 +118,20 @@ export function Order({
           : undefined
       }
     >
+      <Hint
+        text={
+          after
+            ? "実行後の現預金は" +
+              after.現預金 +
+              "、今週の支払い反映後は約" +
+              money(cashPlan(g).forecast + delta) +
+              "の見込みです。" +
+              (issue
+                ? "調達額と創業者の持株比率を見比べましょう。"
+                : "投資を急ぐ場合でも給与と事業資金を確保しましょう。")
+            : error
+        }
+      />
       <label>
         {ratio
           ? "倍率（2〜10）"

@@ -1,0 +1,260 @@
+:root {
+  --stage: clamp(280px, 24vw, 390px);
+  --rail: 174px;
+  --bar: 48px;
+}
+.pageRoot {
+  min-width: 0;
+}
+.pageRoot > .content[data-page="0"] {
+  padding-right: calc(var(--stage) + 22px);
+  background: radial-gradient(ellipse at 96% 84%, #214363, transparent 46%);
+}
+.office,
+.guide {
+  position: fixed;
+  right: 10px;
+  bottom: 0;
+  top: calc(var(--bar) + 12px);
+  width: var(--stage);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+  z-index: 5;
+}
+.nagi {
+  position: relative;
+  order: 2;
+  flex: 0 1 auto;
+  width: 100%;
+  height: min(62dvh, calc(var(--stage) * 1.31));
+  min-height: 0;
+}
+.nagi img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+  transition: opacity 0.14s;
+}
+.speech {
+  position: relative;
+  pointer-events: auto;
+  max-height: 50%;
+  overflow: auto;
+  flex: none;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #42617d;
+  border-radius: 16px 16px 16px 3px;
+  background: linear-gradient(145deg, #1c3448, #12212e);
+  box-shadow: 0 8px 22px #0003;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+.speech strong {
+  color: var(--chart-tip);
+}
+.briefHead,
+.briefList,
+.deskBar,
+.deskLinks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.briefHead small {
+  font-size: 11px;
+}
+.brief p {
+  margin: 8px 0;
+}
+.briefList {
+  margin-top: 8px;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.briefList button {
+  padding: 2px 9px;
+}
+.deskLinks button {
+  font-size: 12px;
+  padding: 6px 9px;
+  gap: 5px;
+}
+.deskLinks svg {
+  width: 15px;
+  height: 15px;
+}
+.workspace:not([hidden]) {
+  position: fixed;
+  inset: var(--bar) 0 0 var(--rail);
+  z-index: 10;
+  background: #050f1bcc;
+  padding: 12px calc(var(--stage) + 22px) 12px 12px;
+  display: flex;
+}
+.deskWindow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0c1926f5;
+  border: 1px solid #39536c;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 40px #0005;
+}
+.deskBar {
+  padding: 6px 12px;
+  background: var(--hover);
+}
+.deskBar button {
+  padding: 4px 9px;
+}
+.deskWindow > .content {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+}
+.workspace.wide {
+  padding-right: 12px;
+}
+.wide > .guide,
+.shell:has(.workspace) .office,
+body:has(dialog[open] > .guide) :is(.workspace > .guide, .office) {
+  display: none;
+}
+dialog:has(> .guide) {
+  margin-right: calc(var(--stage) + 22px);
+  max-width: calc(100vw - var(--stage) - 42px);
+  overflow: visible;
+}
+dialog:has(> .guide) > form {
+  max-height: 88dvh;
+  overflow: auto;
+  background: var(--panel);
+}
+dialog > .guide {
+  top: 12px;
+}
+@media (max-width: 1200px) {
+  .shell .content[data-page="0"] .grid,
+  .shell .content[data-page="0"] .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .deskWindow .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 850px) {
+  :root {
+    --rail: 0px;
+    --bar: 94px;
+  }
+}
+@media (max-width: 980px), (max-height: 540px) {
+  :root {
+    --foot: min(27dvh, 150px);
+  }
+  .pageRoot > .content[data-page="0"] {
+    padding-right: 8px;
+  }
+  .office,
+  .guide {
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: var(--foot);
+    flex-direction: row;
+    align-items: end;
+    padding: 0 4px;
+    gap: 3px;
+  }
+  .office {
+    position: relative;
+    flex-shrink: 0;
+    height: 174px;
+    z-index: 1;
+  }
+  .speech {
+    font-size: 12px;
+    width: auto;
+    flex: 1;
+    max-height: 100%;
+    padding: 8px;
+    margin: 0;
+  }
+  .nagi {
+    width: min(26vw, 130px);
+    height: 100%;
+  }
+  .workspace:not(.wide) {
+    padding: 5px 5px calc(var(--foot) + 6px);
+  }
+  .guide {
+    left: var(--rail);
+  }
+  dialog:has(> .guide) {
+    margin: auto auto calc(var(--foot) + 10px);
+    max-width: 96vw;
+  }
+  dialog:has(> .guide) > form {
+    max-height: calc(96dvh - var(--foot));
+  }
+  dialog > .guide {
+    top: auto;
+    left: 0;
+  }
+  .shell .content[data-page="0"] .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.office > .speech {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.brief {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.brief p {
+  color: var(--text);
+}
+.briefList {
+  flex: none;
+}
+.briefList button:disabled {
+  opacity: 0.45;
+}
+@media (max-width: 980px), (max-height: 540px) {
+  .office {
+    height: auto;
+    align-items: end;
+  }
+  .office > .speech {
+    max-height: 260px;
+  }
+  .office .nagi {
+    height: 140px;
+  }
+  .briefHead small:nth-of-type(2) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nagi img {
+    transition: none;
+  }
+}

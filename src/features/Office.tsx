@@ -4,69 +4,91 @@ import { useGame } from "../components/ui";
 import { ArticleLinks } from "./News";
 import { briefing } from "./briefing";
 
-const expressions = {
-  normal: "通常",
-  happy: "笑顔",
-  serious: "真剣",
-  worried: "心配",
-};
+import { Nagi } from "./Guide";
+import { expression } from "./advice";
 export function Office() {
   const { g, go, open } = useGame();
   const reports = briefing(g);
-  const [chosen, set] = useView("brief", 0);
-  const index = Math.min(chosen, reports.length - 1);
+  const [chosen, set] = useView("briefText", "");
+  const index = Math.max(
+    0,
+    reports.findIndex((r) => r.text === chosen),
+  );
   const r = reports[index];
   const action = r.action;
   return (
-    <section className="office">
-      <div
-        className="nagi"
-        role="img"
-        data-mood={r.mood}
-        aria-label={"秘書の凪・" + expressions[r.mood]}
-      />
-      <div className="brief">
-        <div className="briefHead">
-          <small>社長秘書</small>
-          <strong>凪</strong>
-          <small>{gameDate(g.week)}　経営報告</small>
-          <aside />
-          <button className="entity" onClick={() => go(9)}>
-            ニュース一覧
-          </button>
+    <div className="office">
+      <Nagi mood={expression(r)} />
+      <div className="speech">
+        <div className="brief" key={r.text}>
+          <div className="briefHead">
+            <small>社長秘書</small>
+            <strong>凪</strong>
+            <small>{gameDate(g.week)}　経営報告</small>
+            <aside />
+            <button className="entity" onClick={() => go(9)}>
+              ニュース一覧
+            </button>
+          </div>
+          <div aria-live="polite" key={index}>
+            {r.article && (
+              <div>
+                <small>
+                  {gameDate(r.article.week)}　
+                  {r.article.internal != null ? "社内報" : "公開情報"}　
+                </small>
+                <b>{r.article.title}</b>
+              </div>
+            )}
+            <p>{r.text}</p>
+            {r.article && <ArticleLinks a={r.article} />}
+            {r.unit != null && (
+              <button
+                className="entity"
+                onClick={() => open({ kind: "task", index: r.unit })}
+              >
+                割当を見直す
+              </button>
+            )}
+            {action && (
+              <button
+                className="entity"
+                onClick={() =>
+                  action[1] === -1
+                    ? open({ kind: "team" })
+                    : go(action[1], r.contract)
+                }
+              >
+                {action[0]}
+              </button>
+            )}
+          </div>
         </div>
-        <div aria-live="polite" key={index}>
-          {r.article && (
-            <div>
-              <small>
-                {gameDate(r.article.week)}　
-                {r.article.internal != null ? "社内報" : "公開情報"}　
-              </small>
-              <b>{r.article.title}</b>
-            </div>
-          )}
-          <p>{r.text}</p>
-          {r.article && <ArticleLinks a={r.article} />}
-          {action && (
-            <button
-              className="entity"
-              onClick={() =>
-                action[1] === -1 ? open({ kind: "team" }) : go(action[1])
-              }
-            >
-              {action[0]}
+        <div className="briefList">
+          <button
+            aria-label="前の報告"
+            disabled={!index}
+            onClick={() => set(reports[index - 1].text)}
+          >
+            ‹
+          </button>
+          <small>
+            {index + 1} / {reports.length}　{r.label}
+          </small>
+          <button
+            aria-label="次の報告"
+            disabled={index === reports.length - 1}
+            onClick={() => set(reports[index + 1].text)}
+          >
+            ›
+          </button>
+          {index !== 0 && reports[0].score >= 100 && (
+            <button className="warn" onClick={() => set("")}>
+              重要
             </button>
           )}
         </div>
       </div>
-      <div className="briefList">
-        {reports.map((b, i) => (
-          <button key={i} aria-pressed={i === index} onClick={() => set(i)}>
-            <small>0{i + 1}</small>
-            {b.label}
-          </button>
-        ))}
-      </div>
-    </section>
+    </div>
   );
 }

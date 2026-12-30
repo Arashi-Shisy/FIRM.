@@ -1,3 +1,4 @@
+import { DialogGuide } from "../features/Guide";
 import { useListScroll, type Destination } from "./navigation";
 import { RoleIcon } from "./Visual";
 import {
@@ -82,7 +83,7 @@ export type Popup = {
 };
 type Session = {
   g: Game;
-  go: (n: number | Destination) => void;
+  go: (n: number | Destination, contract?: number) => void;
   open: (p: Popup | null) => void;
   dispatch: (c: Command) => void;
 };
@@ -256,41 +257,43 @@ export function Modal({
         if (!busy) close();
       }}
     >
-      <form
-        onSubmit={async (e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          if (!submit || busy) return;
-          setBusy(true);
-          try {
-            await submit(new FormData(e.currentTarget));
-          } catch (err) {
-            setError(String(err));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <h3>
-          {title}
-          <button type="button" disabled={busy} onClick={close}>
-            ×
-          </button>
-        </h3>
-        <article>
-          {children}
-          <div role="alert" id="error">
-            {error}
-          </div>
-        </article>
-        {ok && (
-          <footer>
-            <button className="primary" disabled={busy}>
-              {ok}
+      <DialogGuide title={title}>
+        <form
+          onSubmit={async (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (!submit || busy) return;
+            setBusy(true);
+            try {
+              await submit(new FormData(e.currentTarget));
+            } catch (err) {
+              setError(String(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <h3>
+            {title}
+            <button type="button" disabled={busy} onClick={close}>
+              ×
             </button>
-          </footer>
-        )}
-      </form>
+          </h3>
+          <article>
+            {children}
+            <div role="alert" id="error">
+              {error}
+            </div>
+          </article>
+          {ok && (
+            <footer>
+              <button className="primary" disabled={busy}>
+                {ok}
+              </button>
+            </footer>
+          )}
+        </form>
+      </DialogGuide>
     </dialog>
   );
 }

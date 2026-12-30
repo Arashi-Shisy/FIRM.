@@ -55,7 +55,7 @@ try {
   await click("資本政策");
   await execute("IPOを実行", 6);
   await click("社長室");
-  await p.locator(".nagi[data-mood=happy]").waitFor();
+  await p.locator(".nagi[data-mood=joy]").waitFor();
   await p.locator(".brief .crest").first().click();
   await p.getByText("在籍メンバー", { exact: true }).waitFor();
   await p.keyboard.press("Escape");

@@ -1,3 +1,5 @@
+import { productTip } from "./advice";
+import { Hint } from "./Guide";
 import { createPortal } from "react-dom";
 import { CompanyLink } from "./Connections";
 import { Periods } from "../components/Periods";
@@ -20,7 +22,13 @@ import {
 } from "../components/ui";
 import { segments } from "../engine/exchange";
 const percent = (n: number) => (n * 100).toFixed(1) + "%";
-export function ProductMarkets({ initial }: { initial?: number }) {
+export function ProductMarkets({
+  initial,
+  advising,
+}: {
+  initial?: number;
+  advising?: boolean;
+}) {
   const { g } = useGame();
   const [page, view] = useState(0);
   const [detail, show] = useState<Product>();
@@ -56,6 +64,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
   const leaders = ranked.slice(0, 4);
   return (
     <Panel title="市場分析　｜　前週の成約実績">
+      {advising && <Hint text={productTip(g, id)} />}
       {detail &&
         createPortal(
           <Modal

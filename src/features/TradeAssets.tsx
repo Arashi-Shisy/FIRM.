@@ -1,3 +1,7 @@
+import { ContractFocus } from "./Guide";
+import { useContext } from "react";
+import { assignmentTip, investmentTip } from "./advice";
+import { Hint } from "./Guide";
 import { useState } from "react";
 import { Panel, Modal, Table, money, useGame } from "../components/ui";
 import { Directory } from "../components/Directory";
@@ -267,6 +271,7 @@ export function AssetLedger() {
           ))}
         </select>
       </label>
+      <Hint text={investmentTip(g, choice)} />
       <Purchase name={choice} />
     </>
   );
@@ -282,11 +287,14 @@ const labels = {
 };
 export function Contracts() {
   const { g, dispatch, go } = useGame();
+  const focus = useContext(ContractFocus);
   const [edit, set] = useState<Contract>();
+  const [draft, revise] = useState<Contract>();
   const mine = g.companies.length;
   const rows = g.economy.contracts
     .filter((d) => d.buyer === mine || d.seller === mine)
-    .reverse();
+    .reverse()
+    .sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
   const [message, notice] = useState("");
   const partner = (d: Contract) => (d.buyer === mine ? d.seller : d.buyer);
   const product = (d: Contract) =>
@@ -296,6 +304,24 @@ export function Contracts() {
         g.items[d.item].name);
   return (
     <Panel title="継続契約・商談">
+      {rows[0] && (
+        <Hint
+          text={
+            product(rows[0]) +
+            "は週" +
+            rows[0].count +
+            "個、" +
+            rows[0].term +
+            "週で総額" +
+            rows[0].price * rows[0].term * rows[0].count +
+            "万円の条件です。" +
+            (rows[0].due
+              ? "履行率は" + Math.round(100 * rateOf(rows[0])) + "%。"
+              : "まだ履行実績がありません。") +
+            "相手の信用と資金余力も確認しましょう。"
+          }
+        />
+      )}
       {message && (
         <article className="warn" role="alert">
           {message}
@@ -334,7 +360,14 @@ export function Contracts() {
                   <button onClick={() => action("renew")}>更新交渉</button>
                 )}
                 {["counter", "expired", "rejected"].includes(d.status) && (
-                  <button onClick={() => set(d)}>再交渉</button>
+                  <button
+                    onClick={() => {
+                      revise(d);
+                      set(d);
+                    }}
+                  >
+                    再交渉
+                  </button>
                 )}
                 {["counter", "expired", "rejected", "talk"].includes(
                   d.status,
@@ -387,6 +420,22 @@ export function Contracts() {
             set(undefined);
           }}
         >
+          {draft && (
+            <Hint
+              text={assignmentTip(
+                g,
+                draft.seller === mine ? draft.sku : draft.item,
+                2,
+                draft.count,
+                draft.price,
+                draft.term,
+                draft.buyer === mine,
+                0,
+                0,
+                0,
+              )}
+            />
+          )}
           <label>
             単価（万円）
             <input
@@ -395,6 +444,7 @@ export function Contracts() {
               min="1"
               required
               defaultValue={edit.price}
+              onChange={(e) => revise({ ...draft!, price: +e.target.value })}
             />
           </label>
           <label>
@@ -406,11 +456,16 @@ export function Contracts() {
               max="999"
               required
               defaultValue={edit.count}
+              onChange={(e) => revise({ ...draft!, count: +e.target.value })}
             />
           </label>
           <label>
             期間
-            <select name="term" defaultValue={edit.term}>
+            <select
+              name="term"
+              defaultValue={edit.term}
+              onChange={(e) => revise({ ...draft!, term: +e.target.value })}
+            >
               {[13, 26, 52].map((n) => (
                 <option key={n} value={n}>
                   {n}週
