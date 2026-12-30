@@ -1,6 +1,6 @@
 import { propose, respond, type Response, type Terms, live } from "./contracts";
 import { install, dispose, fitOpening, keyFor } from "./facilities";
-import { restoreTechnology } from "./design";
+import { maxPerformance, restoreTechnology } from "./design";
 import { migratePlans, recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
 import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
@@ -48,7 +48,7 @@ export function assign(g: Game, u: Unit, t: Task) {
         t.investment < 4 ||
         t.investment > 100)) ||
       (t.goal != null &&
-        (!Number.isInteger(t.goal) || t.goal < 1 || t.goal > 200)) ||
+        (!Number.isInteger(t.goal) || t.goal < 1 || t.goal > maxPerformance)) ||
       ![0, 1, 2].includes(t.effort ?? 1) ||
       !Number.isInteger(t.focus ?? 0) ||
       Math.abs(t.focus ?? 0) > 5)

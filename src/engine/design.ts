@@ -1,6 +1,16 @@
 ﻿import { field, materials } from "./catalog";
 import type { Game, Item, Task } from "./types";
 export type Effort = 0 | 1 | 2;
+export const maxPerformance = 200;
+const maxDesignAbility = 100;
+const limitDesignAbility = (n: number) =>
+  Math.max(0, Math.min(maxDesignAbility, n));
+
+// Unit skill includes a sqrt(headcount) throughput advantage. For the design
+// result use average effective individual skill, not total team throughput.
+export function designAbility(ability: number, members = 1) {
+  return limitDesignAbility(ability / Math.sqrt(Math.max(1, members)));
+}
 export const budgets = [
   { name: "短期", fee: 8, speed: 1.35, strength: 0.85 },
   { name: "標準", fee: 12, speed: 1, strength: 1 },
@@ -17,18 +27,25 @@ export function design(
 ) {
   const d = budgets[effort];
   // Allocate a fixed performance × throughput budget for this team and effort.
-  const strength = (40 + Math.round(ability * 0.6)) * weight;
+  const quality = limitDesignAbility(ability);
+  const strength = (40 + Math.round(quality * 0.6)) * weight;
   const ratio = 1.3 ** (focus / 5);
   const q = p.own
-    ? p.q +
-      Math.max(
-        0,
-        Math.round(
-          ((ability * weight) / (10 + 3 * ((p.version ?? 1) - 1))) *
-            Math.min(1, (160 - p.q) / 45),
+    ? Math.max(
+        p.q,
+        Math.min(
+          maxPerformance,
+          p.q +
+            Math.max(
+              0,
+              Math.round(
+                ((quality * weight) / (10 + 3 * ((p.version ?? 1) - 1))) *
+                  Math.min(1, (maxPerformance - p.q) / 45),
+              ),
+            ),
         ),
       )
-    : Math.max(1, Math.round(strength * ratio));
+    : Math.max(1, Math.min(maxPerformance, Math.round(strength * ratio)));
   const efficiency = p.own ? (p.efficiency ?? 1) : strength / q;
   return {
     fee: d.fee,
@@ -116,7 +133,7 @@ export function difficulty(p: Item) {
       )[field(p)] ?? 0),
   );
 }
-export function forecast(g: Game, t: Project, ability: number) {
+export function forecast(g: Game, t: Project, ability: number, members = 1) {
   const p = g.items[t.item],
     tech = expertise(g, p),
     d = budgets[t.effort ?? 1];
@@ -163,8 +180,18 @@ export function forecast(g: Game, t: Project, ability: number) {
         ),
   );
   const gain = tech * 0.18 + Math.min(25, ambition * 0.45) + 12 * (boost - 1);
-  const previous = t.abilityWork ?? progress * ability;
-  const avg = (previous + ability * (100 - progress)) / 100;
+  const qualityAbility = designAbility(ability, members);
+  // Legacy saves accumulated team throughput as abilityWork. Preserve the
+  // completed work but bound its design contribution; historical team sizes
+  // are not available and must not be invented.
+  const previous = Math.max(
+    0,
+    Math.min(
+      progress * maxDesignAbility,
+      t.abilityWork ?? progress * qualityAbility,
+    ),
+  );
+  const avg = (previous + qualityAbility * (100 - progress)) / 100;
   const extra = (old.bonus + gain * (100 - progress)) / 100;
   const direction = (old.focus + focus * (100 - progress)) / 100;
   const strength = (old.strength + d.strength * (100 - progress)) / 100;
@@ -173,18 +200,18 @@ export function forecast(g: Game, t: Project, ability: number) {
     ? Math.max(
         p.q,
         Math.min(
-          160,
+          maxPerformance,
           p.q +
             Math.max(
               0,
               Math.round(
                 (weighted.q - p.q) * (1 + direction * 0.09) +
-                  (extra * 0.13 * (160 - p.q)) / 100,
+                  (extra * 0.13 * (maxPerformance - p.q)) / 100,
               ),
             ),
         ),
       )
-    : Math.max(1, Math.round(weighted.q + extra));
+    : Math.max(1, Math.min(maxPerformance, Math.round(weighted.q + extra)));
   const efficiency = p.own
     ? Math.max(
         p.efficiency ?? 1,
@@ -216,6 +243,7 @@ export function forecast(g: Game, t: Project, ability: number) {
     pace,
     next,
     weeks: Math.ceil(remaining / pace),
-    abilityWork: previous + ability * step,
+    qualityAbility,
+    abilityWork: previous + qualityAbility * step,
   };
 }

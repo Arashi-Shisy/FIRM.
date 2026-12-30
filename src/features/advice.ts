@@ -268,7 +268,8 @@ export function assignmentTip(
         effort: rule.effort,
         investment: d.fee,
       };
-      const next = forecast(g, project, skill(g, g.units[draft.index]));
+      const unit = g.units[draft.index];
+      const next = forecast(g, project, skill(g, unit), unit.ids.length);
       const total = next.weeks * next.fee;
       const remaining = f.spare - total;
       const result = `${direction(rule.focus)}（配分${rule.focus}）、${d.name}・週${next.fee}万円なら約${next.weeks}週、性能${next.q}点、直接費${fmt(total)}万円、投資後の余力${fmt(remaining)}万円。`;

@@ -15,6 +15,7 @@ import { InvestmentChoice } from "./TradeAssets";
 import { CompanyLink } from "./Connections";
 import {
   forecast,
+  maxPerformance,
   stage,
   difficulty,
   direction,
@@ -419,7 +420,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     goal,
   };
   const spec =
-    role === 0 && p ? forecast(g, proposal, skill(g, unit)) : undefined;
+    role === 0 && p
+      ? forecast(g, proposal, skill(g, unit), unit.ids.length)
+      : undefined;
   const weeks = spec?.weeks ?? 0;
   const ir = role === 5 && mode === 2 ? releases(g) : [];
   const [count, setCount] = useState(trade?.count ?? 10),
@@ -656,6 +659,12 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                 <br />
                 必要開発工数 {spec.required} pt ・ 処理能力 {spec.pace}{" "}
                 pt/週（内部ポイント）
+                <br />
+                設計能力（平均専門能力・0〜100点）{" "}
+                {Math.round(spec.qualityAbility)}
+                <small>
+                  　人数は主に処理速度、専門性は性能・設計効率に影響します。
+                </small>
               </p>
               <div className="design-focus">
                 <div>
@@ -709,7 +718,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                     type="number"
                     name="goal"
                     min={1}
-                    max={200}
+                    max={maxPerformance}
                     value={goal ?? ""}
                     placeholder="標準"
                     onChange={(e) =>

@@ -310,11 +310,12 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
   const limit = f.plants >= 12 ? 8 : f.plants >= 6 ? 5 : f.plants >= 2 ? 3 : 1;
   const research = g.units.find((u) => u.role === 0 && u.ids.length);
   const ability = research ? skill(g, research) : f.tech;
+  const members = research?.ids.length ?? 1;
   const market =
     (startup || profit > 0 || weak) &&
     (startup || research || style === "成長投資" || f.plants >= 6) &&
     f.products.length < limit
-      ? selectMarket(c, m, plans, startup, ability, spare)
+      ? selectMarket(c, m, plans, startup, ability, spare, members)
       : -1;
   if (market >= 0) {
     const x = g.items[market];
@@ -360,6 +361,7 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
           g,
           { role: 0, label: "改良", item: sku, effort: rule.effort },
           ability,
+          members,
         ).q > g.items[sku].q,
     )
     .sort(([, a], [, b]) => g.items[a].q - g.items[b].q)[0];
@@ -520,6 +522,7 @@ function selectMarket(
   startup: boolean,
   ability: number,
   spare: number,
+  members: number,
 ) {
   const g = c.state,
     f = g.economy.firms[c.id],
@@ -584,6 +587,7 @@ function selectMarket(
           effort: rule.effort,
         },
         ability,
+        members,
       );
       const cost =
         operatingCost(x) +

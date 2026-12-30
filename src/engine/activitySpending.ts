@@ -18,7 +18,7 @@ export function activitySpending(g: Game, excludeUnit?: number) {
     if (t.role === 0) {
       const p = g.items[t.item];
       if (t.done || !p || !available(p, t)) continue;
-      const spec = forecast(g, t, skill(g, u));
+      const spec = forecast(g, t, skill(g, u), u.ids.length);
       if (p.own && spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1))
         continue;
       research += spec.fee;

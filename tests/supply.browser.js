@@ -124,6 +124,10 @@ try {
   await p.fill("[name=investment]", "20");
   await p.fill("[name=goal]", "85");
   assert.match(await p.innerText("dialog"), /必要開発工数/);
+  assert.match(
+    await p.innerText("dialog"),
+    /設計能力（平均専門能力・0〜100点）/,
+  );
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
   await p.waitForSelector("header button:not([disabled])");

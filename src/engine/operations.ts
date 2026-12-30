@@ -28,7 +28,7 @@ function develop(
   const p = g.items[t.item];
 
   if (t.done) return "完了・解除待ち";
-  const spec = forecast(g, t, s);
+  const spec = forecast(g, t, s, ids.length);
   if (p.own && spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1))
     return "改良限界・後継開発を検討";
   if (!pay(g, spec.fee, A.Research)) return "開発費不足";
