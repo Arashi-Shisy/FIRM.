@@ -26,15 +26,15 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
   const ratings: Record<string, number | undefined> =
     listing || !p.mat
       ? {
-          性能: stats.performance,
-          信頼性: stats.reliability,
+          設計性能: stats.performance,
+          市場評価品質: stats.reliability,
           ブランド力: stats.brand,
           認知度: stats.awareness,
         }
       : { 基準品質: p.q };
   if (!listing) {
-    ratings.在庫品質 = p.qty ? p.quality : undefined;
-    ratings.生産技能 = p.batch;
+    ratings.実在庫品質 = p.qty ? p.quality : undefined;
+    ratings.生産時技能 = p.qty ? p.batch : undefined;
   }
   const inputs = materials(p);
   const products = market?.products ?? [];
@@ -90,14 +90,17 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       </h3>
       {(listing?.efficiency != null || (!listing && p.own)) && (
         <p>
-          生産効率　
+          生産数量倍率（基準100%）
           <b>{Math.round((listing?.efficiency ?? p.efficiency ?? 1) * 100)}%</b>
         </p>
       )}
+      <small>
+        製品ブランドは企業ブランドと製品別評判の合算。認知度は人口比ではなく0〜100点の指標です。
+      </small>
       <div className="skills">
         {Object.entries(ratings).map(([label, v]) => (
           <div key={label}>
-            {label}　{v != null && <Gauge value={v} />}
+            {label}（点）　{v != null && <Gauge value={v} />}
             <Rating value={v} />
           </div>
         ))}
@@ -105,7 +108,7 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       {!listing && (
         <>
           <Table
-            titles="基準価格 原価/個 在庫 評価額"
+            titles="設計基準単価(万円/個) 平均在庫原価(万円/個) 在庫(個) 帳簿評価額(万円・評価損後)"
             rows={[
               [
                 money(p.price),
@@ -128,18 +131,20 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       )}
       {market && (
         <p>
-          前週の{g.items[category].name}市場　平均単価 {money(market.average)}
-          　需要 {market.demand} ／ 供給 {market.supply}
+          前週の{g.items[category].name}
+          市場　平均成約単価（万円/個・無成約時は前回値）{" "}
+          {money(market.average)}
+          　個/週　需要 {market.demand} ／ 供給 {market.supply}
         </p>
       )}
       {!!rows.length && (
         <>
           <h3>
-            前週の{listing ? "販売実績" : "自社店舗実績"}　市場シェア{" "}
+            前週の{listing ? "販売実績" : "自社店舗実績"}　消費者販売数シェア{" "}
             {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
           </h3>
           <Table
-            titles="販路 販売価格 供給 販売 販路順位"
+            titles="販路 店頭単価(万円/個) 供給(個) 販売(個) 販路順位"
             rows={rows.map((x) => [
               x.maker,
               money(x.price),
@@ -162,7 +167,7 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       )}
       {!listing && !!inputs.length && (
         <>
-          <h3>必要材料　｜　在庫から生産可能 {capacity(g, p)} 個</h3>
+          <h3>必要材料　｜　材料制約のみで生産可能 {capacity(g, p)} 個</h3>
           <Table
             titles="品目 1個あたり 在庫"
             rows={inputs.map((m) => {
@@ -285,7 +290,7 @@ export function ProductLinks({
                   event
                     ? (event.week <= 0
                         ? "開始" + (1 - event.week) + "週前"
-                        : "第" + event.week + "週") +
+                        : "通算" + event.week + "週") +
                       "　" +
                       event.text
                     : "—",
@@ -295,7 +300,7 @@ export function ProductLinks({
               ? "販売終了"
               : p.life?.productionEnd != null
                 ? "生産終了"
-                : "販売中",
+                : "販売可能",
           ];
         }}
       />

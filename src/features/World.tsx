@@ -1,3 +1,4 @@
+import { gameDate } from "./display";
 import { Assets } from "./Investments";
 import { useView } from "../components/navigation";
 import { scale } from "../engine/management";
@@ -35,7 +36,11 @@ export function World() {
   const [id, set] = useView("company", 0),
     [tab, switchTab] = useView("marketTab", 0),
     [action, show] = useState<Action>();
-  const conditions = listing(g);
+  const conditions = listing(g).map(([k, v, min]): [string, number, number] => [
+    k.startsWith("純資金") ? "純資金（現預金−借入金・万円）" : k,
+    v,
+    min,
+  ]);
   const f = e.firms[id],
     name = g.companies[id]?.name ?? g.name;
   const active = stocks.filter(
@@ -151,7 +156,8 @@ export function World() {
           </div>
           {own.listed ? (
             <article>
-              第{e.listed}週上場　IPO調達額 {money(e.proceeds)}　創業者{" "}
+              {e.listed == null ? "時期不明" : gameDate(e.listed)}
+              上場　IPO調達額 {money(e.proceeds)}　創業者{" "}
               {fmt(percent(own, own.founder))}%　現預金 {money(g.cash)}
               <div className="tabs">
                 {(
@@ -190,7 +196,7 @@ export function World() {
         <Panel
           title={
             <span>
-              株式市場　｜　景気指数 {e.demand}　市場年俸{" "}
+              株式市場　｜　景気指数 {e.demand}　労働需給基準年俸{" "}
               <Salary weekly={e.wage} />
             </span>
           }
@@ -214,7 +220,7 @@ export function World() {
             ) : (
               "比較可能な週足を集計中"
             )}
-            　次回決算 第{through + 13}週末
+            　次回決算 通算{through + 13}週末
           </article>
           <div className="tabs">
             {["上場銘柄", "保有資産", "企業情報"].map((t, i) => (
@@ -252,7 +258,7 @@ export function World() {
                   v.yield,
                 ];
               }}
-              titles="銘柄 株価 前週比 出来高 時価総額 PER PBR 利回り"
+              titles="銘柄 現在株価(円/株) 前週比 出来高(株) 時価総額(万円) PER PBR 実績配当利回り(52週・%)"
               row={(x, i) => {
                 const v = valuation(x, g.week);
                 return [
@@ -262,7 +268,12 @@ export function World() {
                     {x.bars.length > 1 ? fmt(change(x)) + "%" : "—"}{" "}
                     <Delta now={x.price} prev={x.bars.at(-2)?.close} />
                   </>,
-                  fmt(shares(x, x.bars.at(-1)?.volume ?? 0)),
+                  x.bars.length
+                    ? fmt(shares(x, x.bars.at(-1)!.volume)) +
+                      (x.bars.at(-1)!.week === g.week
+                        ? "（今週途中）"
+                        : "（直近確定）")
+                    : "未集計",
                   money(v.cap),
                   fmt(v.per),
                   fmt(v.pbr),
@@ -274,7 +285,8 @@ export function World() {
           {tab === 1 && (
             <>
               <article>
-                時価総額 <b>{money(value)}</b>　評価損益 {money(value - cost)}
+                保有株式の時価合計（万円） <b>{money(value)}</b>　評価損益{" "}
+                {money(value - cost)}
                 　実現損益{" "}
                 {money(positions.reduce((n, p) => n + p.h.realized, 0))}
                 　受取配当{" "}
@@ -295,7 +307,7 @@ export function World() {
                   h.realized,
                   h.income,
                 ]}
-                titles="投資先 株数 持株比率 取得単価 株価 時価 評価損益 実現損益 受取配当"
+                titles="投資先 株数 持株比率 取得単価(円/株) 株価(円/株) 時価(万円) 評価損益 実現損益 受取配当"
                 row={({ x, h, i }) => [
                   choose(i),
                   shares(x, h.qty),
@@ -335,8 +347,9 @@ export function World() {
                 c.book.equipment.length,
                 stocks[i].report?.sales,
                 stocks[i].report?.equity,
+                stocks[i].report?.week,
               ]}
-              titles="企業 経営者 創業年 社員 技術 設備 公表売上 公表純資産"
+              titles="企業 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
               row={(c, i) => {
                 const r = stocks[i].report;
                 return [
@@ -344,10 +357,13 @@ export function World() {
                   c.ceo.name,
                   c.founded,
                   staffCount(g, i),
-                  c.tech,
+                  <span title="企業固有の指標。実績による技術蓄積は企業名→人材・製品">
+                    {c.tech}
+                  </span>,
                   c.book.equipment.length,
-                  r ? money(r.sales) : "—",
-                  r ? money(r.equity) : "—",
+                  r ? money(r.sales) : "未公表",
+                  r ? money(r.equity) : "未公表",
+                  r?.week ?? "未公表",
                 ];
               }}
             />
@@ -431,11 +447,21 @@ export function World() {
           {part === 3 && (
             <>
               {stocks[id].publicUnits && (
-                <Panel title={name + "　販売実績（直近決算公表時点）"}>
+                <Panel
+                  title={
+                    name +
+                    "　販売実績（公表決算・通算" +
+                    (stocks[id].report?.week ?? "不明") +
+                    "週）"
+                  }
+                >
+                  <small>
+                    市場価格指数は最新市場単価÷カテゴリ基準価格（基準100）
+                  </small>
                   <Directory
                     data={stocks[id].publicUnits!}
                     search={([i]) => g.items[i]?.name ?? ""}
-                    titles="品目 決算週 累計 市場価格指数"
+                    titles="品目 決算週販売数(個) 公表時点累計販売数(個) 市場価格指数"
                     row={([i, last, total]) => [
                       g.items[i]?.name,
                       last,
@@ -445,9 +471,11 @@ export function World() {
                   />
                 </Panel>
               )}
-              <Panel title={name + "　取引履歴（公表済み・自社関連）"}>
+              <Panel
+                title={name + "　取引履歴（直近13週・公表済み・自社関連）"}
+              >
                 <Directory
-                  titles="週 売手 買手 品目 数量"
+                  titles="通算週 売手 買手 品目 取引数量(個/取引)"
                   search={(t) => [t.from, t.to, g.items[t.item].name].join(" ")}
                   data={e.trades
                     .filter(

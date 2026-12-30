@@ -26,8 +26,8 @@ const grades = [
 export function Salary({ weekly }: { weekly: number }) {
   return (
     <span className="salary">
-      <b>{money(weekly * 52)}</b>
-      <small>（週給 {money(weekly)}）</small>
+      <b>{money(weekly * 52)}/年</b>
+      <small>（週給 {money(weekly)}/週）</small>
     </span>
   );
 }

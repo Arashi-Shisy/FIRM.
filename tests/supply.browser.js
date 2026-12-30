@@ -65,8 +65,8 @@ try {
   assert.equal(annual, weekly * 52);
   for (let i = 0; i < 11; i++) await click("雇用");
   await click("社長室");
-  await click("ユニット外 11 名");
-  assert.ok(await p.getByLabel("ユニット未所属のみ").isChecked());
+  await click("未配属 11 名");
+  assert.ok(await p.getByLabel("未配属のみ（管理職除く）").isChecked());
   await click("組織");
   await click("業務一覧");
   await click("従業員を雇う");
@@ -104,11 +104,11 @@ try {
   assert.match(await p.innerText("dialog"), /性能重視/);
   for (let i = 0; i < 5; i++) await slider.press("ArrowLeft");
   await sel("effort", 2);
-  assert.match(await p.innerText("dialog"), /開発費見込/);
+  assert.match(await p.innerText("dialog"), /直接開発費合計見込/);
   await sel("effort", 1);
   await p.fill("[name=investment]", "20");
   await p.fill("[name=goal]", "85");
-  assert.match(await p.innerText("dialog"), /必要工数/);
+  assert.match(await p.innerText("dialog"), /必要開発工数/);
   await click("割り当てる");
   for (let i = 0; i < 5; i++) await click("次週へ");
   await p.waitForSelector("header button:not([disabled])");
@@ -136,7 +136,13 @@ try {
   assert.equal(await p.inputValue("[name=item]"), "4");
   assert.equal(await p.inputValue("[name=buy]"), "1");
   await click("×");
-  for (let text of ["製品生産", "売却", "製品広告", "店舗", "企業広告"]) {
+  for (let text of [
+    "製品生産",
+    "法人向け卸売",
+    "製品広告",
+    "店舗",
+    "企業広告",
+  ]) {
     await create(text);
     if (text.includes("広告")) {
       await p.fill("[name=budget]", "6");
@@ -235,8 +241,17 @@ try {
     "市場情報",
     "週次報告",
     "サプライチェーン",
-  ])
+  ]) {
     await click(name);
+    for (const width of [390, 1180]) {
+      await p.setViewportSize({ width, height: 844 });
+      assert.equal(
+        await p.evaluate(() => document.documentElement.scrollWidth),
+        width,
+        name,
+      );
+    }
+  }
   await sel("chainProduct", 150);
   assert.equal(await p.locator(".worker").count(), 8);
   await p.locator(".worker button.entity").first().click();

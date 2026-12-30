@@ -1,3 +1,4 @@
+import { gameDate } from "./display";
 import { useEffect, useState } from "react";
 import type { Game } from "../engine";
 import { Modal, Select, money } from "../components/ui";
@@ -12,17 +13,6 @@ import {
   persist,
 } from "../storage/slots";
 
-function date(w: number) {
-  return (
-    2026 +
-    Math.floor((w - 1) / 52) +
-    "年" +
-    (1 + Math.floor((((w - 1) % 52) * 12) / 52)) +
-    "月 ・ 第 " +
-    w +
-    " 週"
-  );
-}
 export default function Cloud({
   g,
   load,
@@ -129,6 +119,10 @@ export default function Cloud({
       }}
     >
       <p>
+        <small>
+          同じ世界の別枠です。手動保存は任意時点。手動から再開しても、次の週送り後に最新のオートセーブを上書きします。
+        </small>
+        <br />
         {account?.email || "未ログイン ・ 端末のみ"} {g && status}
       </p>
       {message && <p className="warn">{message}</p>}
@@ -219,7 +213,7 @@ export default function Cloud({
                       ・ {s.name}
                     </b>
                     <span>
-                      {date(s.week)}　{money(s.cash)}
+                      ゲーム内 {gameDate(s.week)}　{money(s.cash)}
                     </span>
                     <small>
                       {s.remote
@@ -229,7 +223,8 @@ export default function Cloud({
                           : "端末バックアップ"}
                       　
                       {s.at
-                        ? new Date(s.at).toLocaleString("ja-JP")
+                        ? "保存日時（端末時刻） " +
+                          new Date(s.at).toLocaleString("ja-JP")
                         : "保存日時不明"}
                     </small>
                   </button>

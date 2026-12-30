@@ -277,8 +277,10 @@ function App() {
               </b>
               <aside />
               <CalendarDays />
-              <small>{calendar(g.week)}</small> 第 {g.week} 週{" "}
-              <strong>{money(g.cash)}</strong>
+              <small>
+                {calendar(g.week)} 第{((g.week - 1) % 52) + 1}週
+              </small>{" "}
+              通算第 {g.week} 週 <strong>{money(g.cash)}</strong>
               <button
                 className="primary"
                 disabled={busy || !!g.book?.failed}

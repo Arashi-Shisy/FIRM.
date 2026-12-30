@@ -1,3 +1,4 @@
+import { gameDate, completedNotice, activityText } from "./display";
 import { awareness } from "../engine/publicity";
 import { Investments } from "./Investments";
 import { useView } from "../components/navigation";
@@ -117,7 +118,7 @@ export function Screens({ page }: { page: number }) {
                 />
               ))}
             </span>
-            第{((g.week - 1) % 13) + 1}週 / 13
+            四半期内 第{((g.week - 1) % 13) + 1}週 / 13
           </div>
           <div className="metrics">
             {[Landmark, ChartNoAxesCombined, Activity, Users, Building2].map(
@@ -218,7 +219,7 @@ export function Screens({ page }: { page: number }) {
                   [
                     "自社製品の開発・改良",
                     "素材・製品の生産",
-                    "1社から仕入れ、または1社へ売却",
+                    "1社から仕入れ、または1社へ卸売",
                     "複数の商品を扱う1店舗の運営",
                     "新卒・中途採用、ヘッドハンティング",
                     "製品広告・企業広告・IR",
@@ -254,7 +255,7 @@ export function Screens({ page }: { page: number }) {
               <ProductDetails close={() => show(undefined)} id={detail} />
               {!selected.own && (
                 <>
-                  <h3>仕入先・単価（万円）</h3>
+                  <h3>仕入先・参考交渉単価（万円/個）</h3>
                   <Prices data={offers(g, detail, true)} />
                 </>
               )}
@@ -285,12 +286,12 @@ export function Screens({ page }: { page: number }) {
                             });
                           }}
                         >
-                          {buy ? "仕入" : "売却"}を割当
+                          {buy ? "仕入" : "法人向け卸売"}を割当
                         </button>
                       ),
                     )}
                   </div>
-                  <h3>売却先・単価（万円）</h3>
+                  <h3>法人向け卸売先・参考交渉単価（万円/個）</h3>
                   <Prices data={offers(g, detail, false)} />
                 </>
               )}
@@ -355,7 +356,7 @@ export function Screens({ page }: { page: number }) {
                   ? "2 万円"
                   : "仕入のみ",
             ]}
-            titles="品目 区分 在庫 前週販売 前週売上 基準価格 原価/個 在庫評価額 品質 在庫品質 生産技能 認知度 生産に必要なもの"
+            titles="品目 区分 在庫(個) 前週販売(個) 前週売上(万円) 設計基準単価(万円/個) 平均在庫原価(万円/個) 帳簿評価額(万円・評価損後) 設計性能(点) 実在庫品質(点) 生産時技能(点) 認知度(点) 生産に必要なもの"
             row={(p, i) => [
               <button className="entity" onClick={() => show(i)}>
                 <ProductIcon p={p} />
@@ -376,14 +377,14 @@ export function Screens({ page }: { page: number }) {
                           : "")
                     : "他社製品",
               p.qty || 0,
-              p.weekly?.sold ?? "—",
-              p.weekly ? money(p.weekly.revenue) : "—",
+              p.weekly?.sold ?? "未集計",
+              p.weekly ? money(p.weekly.revenue) : "未集計",
               money(p.price),
-              p.cost ? money(p.cost) : "—",
+              p.cost != null ? money(p.cost) : "未確定",
               money(carrying(p)),
               <Rating value={p.q} />,
               <Rating value={p.qty ? p.quality : undefined} />,
-              <Rating value={p.batch} />,
+              <Rating value={p.qty ? p.batch : undefined} />,
               p.mat ? "—" : awareness(p),
               p.component || p.own ? bill(p) : p.mat ? "2 万円" : "仕入のみ",
             ]}
@@ -398,7 +399,7 @@ export function Screens({ page }: { page: number }) {
             <ProductMarkets />
           </div>
           <div className="pane" hidden={pane !== 1}>
-            <Panel title="品目別の取引先　｜　今週の単価（万円 / 個）">
+            <Panel title="品目別の取引先　｜　今週の参考交渉単価（万円 / 個）">
               <div className="partner-list">
                 <Directory
                   memoryKey="items"
@@ -406,7 +407,7 @@ export function Screens({ page }: { page: number }) {
                   include={(p) => p.life?.salesEnd == null}
                   limit={6}
                   search={(p) => p.name}
-                  titles="品目 仕入先（生産企業・安い順） 売却先（買取企業・高い順）"
+                  titles="品目 仕入先（生産企業・安い順） 卸売先（買取企業・高い順）"
                   row={(p, i) => [
                     <>
                       <ProductIcon p={p} />
@@ -426,12 +427,12 @@ export function Screens({ page }: { page: number }) {
           </div>
           {pane === 2 && (
             <>
-              <Panel title="取引先　｜　基準価格に対する今週の相場">
+              <Panel title="取引先　｜　生成時の企業固有価格係数（固定）">
                 <Directory
                   memoryKey="partners"
                   data={g.companies}
                   search={(c) => c.name}
-                  titles="企業名 価格倍率"
+                  titles="企業名 価格係数(%)"
                   row={(c) => [
                     <>
                       <Crest name={c.name} />
@@ -445,7 +446,7 @@ export function Screens({ page }: { page: number }) {
                 title={
                   "株式市場　｜　" +
                   (g.economy.listed
-                    ? "自社株価 " +
+                    ? "自社株価（円/株） " +
                       sharePrice(g.economy.exchange!.at(-1)!, g.stock)
                     : "未上場")
                 }
@@ -462,7 +463,7 @@ export function Screens({ page }: { page: number }) {
                       0,
                     ),
                   )}
-                  　次回決算 第{Math.ceil(g.week / 13) * 13}週末
+                  　次回決算 通算{Math.ceil(g.week / 13) * 13}週末
                 </article>
               </Panel>
               <Investments />
@@ -542,7 +543,7 @@ export function Screens({ page }: { page: number }) {
               }
             >
               <Table
-                titles="週 売上 給与支払額 利息 純利益 期末現金"
+                titles="通算週 週次売上高(万円) 給与支払額(万円) 週次利息(万円) 週次純利益(万円) 期末現金(万円)"
                 rows={history.map((x) => [
                   x.week,
                   ...[x.sales, x.wages, x.interest].map(money),
@@ -564,7 +565,7 @@ export function Screens({ page }: { page: number }) {
           >
             {history.map((x) => (
               <option key={x.week} value={x.week}>
-                第{x.week}週　売上 {money(x.sales)}
+                {gameDate(x.week)}　売上 {money(x.sales)}
               </option>
             ))}
           </select>
@@ -572,9 +573,8 @@ export function Screens({ page }: { page: number }) {
             <Panel
               key={x.week}
               title={
-                "第 " +
-                x.week +
-                " 週　売上 " +
+                gameDate(x.week) +
+                "　売上 " +
                 money(x.sales) +
                 (x.accrual ? "　純利益 " : "　収支 ") +
                 money(x.net)
@@ -583,10 +583,10 @@ export function Screens({ page }: { page: number }) {
               <article>
                 {x.log.filter(important).map((l, i) => (
                   <div
-                    className={l.includes("完了") ? "enough" : "warn"}
+                    className={completedNotice(l) ? "enough" : "warn"}
                     key={i}
                   >
-                    {l}
+                    {activityText(l)}
                   </div>
                 ))}
                 {x.log.some((l) => !important(l)) && (
@@ -597,7 +597,7 @@ export function Screens({ page }: { page: number }) {
                     {x.log
                       .filter((l) => !important(l))
                       .map((l, i) => (
-                        <div key={i}>{l}</div>
+                        <div key={i}>{activityText(l)}</div>
                       ))}
                   </details>
                 )}
@@ -616,13 +616,16 @@ function Liquidity({ bank }: { bank: () => void }) {
     cashPlan(g);
   return (
     <Panel
-      title="週末の資金見通し　｜　今週の新規取引・税金を除く"
+      title="週末の資金見通し（万円）"
       action={
         <button onClick={bank}>
           銀行へ <ArrowRight />
         </button>
       }
     >
+      <small>
+        確定分の回収・支払、給与・利息・維持費後の簡易予測。新規取引・開発費・広告費・採用費・税金等は除外。
+      </small>
       <div className="waterfall">
         {[
           g.cash,
@@ -691,7 +694,7 @@ function Portfolio({ show }: { show: (id: number) => void }) {
         ) : (
           <div>
             <small>製品開発</small>
-            <strong>{dev[0]?.task?.label ?? "販売中の自社製品なし"}</strong>
+            <strong>{dev[0]?.task?.label ?? "販売可能な自社製品なし"}</strong>
             <button onClick={() => go("units")}>ユニット編成へ</button>
           </div>
         )}
@@ -705,13 +708,13 @@ function Portfolio({ show }: { show: (id: number) => void }) {
         </div>
       )}
       <div>
-        <small>販売中　／　開発中のユニット</small>
+        <small>販売可能な製品　／　開発進行中のユニット</small>
         <strong>
           {products.length} 品　／　{dev.length} 組
         </strong>
       </div>
       <div>
-        <small>在庫評価額</small>
+        <small>帳簿上の在庫評価額</small>
         <strong>{money(stock)}</strong>
       </div>
     </div>

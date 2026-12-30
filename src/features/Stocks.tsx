@@ -1,9 +1,10 @@
+import { gameDate } from "./display";
 import { Crest, Delta } from "../components/Visual";
 import { longCandles, shares, sharePrice, yen } from "../engine/stocks";
 import { useState } from "react";
 import { Panel, Table, Modal, useGame, money } from "../components/ui";
 import { Directory } from "../components/Directory";
-import { equity, assets, playerBook, statements } from "../engine/accounting";
+import { equity, assets, playerBook } from "../engine/accounting";
 import {
   outstanding,
   percent,
@@ -17,8 +18,7 @@ import type { Game } from "../engine";
 
 export const fmt = (n?: number | null) =>
   n == null ? "—" : n.toLocaleString("ja-JP", { maximumFractionDigits: 2 });
-export const weekName = (w: number) =>
-  w <= 0 ? "開始" + (1 - w) + "週前" : "第" + w + "週";
+export const weekName = gameDate;
 export const labels = {
   ipo: "IPOを実行",
   issue: "新株発行",
@@ -58,9 +58,9 @@ export function Order({
       n = outstanding(y),
       h = y.holders[home],
       b = state.book ?? playerBook(state);
-    const net = statements(b, 13, g.week)[0]?.end;
-    const value = equity(net ?? b.balance),
-      total = assets(net ?? b.balance);
+
+    const value = equity(b.balance),
+      total = assets(b.balance);
     return {
       現預金: money(state.cash),
       発行済株式数: fmt(shares(y, y.issued)),
@@ -124,8 +124,8 @@ export function Order({
               ? "1株あたり配当（円）"
               : "1株あたり配当（万円）"
             : x.lot
-              ? "取引単位数（1単位＝10,000株）"
-              : "株数"}
+              ? "取引単位数（1単位＝" + fmt(shares(x, 1)) + "株）"
+              : "株数（旧世界・1単位＝1株）"}
         <input
           name="quantity"
           type="number"
@@ -134,6 +134,9 @@ export function Order({
           onChange={(e) => set(+e.target.value)}
         />
       </label>
+      {!ratio && action !== "dividend" && (
+        <small>換算 {fmt(shares(x, qty))}株</small>
+      )}
       {issue && (
         <label>
           発行価格（{x.lot ? "円" : "万円"}）　基準 {sharePrice(x, reference)}
@@ -193,6 +196,7 @@ export function Order({
 }
 
 export function Candles({ x }: { x: Stock }) {
+  const { g } = useGame();
   const [span, set] = useState(13),
     [selected, pick] = useState<number>();
   const bars = span ? x.bars.slice(-span) : longCandles(x),
@@ -226,7 +230,8 @@ export function Candles({ x }: { x: Stock }) {
       </div>
       <article className="candles">
         <div>
-          {weekName(last.week)}　
+          {weekName(last.week)}
+          {last.week === g.week ? "・今週途中" : "・確定"}　
           {last.volume
             ? "始 " +
               sharePrice(x, last.open) +
@@ -350,7 +355,7 @@ export function Details({
           </div>
           <aside />
           <div>
-            <small>株価</small>
+            <small>現在株価（円/株）</small>
             <strong>
               {sharePrice(x)}{" "}
               <Delta now={x.price} prev={x.bars.at(-2)?.close} />
@@ -359,7 +364,7 @@ export function Details({
         </div>
         <article>
           {x.report ? "決算公表 " + weekName(x.report.week) : "初回決算待ち"}
-          　EPSは公表済み最大4四半期の年換算　BPSは開示後の資本政策を反映　利回りは直近52週
+          　EPSは公表済み最大4四半期の年換算　BPSは開示後の資本政策を反映　利回りは直近52週実績。PERは年換算公表利益、PBR・BPSは公表純資産基準。—は未公表・算出不能
           {h && (
             <p>
               保有 {fmt(shares(x, h.qty))}株　評価損益{" "}
@@ -369,7 +374,7 @@ export function Details({
           )}
         </article>
         <Table
-          titles="発行済株式 自己株式 時価総額 PER(倍) PBR(倍) EPS BPS 配当利回り"
+          titles="発行済株式 自己株式 時価総額(万円) PER(倍) PBR(倍) EPS BPS 実績配当利回り(%)"
           rows={[
             [
               fmt(shares(x, x.issued)),
@@ -385,7 +390,7 @@ export function Details({
         />
       </Panel>
       <div className="grid">
-        <Panel title="株価・出来高　｜　分割調整済">
+        <Panel title="株価（円/株）・出来高（株）　｜　分割調整済">
           <Candles x={x} />
         </Panel>
         <Panel title="株主構成　｜　自己株式を除く">

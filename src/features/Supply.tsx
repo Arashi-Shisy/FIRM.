@@ -248,8 +248,11 @@ export function Supply({
       {crew("開発・改良", 0, dev)}
       {crew("製品生産", 1, (t) => t.role === 1 && matches(t.item))}
       <article>
-        材料在庫から作れる数量<h2>{capacity(g, cat)} 個</h2>
-        <small>生産能力・他の製品での消費を除く</small>
+        材料だけで作れる数量
+        <h2>
+          {cat.mat && !cat.component ? "材料不要" : capacity(g, cat) + "個"}
+        </h2>
+        <small>設備・人員・週産上限・他製品の消費を除く</small>
       </article>
       {items.map(
         (p, i) =>
@@ -276,10 +279,10 @@ export function Supply({
       <section>
         <h3>
           <Building2 />
-          法人販売
+          法人向け卸売
         </h3>
         {crew(
-          "売却 / 営業",
+          "法人向け卸売 / 営業",
           2,
           (t) => t.role === 2 && !t.buy && matches(t.item),
           { buy: false },
@@ -288,7 +291,7 @@ export function Supply({
       <section>
         <h3>
           <Store />
-          消費者販売
+          消費者向け店頭販売
         </h3>
         {crew("店舗 / 小売", 3, (t) => t.role === 3 && t.list.some(matches))}
       </section>
@@ -361,7 +364,11 @@ export function Supply({
       </section>
       <div className="hint">
         <ProductIcon p={items[target]} />
-        <b>{items[target].name}</b>　生産可能 {capacity(g, cat)} 個 <aside />
+        <b>{items[target].name}</b>　
+        {cat.mat && !cat.component
+          ? "材料不要"
+          : "材料のみで " + capacity(g, cat) + "個"}{" "}
+        <aside />
         {materials(cat)
           .filter((m) => inputQty(g, m.id) < m.count)
           .map((m) => (

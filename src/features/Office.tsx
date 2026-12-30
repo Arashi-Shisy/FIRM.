@@ -1,3 +1,4 @@
+import { gameDate } from "./display";
 import { useView } from "../components/navigation";
 import { useGame } from "../components/ui";
 import { ArticleLinks } from "./News";
@@ -28,7 +29,7 @@ export function Office() {
         <div className="briefHead">
           <small>社長秘書</small>
           <strong>凪</strong>
-          <small>第{g.week}週　経営報告</small>
+          <small>{gameDate(g.week)}　経営報告</small>
           <aside />
           <button className="entity" onClick={() => go(9)}>
             ニュース一覧
@@ -38,7 +39,7 @@ export function Office() {
           {r.article && (
             <div>
               <small>
-                第{r.article.week}週　
+                {gameDate(r.article.week)}　
                 {r.article.internal != null ? "社内報" : "公開情報"}　
               </small>
               <b>{r.article.title}</b>

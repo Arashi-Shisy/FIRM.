@@ -1,3 +1,4 @@
+import { itemAt } from "../engine/lifecycle";
 import { awareness, fame, releases } from "../engine/publicity";
 import { Recruitment } from "./Recruitment";
 import { equipmentFor } from "../engine/planning";
@@ -74,10 +75,10 @@ function Pick({ step }: { step: Step }) {
         <>
           {step.role === 2 && (
             <div>
-              <b>{step.buy ? "仕入先（生産企業）" : "売却先（買取企業）"}</b>
+              <b>{step.buy ? "仕入先（生産企業）" : "卸売先（買取企業）"}</b>
               <Directory
                 data={offers(g, step.target, !!step.buy)}
-                titles="取引先 単価"
+                titles="取引先 今週の参考交渉単価(万円/個)"
                 search={(c) => c.name}
                 row={(c) => [
                   <CompanyLink id={c.company} />,
@@ -97,7 +98,7 @@ function Pick({ step }: { step: Step }) {
               >
                 <b>{u.name}</b>
                 <small>
-                  能力 <Rating value={skill(g, u)} />　{u.ids.length} 名
+                  実効能力(点) <Rating value={skill(g, u)} />　{u.ids.length} 名
                 </small>
                 <ChevronRight />
               </button>
@@ -286,6 +287,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const current = unit.task;
   const trade = current?.role === 2 ? current : undefined;
   const store = current?.role === 3 ? current : undefined;
+  const [storeRate, setStoreRate] = useState(String(store?.rate ?? 130));
   const ad = current?.role === 5 ? current : undefined;
   const dev = current?.role === 0 ? current : undefined;
   const predecessor = dev?.predecessor ?? step?.predecessor;
@@ -321,7 +323,30 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       ((role === 1 || role === 0) && p.life?.productionEnd != null)
     )
       return null;
-    if (role === 3) return p.mat ? null : label;
+    if (role === 3) {
+      if (p.mat) return null;
+      if (p.life?.price)
+        return label + " ・ " + money(p.life.price) + "/個（直販優先）";
+      // Different purchased lots can carry different design prices.
+      const prices = p.origins?.length
+        ? p.origins.map((l) => itemAt(g, l)?.price ?? p.price)
+        : [p.price];
+      const applied = prices.map((base) =>
+        Math.max(
+          1,
+          Math.round((Math.max(base, p.cost ?? 0) * Number(storeRate)) / 100),
+        ),
+      );
+      const low = Math.min(...applied),
+        high = Math.max(...applied);
+      return (
+        label +
+        " ・ " +
+        money(low) +
+        (high > low ? "〜" + money(high) : "") +
+        "/個"
+      );
+    }
     if (role === 0)
       return (predecessor == null || p.name === items[predecessor].category) &&
         (!step || i === step.target) &&
@@ -524,19 +549,21 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           {spec && (
             <>
               <p>
-                {spec.kind} ・ {stage(keep ? dev?.progress : 0)}　難易度{" "}
-                {difficulty(p)}　技術 {Math.round(spec.tech)}
+                {spec.kind} ・ {stage(keep ? dev?.progress : 0)}　進捗{" "}
+                {keep ? (dev?.progress ?? 0) : 0}%　難易度(点) {difficulty(p)}
+                　実効技術(関連込み・0〜100点) {Math.round(spec.tech)}
                 <br />
-                必要工数 {spec.required} ・ 週 {spec.pace} 進行
+                必要開発工数 {spec.required} pt ・ 処理能力 {spec.pace}{" "}
+                pt/週（内部ポイント）
               </p>
               <div className="design-focus">
                 <div>
                   <span>
-                    生産効率 <b>{Math.round(spec.efficiency * 100)}%</b>
+                    予測生産数量倍率 <b>{Math.round(spec.efficiency * 100)}%</b>
                   </span>
                   <span>{direction(focus)}</span>
                   <span>
-                    性能 <Rating value={spec.q} />
+                    予測性能(点) <Rating value={spec.q} />
                   </span>
                 </div>
                 <input
@@ -552,7 +579,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               </div>
               <Select
                 name="effort"
-                label="開発方針（初期予算）"
+                label="開発方針（速度・完成性能）"
                 options={budgets.map(
                   (d) => d.name + "　" + money(d.fee) + " / 週",
                 )}
@@ -564,7 +591,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               />
               <div className="grid">
                 <label>
-                  週次投資（万円）
+                  週次開発投資（万円/週・人件費別）
                   <input
                     name="investment"
                     type="number"
@@ -576,7 +603,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                   />
                 </label>
                 <label>
-                  目標性能
+                  努力目標性能（点）
                   <input
                     type="number"
                     name="goal"
@@ -591,13 +618,13 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                 </label>
               </div>
               <small>
-                高い目標には追加の試作が必要です。実績分の配分は変更されません。
+                進捗率でフェーズが変わります。目標未達でも100%で発売（販売可能化）します。
               </small>
               {goal != null && spec.q < goal && (
                 <p className="warn">予測性能が目標を下回ります。</p>
               )}
               <p>
-                残り約 <b>{weeks} 週</b>　開発費見込{" "}
+                残り約 <b>{weeks} 週</b>　直接開発費合計見込（人件費別）{" "}
                 <b>{money(weeks * spec.fee + (proposal.project?.cost ?? 0))}</b>
                 （支出済 {money(proposal.project?.cost ?? 0)}）
               </p>
@@ -610,11 +637,11 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                       この条件では改良できません。後継開発を検討してください。
                     </strong>
                   )}
-                  　生産効率 {Math.round(spec.efficiency * 100)}%
+                  　予測生産数量倍率 {Math.round(spec.efficiency * 100)}%
                 </p>
               ) : (
                 <p>
-                  基準価格 <b>{money(spec.price)}</b>　標準比{" "}
+                  設計基準単価(万円/個) <b>{money(spec.price)}</b>　標準比{" "}
                   {Math.round((spec.price / p.price) * 100)}%
                 </p>
               )}
@@ -626,7 +653,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         <>
           {itemSelect("生産品目")}
           <label>
-            週産目標（個）
+            設定週産上限（個/週）
             <input
               name="target"
               type="number"
@@ -637,7 +664,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             />
           </label>
           <label>
-            目標在庫（個）
+            全社在庫目標（対象品目・個）
             <input
               name="stock"
               type="number"
@@ -652,7 +679,11 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           </p>
           {p && (
             <p>
-              生産効率 {Math.round((p.efficiency ?? 1) * 100)}%　材料充足時{" "}
+              保有設備 {g.book?.equipment.length ?? 0}台 ・ 自動割当{" "}
+              {equipmentFor(g, unit).get(unit) ?? 0}台（分配順による）
+              <br />
+              生産数量倍率（基準100%） {Math.round((p.efficiency ?? 1) * 100)}
+              %　材料充足時{" "}
               {throughput(
                 p,
                 skill(g, unit),
@@ -668,7 +699,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           <Select
             name="buy"
             label="取引"
-            options={["売却", "仕入"].map((s, i) =>
+            options={["法人向け卸売", "仕入"].map((s, i) =>
               !step || i === buy ? s : null,
             )}
             value={buy}
@@ -691,7 +722,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             </select>
           </label>
           <label>
-            {buy ? "仕入先（生産企業）" : "売却先（買取企業）"}　
+            {buy ? "仕入先（生産企業）" : "卸売先（買取企業）"}　
             {candidates.length}社
             <select
               required
@@ -728,7 +759,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             </div>
           )}
           <label>
-            週あたりの上限（個）
+            希望取引上限（個/週）
             <input
               name="count"
               required
@@ -741,7 +772,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           </label>
           {!buy && (
             <label>
-              希望利益率（原価に対する上乗せ %）
+              希望上乗せ率（原価比%・交渉により変動）
               <input
                 type="number"
                 min="0"
@@ -754,18 +785,30 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           )}
           {deal && (
             <p>
-              交渉見込 {money(deal.price)} / 個　
-              {deal.accepted ? "合意見込" : "条件不一致"}
+              見込成約単価 {money(deal.price)} / 個　
+              {deal.accepted ? "現時点で条件適合" : "条件不一致"}
               <br />
-              取引枠 {deal.capacity} 個　信用 {deal.credit}　過去 {deal.history}{" "}
-              件
+              <br />
+              営業処理上限 {3 + Math.floor(skill(g, unit) / 12)}個/週 ・{" "}
+              {buy ? "参考供給枠（企業規模）" : "買い手購入余力"}{" "}
+              {deal.capacity}個/週
+              <br />
+              信用 {deal.credit}点（負債・資産比から10〜100点、支払保証なし） ・
+              直近13週の当品目取引 {deal.history}
+              件。成立は在庫・生産・資金次第。成立時は同週移動。
               {buy ? (
-                <>
-                  　品質 {deal.quality}　納期 {deal.delivery} 日
-                </>
+                <>供給元の参考品質 {deal.quality}点（企業技術ベース）</>
               ) : (
                 <>
-                  　原価 {money(p.cost ?? p.price)}
+                  平均在庫原価{" "}
+                  {p.cost == null
+                    ? "未確定"
+                    : money(p.cost) +
+                      "/個 ・ 見込粗利 " +
+                      money(deal.price - p.cost) +
+                      "/個（" +
+                      (((deal.price - p.cost) * 100) / deal.price).toFixed(1) +
+                      "%）"}
                   。先方の生産計画・販売実績・在庫・資金で取引枠が変わります。
                 </>
               )}
@@ -777,21 +820,22 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         <>
           <Field label="店舗名" initial={store?.name} />
           <label>
-            販売価格（基準価格と原価の高い方に対する %）
+            店舗価格倍率（基準価格と原価の高い方に対する %）
             <input
               name="rate"
               type="number"
               required
               min={100}
               max={160}
-              defaultValue={store?.rate ?? 130}
+              value={storeRate}
+              onChange={(e) => setStoreRate(e.target.value)}
             />
           </label>
           <p>
-            店舗全体で週{3 + Math.floor(skill(g, unit) / 12)}
-            個まで。在庫のある商品に販売枠を均等に配分します。
+            店舗販売能力（全商品合計）{3 + Math.floor(skill(g, unit) / 12)}
+            個/週。在庫のある商品に販売枠を均等に配分します。
           </p>
-          <p>取扱商品（複数選択可）</p>
+          <p>取扱商品と適用売価（複数選択可・製品の直販価格優先）</p>
           <Checks
             options={options}
             chosen={store?.list ?? (step ? [step.target] : [])}
@@ -815,7 +859,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           {ad && (
             <p>
               実施 {ad.elapsed ?? 0}週 ・ 支出 {money(ad.spent ?? 0)} ・
-              期間売上 {money(ad.sales ?? 0)}
+              {ad.mode === 0 ? "対象製品" : "全社"}の実施期間売上{" "}
+              {money(ad.sales ?? 0)}
               {ad.initial != null && (
                 <>
                   {" "}
@@ -832,11 +877,12 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           {mode === 0 ? (
             <>
               {itemSelect("宣伝する製品")}
-              <p>現在の認知度 {p ? awareness(p) : "—"}</p>
+              <p>製品認知度(0〜100点) {p ? awareness(p) : "—"}</p>
             </>
           ) : mode === 1 ? (
             <p>
-              企業知名度 {Math.round(fame(g))} ・ 採用や企業間取引に影響します。
+              企業知名度(0〜100点) {Math.round(fame(g))} ・
+              採用や企業間取引に影響します。
             </p>
           ) : (
             <>
@@ -846,7 +892,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                   {ir.length ? (
                     ir.map((r) => (
                       <option key={r.key} value={r.key}>
-                        第{r.week}週 {r.text}
+                        通算{r.week}週 {r.text}
                       </option>
                     ))
                   ) : (
@@ -857,12 +903,12 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                 </select>
               </label>
               <small>
-                発信は各イベント1回。業績や市場の期待に応じて反応が変わります。IRの予算効果は5万円で上限です。
+                発信は各イベント1回。業績や市場の期待に応じて反応が変わります。IRの予算効果は5万円/回が上限。未上場時は株価への反映なし。
               </small>
             </>
           )}
           <label>
-            週次予算（万円）
+            {mode === 2 ? "IR発信費（万円/回）" : "広告予算（万円/週）"}
             <input
               name="budget"
               type="number"

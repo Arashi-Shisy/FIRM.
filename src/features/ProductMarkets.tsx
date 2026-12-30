@@ -46,6 +46,13 @@ export function ProductMarkets({ initial }: { initial?: number }) {
   ranked.forEach((x, i) => {
     if (!ranks.has(x.sold)) ranks.set(x.sold, i + 1);
   });
+  const material = g.items[id].mat;
+  const traded = material
+    ? g.economy.trades.some(
+        (t) => t.week === g.week - 1 && t.item === id && t.amount,
+      )
+    : sold > 0;
+  const volumeUnit = period ? "個/週" : "個/四半期";
   const leaders = ranked.slice(0, 4);
   return (
     <Panel title="市場分析　｜　前週の成約実績">
@@ -101,8 +108,8 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                   <div className="identity">
                     <ProductIcon p={g.items[id]} />
                     <div>
-                      <strong>{g.items[id].name}</strong>平均単価{" "}
-                      {money(m.average)}{" "}
+                      <strong>{g.items[id].name}</strong>平均成約単価（万円/個）
+                      {!traded && "・無成約、前回参考値"} {money(m.average)}{" "}
                       <Delta now={m.average} prev={m.history.at(-2)} />
                     </div>
                   </div>
@@ -119,7 +126,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                             }}
                           />
                         </span>
-                        <b>{n} 個</b>
+                        <b>{n} 個/週</b>
                       </div>
                     ))}
                     <b>
@@ -128,7 +135,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                         : m.supply > m.demand
                           ? "供給超過"
                           : "需要超過"}
-                      　{Math.abs(m.supply - m.demand)} 個
+                      　{Math.abs(m.supply - m.demand)} 個/週
                     </b>
                     {sold > 0 && leaders[0] && !g.items[id].mat && (
                       <p>
@@ -147,17 +154,20 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                 <div>
                   {" "}
                   <div className="tabs">
-                    {["成約単価（万円）", "需要（個）", "供給（個）"].map(
-                      (label, i) => (
-                        <button
-                          key={i}
-                          onClick={() => plot(i)}
-                          className={metric === i ? "on" : ""}
-                        >
-                          {label}
-                        </button>
-                      ),
-                    )}
+                    {[
+                      (period ? "平均成約単価" : "四半期末平均成約単価") +
+                        "（万円/個）",
+                      "需要（" + volumeUnit + "）",
+                      "供給（" + volumeUnit + "）",
+                    ].map((label, i) => (
+                      <button
+                        key={i}
+                        onClick={() => plot(i)}
+                        className={metric === i ? "on" : ""}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                   <Periods
                     value={period}
@@ -181,7 +191,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                       記録 {prices.length} 期　
                       {prices.length
                         ? metric
-                          ? prices[0] + "個"
+                          ? prices[0] + volumeUnit
                           : money(prices[0])
                         : "—"}
                     </article>
@@ -191,20 +201,26 @@ export function ProductMarkets({ initial }: { initial?: number }) {
               {m.driver && (
                 <p>
                   潜在需要の傾向　週{((m.trend ?? 0) * 100).toFixed(2)}
-                  %　今週の要因　{m.driver}
+                  %　前週の市場変動要因　{m.driver}
                   。実際の需要には店頭価格と季節も反映します。
                   {m.deferred
-                    ? "価格が顧客の予算を超え、在庫があっても" +
+                    ? "需要と供給が重なっても価格等で購入見送り " +
                       m.deferred +
-                      "個分の購入が見送られました。"
+                      "個/週が未購入。"
                     : ""}
                 </p>
               )}
+              <small>
+                {material
+                  ? "前週の企業間調達需要と供給（取引数量＋残存在庫）。潜在需要・季節等は対象外。"
+                  : "潜在需要は価格・季節補正前。前週の消費者需要と店頭販売枠の供給を表示。価格弾力性は価格への需要反応、季節指数は100%超で需要増。"}{" "}
+                差は＋で供給超過、−で需要超過。無成約時は前回参考値を据え置き。
+              </small>
               <Table
-                titles="市場規模（個） 週成長率 需要量 供給量 需給差 平均単価 弾力性 技術 季節指数"
+                titles="潜在需要(個/週) 潜在需要前週比(%) 前週需要(個/週) 前週供給(個/週) 供給−需要(個/週) 平均成約単価(万円/個) 価格弾力性(倍) 市場最高性能(点) 季節需要指数(%)"
                 rows={[
                   [
-                    m.size,
+                    material ? "対象外" : m.size,
                     g.items[id].mat ? "—" : m.growth + "%",
                     <>
                       <Gauge
@@ -234,7 +250,13 @@ export function ProductMarkets({ initial }: { initial?: number }) {
             <>
               {page === 1 && (
                 <>
-                  <h3>競合製品と販売シェア　｜　販売計 {sold} 個</h3>
+                  <h3>
+                    前週の消費者販売数シェア（全成約個数比）　｜　販売計 {sold}{" "}
+                    個
+                  </h3>
+                  <small>
+                    平均成約価格は販路ごとの販売数で加重平均。成約なしは提示価格。
+                  </small>
                   <Mix
                     parts={[
                       ...leaders.map((p): [string, number] => [p.name, p.sold]),
@@ -261,7 +283,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                       p.sold,
                       sold ? (p.sold * 100) / sold : null,
                     ]}
-                    titles="製品 順位 開発元 平均価格 性能 信頼性 ブランド 認知度 経過 供給 販売 シェア"
+                    titles="製品 順位 開発元 平均成約価格(万円/個) 設計性能(点) 市場評価品質(点) ブランド(点) 認知度(点) 発売後(週) 前週供給(個) 前週販売(個) 数量シェア(%)"
                     row={(p) => [
                       <button className="entity" onClick={() => show(p)}>
                         <ProductIcon p={g.items[id]} />
@@ -283,7 +305,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                         "—"
                       ),
                       p.ref ? <CompanyLink id={p.ref.company} /> : maker(p),
-                      money(p.price),
+                      money(p.price) + (p.sold ? "" : "（提示）"),
                       ...[
                         p.performance,
                         p.reliability,
@@ -315,13 +337,14 @@ export function ProductMarkets({ initial }: { initial?: number }) {
               )}
               {page === 2 && (
                 <>
-                  <h3>購買層別の販売数（個）</h3>
+                  <h3>購買層別需要構成（%）</h3>
                   <Mix
                     parts={segments.map((s, i) => [
                       s + " (%)",
                       +(m.preference[i] * 100).toFixed(1),
                     ])}
                   />
+                  <h3>購買層別の成約販売数（個/週）</h3>
                   <Directory
                     data={ranked}
                     search={(p) => p.name + " " + maker(p)}
@@ -350,7 +373,7 @@ export function ProductMarkets({ initial }: { initial?: number }) {
                     t.qty,
                     t.amount ? t.amount / t.qty : null,
                   ]}
-                  titles="週 売手 買手 数量 成約単価"
+                  titles="通算週 売手 買手 取引数量(個/件) 成約単価(万円/個)"
                   search={(t) => t.from + " " + t.to}
                   data={g.economy.trades
                     .filter(

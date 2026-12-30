@@ -1,3 +1,4 @@
+import { gameDate } from "./display";
 import { sharePrice } from "../engine/stocks";
 import { RelatedNews } from "./News";
 import { useState } from "react";
@@ -7,7 +8,7 @@ import { Crest, RoleIcon, Portrait } from "../components/Visual";
 import { Modal, useGame } from "../components/ui";
 import { roles } from "../engine/catalog";
 import { PersonLink } from "./Personnel";
-import { calendar } from "../engine/economy";
+
 import { scale } from "../engine/management";
 import { ProductDetails, ProductLinks } from "./ProductDetails";
 
@@ -78,7 +79,7 @@ export function CompanyHistory({ id }: { id: number }) {
           data={events.reverse()}
           search={(a) => a.text}
           row={(a) => [
-            calendar(a.week) + " 第" + a.week + "週",
+            gameDate(a.week),
             a.sku != null ? (
               <button
                 type="button"
@@ -243,7 +244,7 @@ export function Executive({ id }: { id: number }) {
             </div>
             {ceo.tenure && (
               <article>
-                在任記録　第{ceo.tenure.from}〜{ceo.tenure.to}週　最大{" "}
+                在任記録　通算{ceo.tenure.from}〜{ceo.tenure.to}週　最大{" "}
                 {ceo.tenure.peak} 名
               </article>
             )}

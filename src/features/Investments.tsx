@@ -12,11 +12,11 @@ export function Assets({
   return (
     <Panel title="技術資産・企業評価">
       <p>
-        企業知名度 <b>{Math.round(fame(company))}</b>　ブランド{" "}
+        企業認知度（知名度） <b>{Math.round(fame(company))}</b>　ブランド{" "}
         <b>{company.brand}</b>
       </p>
       <p>
-        分野別技術　
+        信頼度（ブランド）・知名度は各0〜100点。分野別技術　
         {Object.entries(tech?.fields ?? {})
           .map(([name, n]) => name + " " + n)
           .join("　") || "開発実績なし"}
@@ -24,7 +24,7 @@ export function Assets({
       {tech && (
         <Directory
           data={Object.entries(tech.categories)}
-          titles="製品カテゴリ 技術蓄積"
+          titles="製品カテゴリ カテゴリ技術蓄積(0〜100点)"
           search={([name]) => name}
           row={([name, n]) => [name, n]}
         />
@@ -40,11 +40,11 @@ export function Investments() {
       <Assets company={g} />
       <Panel title="広報活動の比較">
         <small>
-          製品広告は対象製品、企業広告は全社の期間売上です。価格・供給・競合も影響し、同時期の活動では売上が重複します。効率は支出10万円あたりの認知度・知名度の変化です。
+          製品広告は対象製品の認知度と売上、企業広告は企業知名度と全社売上。実施中の売上は他の施策と重複し、広告による純増額や利益率を示しません。
         </small>
         <Directory
           data={campaigns.slice().reverse()}
-          titles="活動 最終週 実施週数 広報費 認知の変化 効率 期間売上"
+          titles="活動 最終通算週 実施週数 広報費(万円) 認知度・知名度(点→点) 認知上昇(pt/10万円) 期間売上(万円)"
           search={(r) => r.label}
           row={(r) => [
             r.label,
@@ -57,9 +57,9 @@ export function Investments() {
           ]}
         />
       </Panel>
-      <Panel title="直近の推移">
+      <Panel title="直近13週の推移（評価上限100点）">
         <Table
-          titles="週 広報費 知名度 ブランド 売上"
+          titles="通算週 週次広報費(万円) 企業知名度(点) 企業ブランド(点) 週次売上高(万円)"
           rows={(g.publicity?.history ?? [])
             .slice(-13)
             .reverse()

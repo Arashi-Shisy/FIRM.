@@ -55,7 +55,7 @@ export function Personnel() {
     "満足度",
     "志向",
     "等級",
-    "経験週",
+    "実務経験(週)",
   ];
   const [hidden, hide] = useState<string[]>(() => {
     try {
@@ -96,7 +96,12 @@ export function Personnel() {
       p.known || j >= 10 || (p.hired && j >= 7) ? v : undefined,
     );
   }
-  const tabs = ["労働市場", "他社人材", "退職者", "引退・独立"];
+  const tabs = [
+    "労働市場",
+    "他社人材",
+    "自社退職歴あり（再入社含む）",
+    "引退・独立",
+  ];
   function rows(mode: number) {
     return (
       <Directory
@@ -131,7 +136,7 @@ export function Personnel() {
             active && a.employer == null,
             active && a.employer != null,
             a.former,
-            !!p.hired && (!free || !p.unit),
+            !!p.hired && (!free || (!p.unit && !managerOf(g, id))),
             a.retired || !!a.founder,
           ][mode];
         }}
@@ -170,7 +175,7 @@ export function Personnel() {
     );
   }
   const headings =
-    "氏名 年齢 所属 年俸 " + [...roles, ...traits].join(" ") + " 操作";
+    "氏名 年齢 所属 年俸(万円/年) " + [...roles, ...traits].join(" ") + " 操作";
   return (
     <>
       <div className="tabs workspaceTabs">
@@ -233,6 +238,9 @@ export function Personnel() {
             </button>
           }
         >
+          <small>
+            職種能力は0〜100点、—は未評価。志向は本人の希望職種で、実務・満足度・採用条件に影響。実務経験は勤続期間とは別。人事等級（1〜5）は能力を補正し、管理職任命とは別です。
+          </small>
           <Mix
             parts={[
               ...roles.map((r, i): [string, number] => [
@@ -243,7 +251,11 @@ export function Personnel() {
                 ),
               ]),
               [
-                "未配属",
+                "専任管理職",
+                g.people.filter((p, i) => p.hired && managerOf(g, i)).length,
+              ],
+              [
+                "未配属（管理職除く）",
                 g.people.filter(
                   (p, i) => p.hired && !p.unit && !managerOf(g, i),
                 ).length,
@@ -256,7 +268,7 @@ export function Personnel() {
               checked={free}
               onChange={(e) => setFree(e.target.checked)}
             />
-            ユニット未所属のみ
+            未配属のみ（管理職除く）
           </label>
           {rows(3)}
         </Panel>
@@ -268,8 +280,11 @@ export function Personnel() {
             <button onClick={() => setEdit(e.groups.length)}>組織新設</button>
           }
         >
+          <small>
+            推奨管理数は人数ではなく配下組織数の目安。超過すると能力倍率が下がります。部門と事業部の倍率は乗算。
+          </small>
           <Table
-            titles="組織 階層 配下 管理職 管理数/上限 能力補正 操作"
+            titles="組織 階層 配下 管理職 配下組織数/推奨管理数 組織能力倍率(%) 操作"
             rows={e.groups.map((a, i) => [
               a.name,
               a.division ? "事業部" : "部署",
@@ -290,7 +305,7 @@ export function Personnel() {
         <Panel
           title={
             <span>
-              人材　｜　市場年俸 <Salary weekly={e.wage} />
+              人材　｜　労働需給に基づく基準年俸 <Salary weekly={e.wage} />
               　氏名から経歴・評価を確認
             </span>
           }
@@ -406,7 +421,7 @@ export function Organization({
         </select>
       </label>
       <p>
-        任命時にユニットを離れます。人事の評価で管理能力と適性が判明します。上限を超えると配下1組織につき補正が12ポイント下がります。
+        任命時にユニットを離れます。人事の評価で管理能力と適性が判明します。部門と事業部の倍率は乗算。推奨管理数を超えると配下1組織につき補正が12ポイント下がります。
       </p>
     </Modal>
   );
@@ -487,7 +502,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           <small>
             {a.retired || a.founder ? "最終年俸" : "年俸"}{" "}
             <Salary weekly={p.salary} />
-            　志向 {roles[a.preference]}　経験 {a.experience}週
+            　志向 {roles[a.preference]}　実務経験 {a.experience}週
           </small>
         </div>
       </div>
@@ -620,7 +635,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
               <>
                 <Select
                   name="job"
-                  label="採用時の職種"
+                  label="採用時の希望職種（必要提示額の算定用・配属は別途）"
                   options={roles}
                   value={job}
                   onChange={setJob}

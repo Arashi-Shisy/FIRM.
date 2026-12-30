@@ -1,3 +1,4 @@
+import { activityText } from "./display";
 import { useView } from "../components/navigation";
 import { UnitLink } from "./Connections";
 import { PersonLink } from "./Personnel";
@@ -114,17 +115,21 @@ export function Units() {
           <aside />
           <small>
             <UnitLink index={index} count />
-            　能力 <Rating value={u.ids.length ? skill(g, u) : undefined} />
+            　実効能力（点・100超可）{" "}
+            <Rating value={u.ids.length ? skill(g, u) : undefined} />
           </small>
         </div>
         <div className="mission">
-          {t?.label ?? "未割当"}
-          {t?.role === 2 && "　週" + t.count + "個まで"}
+          {t?.role === 2 && !t.buy
+            ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
+            : (t?.label ?? "未割当")}
+          {t?.role === 2 && "　希望上限 週" + t.count + "個まで"}
           {t?.role === 0 && t.project && " ・ 累計" + t.project.cost + "万円"}
         </div>
         <div className="signal" data-mode={mode}>
           <i />
-          {u.status || "待機中"}
+          {t?.role === 4 && !t.campaign && "旧調査 ・ "}
+          {activityText(u.status || "待機中")}
           {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
         </div>
         <div className="stationOps">
@@ -285,7 +290,7 @@ export function Units() {
             {manager != null && " / " + limit(g.economy.profiles[manager])}
           </small>
           <span className={bonus < 100 ? "warn" : bonus > 100 ? "enough" : ""}>
-            能力 {bonus}%
+            組織能力倍率 {bonus}%
           </span>
           <aside />
           <button onClick={() => setEdit(id)}>編集</button>

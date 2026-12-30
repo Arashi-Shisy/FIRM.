@@ -96,7 +96,7 @@ export function briefing(g: Game): Brief[] {
       text:
         "社長、今週の支払いをご確認ください。売掛金の回収と買掛金・給与・利息・設備維持費の支払いを反映すると、" +
         yen(-forecast) +
-        "不足する見込みです。新規取引と税金は含んでいません。",
+        "不足する見込みです。新規取引・開発費・広告費・採用費・税金等は含んでいません。",
       action: ["資金計画", "bank"],
     });
   const staff = g.people.some((p) => p.hired);
@@ -154,7 +154,7 @@ export function briefing(g: Game): Brief[] {
       mood: "serious",
       text:
         limited.name +
-        "の売却先に購入余力がありません。先方の在庫や資金に応じて、売却先か週産目標を見直せます。",
+        "の卸売先に購入余力がありません。先方の在庫や資金に応じて、卸売先か週産上限を見直せます。",
       action: ["組織へ", "units"],
     });
   if (last?.brand != null && prior?.brand != null && last.brand < prior.brand)

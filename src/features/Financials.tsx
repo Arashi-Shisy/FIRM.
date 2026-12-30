@@ -1,3 +1,4 @@
+import { gameDate } from "./display";
 import { useView } from "../components/navigation";
 import { cutoff } from "../engine/stocks";
 import { Delta } from "../components/Visual";
@@ -93,7 +94,7 @@ function periodName(r: Statement, span: Period) {
   return span === 1
     ? r.first <= 0
       ? "開始" + (1 - r.first) + "週前"
-      : "第" + r.first + "週"
+      : gameDate(r.first)
     : (span === 13 ? calendar(r.first) : year + "年度") + "（" + weeks + "週）";
 }
 const format = (n?: number | null) =>
@@ -157,7 +158,9 @@ export function Financials({ company = -1 }: { company?: number }) {
     .slice(0, missing < 0 ? trendData.length : missing)
     .reverse();
   return (
-    <Panel title={name(company) + "　｜　財務諸表（万円）"}>
+    <Panel
+      title={name(company) + "　｜　財務諸表（万円）・経営指標は項目別単位"}
+    >
       <div className="tabs">
         {["損益計算書", "貸借対照表", "キャッシュフロー", "経営指標"].map(
           (n, i) => (
@@ -172,6 +175,11 @@ export function Financials({ company = -1 }: { company?: number }) {
         )}
       </div>
       <div className="directory">
+        {tab === 3 && (
+          <small title="ROIC＝営業利益×（1−仮定税率20%）÷平均投下資本">
+            ROE・ROA・ROIC・回転率は選択期間の実績（年換算なし）
+          </small>
+        )}
         <select
           aria-label="集計単位"
           value={span}
@@ -278,7 +286,7 @@ export function Financials({ company = -1 }: { company?: number }) {
                 expand(!full);
               }}
             >
-              {full ? "直近13期へ" : "全期間へ"}
+              {full ? "直近13期へ" : "全期間・四半期表示へ"}
             </button>
           </h3>
           {points.length > 1 && points.every((p) => p.v != null) ? (
@@ -306,12 +314,13 @@ export function Capital() {
     <Panel title="資金計画・設備投資">
       <article>
         回収予定 {money(receivable)}　支払予定 {money(payable)}
-        　給与・利息・設備維持費支払後の見込残高 <b>{money(forecast)}</b>
+        　確定分の回収・支払、給与・利息・設備維持費後の予測残高（万円）{" "}
+        <b>{money(forecast)}</b>
         <p className={forecast < 0 ? "warn" : ""}>
-          週末に現金が不足すると、黒字でも倒産します。見込残高には今週の取引・税金を含みません。
+          週末に現金が不足すると、黒字でも倒産します。見込残高には新規取引・開発費・広告費・採用費・税金等を含みません。
         </p>
         <p>
-          生産設備 {count} / 5
+          保有生産設備 {count} / 5
           台　生産ユニットに順番に配分し、1台あたり週産能力を標準で2個増やします。生産を計画した週は維持費1万円、取得から260週は毎週1万円の償却が発生します。
         </p>
         <button

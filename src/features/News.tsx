@@ -2,7 +2,7 @@ import { useView } from "../components/navigation";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal, Panel, useGame } from "../components/ui";
-import { calendar } from "../engine/economy";
+import { gameDate as date } from "./display";
 import { visibleNews, sections, relations, type Article } from "../engine/news";
 import { itemAt, type Ref } from "../engine/lifecycle";
 import { CompanyLink } from "./Connections";
@@ -43,7 +43,7 @@ export function RelatedNews({ target }: { target: Target }) {
     </>
   );
 }
-const date = (w: number) => calendar(w) + "　第" + w + "週";
+
 const priority = ["", "一般", "注目", "重要"];
 function Earlier({ a }: { a: Article }) {
   const { g } = useGame();

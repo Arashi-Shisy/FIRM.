@@ -17,12 +17,11 @@ import {
   type Strategy,
 } from "../engine/lifecycle";
 import { direction, budgets } from "../engine/design";
-import { calendar } from "../engine/economy";
+import { gameDate as date } from "./display";
 import { cutoff } from "../engine/stocks";
 import { productStats } from "../engine/exchange";
 import type { Game } from "../engine";
-const date = (w: number) =>
-  calendar(w) + " ・ " + (w <= 0 ? "開始" + (1 - w) + "週前" : "第" + w + "週");
+
 const display = (n: number | null | undefined, i: number) =>
   n == null
     ? "—"
@@ -40,7 +39,7 @@ const metrics = [
   "売上",
   "粗利益",
   "在庫",
-  "市場シェア",
+  "消費者販売数シェア",
   "市場順位",
 ];
 function overview(g: Game, r: Ref) {
@@ -50,10 +49,10 @@ function overview(g: Game, r: Ref) {
   const stats = productStats(b ?? g, p);
   const row = l.rows.at(-1);
   return {
-    性能: p.q,
-    品質: p.quality == null ? "—" : Math.round(p.quality),
-    生産効率: Math.round((p.efficiency ?? 1) * 100) + "%",
-    基準価格: money(p.price),
+    "設計性能(点)": p.q,
+    "実在庫品質(点)": !p.qty || p.quality == null ? "—" : Math.round(p.quality),
+    生産数量倍率: Math.round((p.efficiency ?? 1) * 100) + "%",
+    "設計基準単価(万円/個)": money(p.price),
     直販価格: l.price ? money(l.price) : "店舗別",
     ブランド: stats.brand,
     認知度: stats.awareness,
@@ -88,7 +87,7 @@ export function ProfileView({
       ? "販売終了"
       : l.productionEnd != null
         ? "生産終了"
-        : "販売中";
+        : "販売可能";
   const latest = l.rows.at(-1);
   const stats = overview(g, source);
   const summary = own ? l : l.published;
@@ -100,12 +99,13 @@ export function ProfileView({
         <ProductIcon p={p} />
         <div>
           <strong>{p.name}</strong>　{p.category}　v{p.version ?? 1}　
-          <span className={state === "販売中" ? "enough" : "warn"}>
+          <span className={state === "販売可能" ? "enough" : "warn"}>
             {state}
           </span>
           <br /> 開発元　
           <CompanyLink id={company} />
-          　発売 {p.launched == null ? "不明" : date(p.launched)}
+          　発売（開発完了・販売可能化）{" "}
+          {p.launched == null ? "不明" : date(p.launched)}
         </div>
       </div>
       <div className="tabs">
@@ -138,7 +138,9 @@ export function ProfileView({
             </p>
           )}
           {own && (
-            <p>開発に活用できる自社技術　{Math.round(expertise(g, p))} / 100</p>
+            <p>
+              自社実効技術（関連込み・点）　{Math.round(expertise(g, p))} / 100
+            </p>
           )}
           {l.focus != null && (
             <p>
@@ -169,14 +171,17 @@ export function ProfileView({
               ],
             ]}
           />
+          <small>
+            製品ブランドは企業ブランド＋製品別評判。認知度は人口比ではなく指標（ともに0〜100点）。
+          </small>
           {!own && (
             <Table
-              titles="性能 品質 生産効率 基準価格 ブランド 認知度"
+              titles="設計性能(点) 実在庫品質(点) 生産数量倍率(%) 設計基準単価(万円/個) ブランド(点) 認知度(点)"
               rows={[
                 [
                   <Rating value={p.q} />,
-                  stats.品質,
-                  stats.生産効率,
+                  stats["実在庫品質(点)"],
+                  stats.生産数量倍率,
                   money(p.price),
                   stats.ブランド,
                   stats.認知度,
@@ -249,7 +254,7 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
         {own ? "" : "他社の生産・販売・財務は公表済みの週まで"}
       </p>
       <Table
-        titles="指標 最新 累計 最高 記録週"
+        titles="指標 最新週 累計 最高週 記録週"
         rows={metrics.slice(1).map((label, k) => {
           const i = k + 1,
             stats = i >= 6 ? l : data;
@@ -262,12 +267,14 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
               {label}
             </button>,
             display((i >= 6 ? l.rows : rows).at(-1)?.[i], i),
-            display(
-              i === 6 && l.volume
-                ? ((l.consumers ?? 0) * 100) / l.volume
-                : data?.total[i],
-              i,
-            ),
+            i === 5 || i === 7
+              ? "対象外"
+              : display(
+                  i === 6 && l.volume
+                    ? ((l.consumers ?? 0) * 100) / l.volume
+                    : data?.total[i],
+                  i,
+                ),
             display(stats?.best[i], i),
             stats?.best[i] != null ? date(stats.bestWeek[i]) : "—",
           ];
@@ -291,7 +298,7 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
         <p>記録が2期分揃うと推移を表示します。</p>
       )}
       <small>
-        販売は卸売と直販の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。四半期は数量・金額を合計し、在庫は期末、シェアは週平均、順位は期間最高位を表示。
+        在庫は時点残高、順位は最高順位。販売は法人向け卸売と消費者向け店頭販売の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。—は未集計・非公開または対象外。四半期は数量・金額を合計し、在庫は期末、シェアは週平均、順位は期間最高位を表示。
       </small>
       <Directory
         limit={6}
@@ -353,6 +360,9 @@ function Compare({
           {title(other)} の詳細
         </button>
       </p>
+      <small>
+        自社は最新、他社の数量・財務は公表時点。消費者販売数シェアは前週。
+      </small>
       <Table
         titles="指標 選択製品 比較対象"
         rows={Object.entries(a).map(([k, v]) => [k, v, b[k as keyof typeof b]])}
@@ -427,8 +437,8 @@ function Actions({
             <button type="button" onClick={() => pick(5, "製品広告")}>
               広告
             </button>
-            <button type="button" onClick={() => pick(2, "売却")}>
-              売却を割当
+            <button type="button" onClick={() => pick(2, "法人向け卸売")}>
+              法人向け卸売を割当
             </button>
             <button type="button" onClick={() => pick(3, "店舗")}>
               店舗
@@ -464,8 +474,8 @@ function Actions({
             店舗別に戻す
           </button>
           <p>
-            原価 {p.cost == null ? "—" : money(p.cost)}　設定後の粗利 / 個{" "}
-            {p.cost == null ? "—" : money(price - p.cost)}
+            平均在庫原価（万円/個） {p.cost == null ? "—" : money(p.cost)}
+            　設定後の粗利 / 個 {p.cost == null ? "—" : money(price - p.cost)}
           </p>
           <h3>供給と販売　｜　在庫 {p.qty ?? 0} 個</h3>
           {!confirm ? (
