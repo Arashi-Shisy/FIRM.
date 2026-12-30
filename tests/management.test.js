@@ -22,6 +22,7 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
       pay[Math.floor(pay.length / 2)] < 600,
   );
   const listed = g.economy.exchange.filter((x) => x.listed);
+  assert.equal(g.economy.firms[0].book.quarters.length, 4);
   for (const x of listed) {
     assert.equal(x.lot, 10000);
     assert.equal(

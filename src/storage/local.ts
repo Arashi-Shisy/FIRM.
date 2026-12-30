@@ -8,6 +8,8 @@ export type Snapshot = Slot & {
   at?: string;
   pending: boolean;
   remote?: boolean;
+  deleted?: string;
+  autoRevision?: number;
   token?: string;
   label?: string;
 };
@@ -92,15 +94,28 @@ export async function list() {
   return { slots: req.result as (Slot & Partial<Snapshot>)[], invalid };
 }
 export async function removePending(s: Snapshot) {
+  return eraseLocal(s, true);
+}
+export async function eraseLocal(s: Snapshot, pendingOnly = false) {
+  await tail;
   const db = await database();
   const tx = db.transaction(["slots", "states"], "readwrite");
   const slots = tx.objectStore("slots");
   const req = slots.get(s.id);
   req.onsuccess = () => {
-    if (req.result?.pending && req.result.token === s.token) {
-      slots.delete(s.id);
-      tx.objectStore("states").delete(s.id);
+    const row = req.result as Partial<Snapshot> | undefined;
+    if (!row) return;
+    if (pendingOnly && (!row.pending || row.token !== s.token)) return;
+    if (
+      s.remote
+        ? row.pending || (row.revision ?? 0) > s.revision
+        : row.token !== s.token || (row.revision ?? 0) !== s.revision
+    ) {
+      if (!s.remote) tx.abort();
+      return;
     }
+    slots.delete(s.id);
+    tx.objectStore("states").delete(s.id);
   };
   await complete(tx);
 }

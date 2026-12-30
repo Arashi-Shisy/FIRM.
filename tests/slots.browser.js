@@ -157,6 +157,43 @@ try {
   await c.status("同期済み");
   assert.equal(auto.state.world, auto.id);
   assert.equal(auto.revision, 5);
+  await b.click("タイトルへ");
+  await b.click("ロードゲーム");
+  const del = b.p
+    .locator(".saveList section > div")
+    .filter({ hasText: /手動 .*共同産業/ })
+    .getByText("削除");
+  b.p.once("dialog", (d) => d.dismiss());
+  await del.click();
+  assert.equal(manual.revision, 2);
+  b.p.once("dialog", (d) => d.accept());
+  await del.click();
+  await del.waitFor({ state: "detached" });
+  assert.deepEqual(manual.state, { id: manual.id, deleted: "1" });
+  assert.equal(auto.revision, 5);
+  await b.p
+    .getByText(/オート .*共同産業/)
+    .first()
+    .waitFor();
+  const legacy = b.p
+    .locator(".saveList section > div")
+    .filter({ hasText: "旧世界" });
+  b.p.once("dialog", (d) => d.accept());
+  await legacy.getByText("削除").click();
+  await legacy.waitFor({ state: "detached" });
+  await b.p
+    .getByText(/オート .*共同産業/)
+    .first()
+    .waitFor();
+  await a.p.evaluate(async () => {
+    const { catalog, user } = await import("/src/storage/slots.ts");
+    const { list } = await import("/src/storage/local.ts");
+    const result = await catalog((await user()).id);
+    if (
+      [...result.rows, ...(await list()).slots].some((s) => s.slot !== s.world)
+    )
+      throw Error("削除済みの手動枠が残っています");
+  });
   console.log("slots: desktop / mobile, rewind, conflict and retry OK");
 } finally {
   await browser.close();

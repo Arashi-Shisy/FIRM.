@@ -1,6 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Game } from "../engine";
-import { cache, list, read, removePending, type Snapshot } from "./local";
+import {
+  cache,
+  eraseLocal,
+  list,
+  read,
+  removePending,
+  type Snapshot,
+} from "./local";
 import { encode, decode } from "./cloud";
 
 export const db = createClient(
@@ -34,7 +41,7 @@ export async function catalog(owner: string) {
         const { data, error } = await db
           .from("firm_saves")
           .select(
-            "id,revision,world:state->>world,name:state->>name,week:state->week,cash:state->cash,at:state->>at,label:state->>label,token:state->>token",
+            "id,revision,deleted:state->>deleted,world:state->>world,name:state->>name,week:state->week,cash:state->cash,at:state->>at,label:state->>label,token:state->>token",
           )
           .eq("owner_id", owner)
           .order("id")
@@ -53,7 +60,21 @@ export async function catalog(owner: string) {
           } as Snapshot);
         if (data.length < 200) break;
       }
+      const deleted = new Map<string, number>();
       for (const s of cloud) {
+        if (s.deleted) {
+          deleted.set(s.slot, s.revision);
+          const i = rows.findIndex(
+            (l) => l.id === s.id && !l.pending && l.revision <= s.revision,
+          );
+          if (i >= 0) {
+            rows.splice(i, 1);
+            await eraseLocal(s).catch(() => {
+              warning += "端末のバックアップ削除失敗";
+            });
+          }
+          continue;
+        }
         const duplicate = rows.find(
           (l) =>
             l.owner === owner &&
@@ -74,11 +95,32 @@ export async function catalog(owner: string) {
         if (index >= 0) rows.splice(index, 1);
         rows.push(s);
       }
+      for (const row of rows)
+        if (row.owner === owner) row.autoRevision = deleted.get(row.world);
     } catch {
       warning += "クラウド取得失敗。端末のバックアップを表示しています。";
     }
   }
   return { rows, warning };
+}
+export async function deleteSave(s: Snapshot) {
+  if (s.owner && !s.pending) {
+    if (!s.remote || (await user())?.id !== s.owner)
+      throw Error("クラウドに接続して一覧を更新してください。");
+    // Replace the entire payload. The revision prevents stale clients from restoring it.
+    const { data, error } = await db
+      .from("firm_saves")
+      .update({ state: { id: s.slot, deleted: "1" }, revision: s.revision + 1 })
+      .eq("owner_id", s.owner)
+      .eq("id", s.slot)
+      .eq("revision", s.revision)
+      .select("revision")
+      .abortSignal(AbortSignal.timeout(15000))
+      .maybeSingle();
+    if (error || !data)
+      throw Error("削除できません。通信と最新の保存状態を確認してください。");
+  }
+  await eraseLocal(s);
 }
 export async function retrieve(s: Snapshot) {
   if (!s.remote) return read(s.id);

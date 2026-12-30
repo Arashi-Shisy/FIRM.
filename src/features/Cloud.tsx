@@ -7,6 +7,7 @@ import {
   user,
   catalog,
   retrieve,
+  deleteSave,
   snapshot,
   persist,
 } from "../storage/slots";
@@ -204,7 +205,8 @@ export default function Cloud({
                           s,
                           s.slot === world
                             ? s
-                            : (auto ?? snapshot(state, owner)),
+                            : (auto ??
+                                snapshot(state, owner, world, s.autoRevision)),
                         );
                       })
                     }
@@ -231,6 +233,39 @@ export default function Cloud({
                         : "保存日時不明"}
                     </small>
                   </button>
+                  {(!s.owner || s.pending || s.remote) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        act(async () => {
+                          const slot =
+                            s.slot === world
+                              ? "オート"
+                              : "手動 " + (s.label || s.slot.slice(0, 6));
+                          const scope = s.remote
+                            ? "クラウドと端末"
+                            : "この端末";
+                          if (
+                            !confirm(
+                              s.name +
+                                " ・ " +
+                                slot +
+                                "（第 " +
+                                s.week +
+                                " 週）を" +
+                                scope +
+                                "から削除しますか？元に戻せません。",
+                            )
+                          )
+                            return;
+                          await deleteSave(s);
+                          reset();
+                        })
+                      }
+                    >
+                      削除
+                    </button>
+                  )}
                   {!g && account && s.pending && (
                     <button
                       type="button"

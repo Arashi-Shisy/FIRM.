@@ -121,7 +121,7 @@ export function initializeStocks(g: Game, seed = false) {
       payouts: [],
     };
     if (f?.business) {
-      f.business.listed ??= -13;
+      f.business.listed ??= seed && g.industrial ? -52 : -13;
       delete f.business.shares;
     }
     const b = f?.book ?? g.book;

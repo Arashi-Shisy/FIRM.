@@ -253,7 +253,7 @@ export function initialize(base: Omit<Game, "economy">): Game {
   initializeBusinesses(g, true);
   initializeStocks(g, true);
   migrateLife(g, true);
-  for (let w = g.week - 13; w < g.week; w++) markets(g, w);
+  for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++) markets(g, w);
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;

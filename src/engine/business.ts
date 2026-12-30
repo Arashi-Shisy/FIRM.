@@ -135,7 +135,7 @@ export function initializeBusinesses(g: Game, seed = false) {
           own: true,
           category: p.name,
           name: g.companies[i].name + " " + p.name,
-          launched: g.week - 13 - ((i + id) % 52),
+          launched: g.week - (g.industrial ? 52 : 13) - ((i + id) % 52),
           q: seed ? spec.q : f.tech,
           version: 1,
         };
