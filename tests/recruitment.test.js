@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { advance, apply, world, restore } from "../src/engine/index.ts";
 import {
   recruitment,
+  allocate,
   recruitingRound,
   seeking,
   rollPotential,
@@ -130,4 +131,38 @@ test("他社の中途採用調査は自社や別企業の評価に混ざらな�
   assert.ok(a.known.includes(0));
   assert.deepEqual(b.known, [1]);
   assert.equal(g.people.filter((p) => p.known).length, 0);
+});
+
+test("新卒配分の端数・旧募集の復元・複数職種の未達", () => {
+  const shares = [30, 30, 25, 0, 10, 5];
+  assert.deepEqual(allocate(20, shares), [6, 6, 5, 0, 2, 1]);
+  assert.deepEqual(allocate(3, shares), [1, 1, 1, 0, 0, 0]);
+  const g = setup(1);
+  delete g.units[0].task.campaign.shares;
+  const old = restore(JSON.parse(JSON.stringify(g)));
+  assert.deepEqual(old.units[0].task.campaign.shares, [0, 100, 0, 0, 0, 0]);
+  assert.throws(() =>
+    recruitment(g, 1, 0, 20, 12, undefined, [1, 2, 3, 4, 5, 6]),
+  );
+  const h = apply(g, {
+    type: "editTask",
+    index: 0,
+    task: recruitment(g, 1, 0, 100, 30, undefined, shares),
+  });
+  h.week = 53;
+  const c = h.units[0].task.campaign;
+  Object.assign(c, { weeks: 40, ability: 100 });
+  recruitingRound(h);
+  assert.deepEqual(c.shares, shares);
+  assert.ok(c.hires.length < 100 && c.placements.filter(Boolean).length > 1);
+  assert.equal(c.placements[3], 0);
+  assert.equal(
+    c.placements.reduce((a, b) => a + b),
+    c.hires.length,
+  );
+  assert.ok(
+    c.hires.some(
+      (i) => h.economy.profiles[i].job !== h.economy.profiles[i].preference,
+    ),
+  );
 });

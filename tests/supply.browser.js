@@ -458,6 +458,11 @@ try {
     .click();
   await sel("method", 1);
   await p.getByText(/次年度第1週/).waitFor();
+  assert.equal(await p.getByLabel("募集職種").count(), 0);
+  await p.getByLabel("目標人数").fill("20");
+  await p.getByText(/開発（%）\s*6名/).waitFor();
+  await p.getByText(/営業（%）\s*5名/).waitFor();
+  await p.getByLabel("目標人数").fill("1");
   await sel("method", 2);
   await p.getByText(/交渉期間は4週/).waitFor();
   await sel("method", 0);

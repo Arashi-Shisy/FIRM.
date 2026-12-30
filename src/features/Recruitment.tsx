@@ -2,7 +2,13 @@ import { useState } from "react";
 import { Modal, Select, useGame } from "../components/ui";
 import { roles, skill } from "../engine";
 import { minimum } from "../engine/careers";
-import { methods, recruitment, seeking, summary } from "../engine/recruitment";
+import {
+  allocate,
+  methods,
+  recruitment,
+  seeking,
+  summary,
+} from "../engine/recruitment";
 import { PersonLink } from "./Personnel";
 
 export function Recruitment({
@@ -21,6 +27,20 @@ export function Recruitment({
   const [job, setJob] = useState(
     target != null ? e.profiles[target].preference : (c?.job ?? 1),
   );
+  const [goal, setGoal] = useState(String(c?.goal ?? 1));
+  const [shares, setShares] = useState(() =>
+    (c?.shares ?? [30, 30, 25, 0, 10, 5]).map(String),
+  );
+  const weights = shares.map(Number);
+  const total = weights.reduce((a, b) => a + b, 0);
+  const counts =
+    total === 100 &&
+    weights.every((w) => Number.isInteger(w) && w >= 0) &&
+    Number.isInteger(+goal) &&
+    +goal > 0 &&
+    +goal <= 100
+      ? allocate(+goal, weights)
+      : null;
   const [chosen, choose] = useState(target ?? c?.target);
   const [query, search] = useState("");
   const [annual, setAnnual] = useState(
@@ -63,6 +83,7 @@ export function Recruitment({
           mode === 2 ? 1 : Number(f.get("goal")),
           pay,
           mode === 2 ? selected : undefined,
+          mode === 1 ? weights : undefined,
         );
         dispatch({ type: t ? "editTask" : "assign", index, task });
         close();
@@ -77,6 +98,23 @@ export function Recruitment({
             {summary(c)}
             {c.target != null && " ・ " + g.people[c.target].name}
           </p>
+          {c.mode === 1 && c.shares && (
+            <p>
+              {c.result ? "入社 / 目標" : "配属目標"}　
+              {allocate(c.goal, c.shares)
+                .map((n, j) =>
+                  c.shares![j]
+                    ? roles[j] +
+                      " " +
+                      (c.result ? (c.placements?.[j] ?? 0) + "/" : "") +
+                      n +
+                      "名"
+                    : null,
+                )
+                .filter(Boolean)
+                .join(" ・ ")}
+            </p>
+          )}
           {c.hires.map((i) => (
             <PersonLink key={i} id={i} />
           ))}
@@ -132,13 +170,48 @@ export function Recruitment({
         value={mode}
         onChange={setMode}
       />
-      <Select
-        label="募集職種"
-        name="job"
-        options={roles}
-        value={job}
-        onChange={setJob}
-      />
+      {mode === 1 ? (
+        <section>
+          <h4>配属予定割合 ・ 合計 {total}%</h4>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(2,minmax(0,1fr))",
+              gap: 8,
+            }}
+          >
+            {roles.map((role, j) => (
+              <label key={role}>
+                {role}（%） {counts && counts[j] + "名"}
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  required
+                  value={shares[j]}
+                  onChange={(e) =>
+                    setShares(
+                      shares.map((v, i) => (i === j ? e.target.value : v)),
+                    )
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <small>
+            {total !== 100 ? "合計が100%になるよう調整してください。" : ""}
+            能力・志向・成長性を考慮して選考します。入社後の配属は自由です。
+          </small>
+        </section>
+      ) : (
+        <Select
+          label="募集職種"
+          name="job"
+          options={roles}
+          value={job}
+          onChange={setJob}
+        />
+      )}
       {mode !== 2 ? (
         <label>
           目標人数
@@ -148,7 +221,8 @@ export function Recruitment({
             required
             min={1}
             max={100}
-            defaultValue={c?.goal ?? 1}
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
           />
         </label>
       ) : (

@@ -9,6 +9,8 @@ export const methods = ["中途採用", "新卒採用", "ヘッドハンティ�
 export type Campaign = {
   mode: number;
   job: number;
+  shares?: number[];
+  placements?: number[];
   goal: number;
   pay: number;
   target?: number;
@@ -20,6 +22,29 @@ export type Campaign = {
   hires: number[];
   result?: string;
 };
+export const singleRole = (job: number) =>
+  roles.map((_, j) => (j === job ? 100 : 0));
+
+// Largest remainders, with stable role order for equal fractions.
+export function allocate(goal: number, weights: number[]) {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const counts = weights.map((w) => Math.floor((goal * w) / sum));
+  const order = weights
+    .map((w, j) => ({ j, r: (goal * w) % sum }))
+    .sort((a, b) => b.r - a.r);
+  const left = goal - counts.reduce((a, b) => a + b, 0);
+  for (const { j } of order.slice(0, left)) counts[j]++;
+  return counts;
+}
+export function migratePlans(units: Unit[]) {
+  for (const { task } of units) {
+    const c = task?.role === 4 ? task.campaign : undefined;
+    if (c?.mode === 1 && !c.shares) {
+      c.shares = singleRole(c.job);
+      c.placements = allocate(c.hires.length, c.shares);
+    }
+  }
+}
 export function recruitment(
   g: Game,
   mode: number,
@@ -27,6 +52,7 @@ export function recruitment(
   goal: number,
   pay: number,
   target?: number,
+  shares: number[] = singleRole(job),
 ): Extract<Task, { role: 4 }> {
   if (
     !methods[mode] ||
@@ -38,6 +64,13 @@ export function recruitment(
     pay > 100
   )
     throw Error("職種・人数・提示年収を確認してください");
+  if (
+    mode === 1 &&
+    (shares.length !== roles.length ||
+      !shares.every((w) => Number.isInteger(w) && w >= 0) ||
+      shares.reduce((a, b) => a + b, 0) !== 100)
+  )
+    throw Error("配属予定割合は合計100%にしてください");
   const p = target == null ? undefined : g.economy.profiles[target];
   if (
     mode === 2 &&
@@ -49,10 +82,16 @@ export function recruitment(
     throw Error("在籍中の人材を指名してください");
   return {
     role: 4,
-    label: methods[mode] + "・" + roles[job],
+    label:
+      mode === 1
+        ? methods[1] + "・目標" + goal + "名"
+        : methods[mode] + "・" + roles[job],
     campaign: {
       mode,
       job,
+      ...(mode === 1
+        ? { shares: [...shares], placements: roles.map(() => 0) }
+        : {}),
       goal: mode === 2 ? 1 : goal,
       pay,
       target,
@@ -221,29 +260,39 @@ function intake(g: Game, bids: Bid[], employed: number) {
     p.career = [2026 + Math.floor(g.week / 52) + "年度 新卒・求職中"];
     cohort.push(i);
   }
-  const quality = (i: number) =>
-    e.profiles[i].growth + Math.max(...g.people[i].skills);
-  cohort.sort((a, b) => quality(b) - quality(a));
+  const ranked = roles.map((_, job) => {
+    const quality = (i: number) =>
+      g.people[i].skills[job] +
+      e.profiles[i].growth * 0.5 +
+      (e.profiles[i].preference === job ? 12 : 0);
+    return [...cohort].sort((a, b) => quality(b) - quality(a));
+  });
+  const taken = new Set<number>();
   const slots = bids
     .flatMap((b) =>
-      Array.from({ length: b.c.goal }, () => ({
-        b,
-        rank: b.score + random(g, 65),
-      })),
+      allocate(b.c.goal, b.c.shares ?? singleRole(b.c.job)).flatMap(
+        (count, job) =>
+          Array.from({ length: count }, () => ({
+            b,
+            job,
+            rank: b.score + random(g, 65),
+          })),
+      ),
     )
     .sort((a, b) => b.rank - a.rank);
   for (const {
     b: { c, id, score },
+    job,
   } of slots) {
-    if (!cohort.length) break;
+    if (taken.size === total) break;
     if (random(g, 100) >= clamp(score * 0.78, 3, 98)) continue;
-    const k = cohort.findIndex(
-      (i) =>
-        e.profiles[i].preference === c.job && minimum(g, i, c.job, id) <= c.pay,
+    const i = ranked[job].find(
+      (i) => !taken.has(i) && minimum(g, i, job, id) <= c.pay,
     );
-    if (k < 0) continue;
-    const [i] = cohort.splice(k, 1);
-    join(g, i, c.pay, c.job, id);
+    if (i == null) continue;
+    taken.add(i);
+    join(g, i, c.pay, job, id);
+    (c.placements ??= roles.map(() => 0))[job]++;
     e.profiles[i].career[0] = 2026 + Math.floor(g.week / 52) + "年度 新卒入社";
     c.hires.push(i);
     batch.hired++;
@@ -441,6 +490,15 @@ export function recruitingRound(g: Game) {
       mode === 1 ? Math.min(10, Math.ceil(size * 0.04)) : 1,
       Math.min(100, pay),
       target,
+      mode === 1
+        ? allocate(
+            100,
+            roles.map(
+              (_, j) =>
+                (j === job ? 5 : 1) + units.filter((u) => u.role === j).length,
+            ),
+          )
+        : undefined,
     );
     hr.status = "次週から稼働";
   }

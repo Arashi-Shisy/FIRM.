@@ -1,5 +1,5 @@
 import { restoreTechnology } from "./design";
-import { recruitment, summary, seeking } from "./recruitment";
+import { migratePlans, recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
 import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
 import { initializeStocks, stockOrder, type StockCommand } from "./stocks";
@@ -89,7 +89,7 @@ export function assign(g: Game, u: Unit, t: Task) {
     const { mode, job, goal, pay, target } = t.campaign;
     if (mode === 2 && (target == null || g.people[target]?.hired))
       throw Error("他社の人材を指名してください");
-    u.task = recruitment(g, mode, job, goal, pay, target);
+    u.task = recruitment(g, mode, job, goal, pay, target, t.campaign.shares);
   } else u.task = { ...t };
   u.status = "次週から稼働";
 }
@@ -485,6 +485,9 @@ export function restore(value: unknown): Game {
   initializeBusinesses(g);
   initializeStocks(g);
   migrateLife(g);
+  migratePlans(g.units);
+  for (const f of g.economy.firms)
+    if (f.business) migratePlans(f.business.units);
   restoreTechnology(g, g.items);
   for (const f of g.economy.firms)
     if (f.business && !f.business.technology)
