@@ -1,18 +1,18 @@
 import { awareness, fame } from "../engine/publicity";
-import type { Game } from "../engine/types";
-import { cashPlan } from "../engine/accounting";
+import type { Game, Task } from "../engine/types";
+import { cashPlan, playerBook } from "../engine/accounting";
 import { visible } from "../engine/economy";
 import { facility, holdings, estimate, packageFor } from "../engine/facilities";
 import { offers } from "../engine/partners";
-import { productionPlan } from "../engine/planning";
-import { budgets, direction } from "../engine/design";
+import { productionPlan, purchaseRoom } from "../engine/planning";
+import { budgets, direction, forecast } from "../engine/design";
 import {
   policies,
   productionTargets,
   campaignTerms,
 } from "../engine/management";
 import { requirement, keyFor } from "../engine/facilities";
-import { roles } from "../engine/catalog";
+import { roles, skill, inputQty } from "../engine/catalog";
 import type { briefing } from "./briefing";
 export function expression(r: ReturnType<typeof briefing>[number]) {
   if (
@@ -46,15 +46,27 @@ export function hiring(
   count: number,
   id?: number,
   job = 1,
+  displayedMinimum?: number,
 ) {
   const f = finances(g),
     w = g.economy.wage;
-  const offer = Math.ceil(
-    Math.max(g.industrial ? 5 : 1, w, id == null ? 0 : pay),
-  );
+  const candidate =
+    id == null
+      ? 0
+      : (displayedMinimum ??
+        g.people[id].salary +
+          Number(g.economy.profiles[id].preference !== job));
+  const base = Math.ceil(Math.max(g.industrial ? 5 : 1, w, candidate));
+  const offer =
+    id != null &&
+    displayedMinimum == null &&
+    f.spare >= (base + 1) * 10 &&
+    base < 100
+      ? base + 1
+      : base;
   const openings = g.units.filter((u) => u.vacancy || !u.ids.length).length;
   const people = Math.min(
-    Math.floor(f.spare / (10 * Math.max(pay, offer))),
+    Math.floor(f.spare / (10 * (id == null ? Math.max(pay, offer) : offer))),
     id == null ? Math.max(1, openings) : 1,
     100,
   );
@@ -81,7 +93,7 @@ export function hiring(
     "万円。" +
     (people < 1 || offer > 100
       ? "10週分の給与を確保できる条件まで採用は見送りましょう。"
-      : `相場と空き枠から週給${offer}万円（年俸${offer * 52}万円）、${people}人を目安に、増員分も10週分確保しましょう。`)
+      : `${id == null ? "相場と空き枠" : displayedMinimum != null ? "表示条件と相場" : "現年収・希望職種と相場"}から週給${offer}万円（年俸${offer * 52}万円）、${people}人を目安に、増員分も10週分確保しましょう。`)
   );
 }
 export function productTip(g: Game, id: number) {
@@ -142,6 +154,29 @@ export function investmentTip(g: Game, key: string) {
     "万円の追加粗利が目安です。"
   );
 }
+type Draft = {
+  index: number;
+  task: Extract<Task, { role: 0 | 1 | 2 }>;
+  install?: "small" | "large" | "";
+};
+
+function preview(g: Game, draft: Draft) {
+  const units = g.units.slice();
+  units[draft.index] = { ...units[draft.index], task: draft.task };
+  const state = { ...g, units, book: g.book ?? playerBook(g) };
+  if (draft.task.role === 1 && draft.install) {
+    const key = facility(g.items[draft.task.item]);
+    const lot = packageFor(key, draft.install === "large");
+    const owned = holdings(g.book).get(key)?.capacity ?? 0;
+    if (lot.cost > g.cash || owned + lot.capacity > 999) return;
+    state.book = {
+      ...state.book,
+      equipment: [...state.book.equipment, [lot.cost, lot.life, lot]],
+    };
+  }
+  return state;
+}
+
 export function assignmentTip(
   g: Game,
   id: number,
@@ -154,6 +189,7 @@ export function assignmentTip(
   duration: number,
   mode: number,
   spec?: { q: number; fee: number; weeks: number },
+  draft?: Draft,
 ) {
   const p = g.items[id],
     base = p?.own
@@ -217,10 +253,35 @@ export function assignmentTip(
         ? policies.技術重視
         : policies.成長投資;
     const d = budgets[rule.effort];
-    const advice =
-      f.spare < spec.weeks * d.fee
-        ? "現案の期間では余力が足りず、着手は見送りましょう。"
-        : `${low ? "価格を抑えやすくするため" : rule.focus ? "競合性能に近づけるため" : "まずは性能と価格の両立を狙い"}${direction(rule.focus)}（配分${rule.focus}）、${d.name}・週${d.fee}万円を目安に再試算しましょう。`;
+    let advice =
+      spec.weeks * spec.fee > f.spare
+        ? "現案は資金余力を超えるので見送りましょう。"
+        : "担当ユニットの条件を確認してから方針を比較しましょう。";
+    if (draft?.task.role === 0) {
+      const project = {
+        ...draft.task,
+        focus: rule.focus,
+        effort: rule.effort,
+        investment: d.fee,
+      };
+      const next = forecast(g, project, skill(g, g.units[draft.index]));
+      const total = next.weeks * next.fee;
+      const remaining = f.spare - total;
+      const result = `${direction(rule.focus)}（配分${rule.focus}）、${d.name}・週${next.fee}万円なら約${next.weeks}週、性能${next.q}点、直接費${fmt(total)}万円、投資後の余力${fmt(remaining)}万円。`;
+      advice =
+        result +
+        (remaining < 0
+          ? "余力を超えるのでこの変更は見送りましょう。"
+          : project.goal != null && next.q < project.goal
+            ? "目標性能を下回るのでこの変更は見送りましょう。"
+            : rule.focus > 0 && next.q <= spec.q
+              ? "性能が上がらないため変更は見送りましょう。"
+              : low
+                ? "価格を抑えやすい生産効率重視を推奨します。"
+                : rule.focus
+                  ? "競合性能に近づく重点投資を推奨します。"
+                  : "性能と価格の両立を狙う標準案です。");
+    }
     return (
       (q.length
         ? "他社の店頭掲載性能の中央値は" +
@@ -243,7 +304,11 @@ export function assignmentTip(
   }
 
   if (role === 0) return "開発の予測が出てから配分を比較しましょう。";
-  const plan = productionPlan(g),
+  const state = draft ? preview(g, draft) : g;
+  if (!state)
+    return "資金または保有上限を超える設備投資です。取得条件を見直しましょう。";
+  const unit = draft ? state.units[draft.index] : undefined;
+  const plan = productionPlan(state),
     stock = p.qty ?? 0,
     sold = p.weekly?.sold ?? 0;
   const committed = plan.sales.get(id) ?? 0;
@@ -254,10 +319,21 @@ export function assignmentTip(
     if (!price || !n)
       return "見積もりと希望数量を確認するまで契約は見送りましょう。";
     const current = `提示${price}万円×週${qty}個×${term || 1}週で${fmt(price * qty * (term || 1))}万円。`;
+    const ability = buy && unit ? skill(state, unit) : 60;
+    const allowance = unit
+      ? unit.ids.length
+        ? 3 + Math.floor(ability / 12)
+        : 0
+      : qty;
+    const incoming = plan.buys.get(id) ?? 0;
     const room = buy
       ? Math.min(
           Math.floor(f.spare / price),
-          need - stock - (plan.buys.get(id) ?? 0),
+          allowance,
+          state.book
+            ? purchaseRoom(state, plan, id, price)
+            : Math.floor(state.cash / price),
+          need - inputQty(state, id) - incoming,
         )
       : stock - committed;
     const volume = Math.min(qty, room);
@@ -270,7 +346,7 @@ export function assignmentTip(
           ? "追加需要と資金余力が確認できるまで仕入れは見送りましょう。"
           : "既存契約後の在庫に余裕がなく、新規販売は見送りましょう。")
       );
-    const partner = offers(g, id, buy, 60, volume).find(
+    const partner = offers(g, id, buy, ability, volume).find(
       (o) =>
         o.accepted &&
         o.capacity >= volume &&
@@ -293,13 +369,14 @@ export function assignmentTip(
     return (
       current +
       comparison +
-      `能力60の参考候補は${partner.name}、単価${partner.price}万円で週${volume}個。${stable ? "取引実績があり、継続できれば13週を検討しましょう。" : "履行を確かめるまでスポットを推奨します。"}`
+      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${volume}個。${stable ? "取引実績があり、継続できれば13週を検討しましょう。" : "履行を確かめるまでスポットを推奨します。"}`
     );
   }
-  const cap = holdings(g.book).get(facility(p))?.capacity ?? 0;
+  const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;
+  const cap = unit ? (plan.limits.get(unit) ?? 0) : installed;
   const lines = Math.max(
     1,
-    g.units.filter(
+    state.units.filter(
       (u) => u.task?.role === 1 && u.task.item === id && u.ids.length,
     ).length,
   );
@@ -322,7 +399,7 @@ export function assignmentTip(
     : "同一品の外製条件は未確認です。";
   return (
     (n === 0 ? "入力は計画休止です。" : "") +
-    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!cap ? "設備がなく内製は見送りましょう。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製は約${fmt(cost)}万円/個。${sourcing}` +
+    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!installed ? "設備がなく内製は見送りましょう。" : !cap ? "人員・共有枠・入力上限・在庫目標から今週は休止です。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製は約${fmt(cost)}万円/個。${sourcing}` +
     productTip(g, id)
   );
 }

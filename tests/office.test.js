@@ -100,3 +100,135 @@ test("凪は開発予測、広告在庫と資金余力から投資と見送り�
     assert.match(tip, /見送り/);
   assert.deepEqual(g, before);
 });
+
+import { skill } from "../src/engine/catalog.ts";
+import { forecast, throughput } from "../src/engine/design.ts";
+import { offers } from "../src/engine/partners.ts";
+
+test("新規・編集中の単独仕入は予定数量から在庫と入荷契約を差し引く", () => {
+  const g = world("商社", 42, undefined, { companies: 20 });
+  const id = 5;
+  const quote = offers(g, id, true)[0];
+  const task = {
+    role: 2,
+    label: "仕入",
+    company: quote.company,
+    item: id,
+    buy: true,
+    count: 3,
+  };
+  g.units = [{ role: 2, name: "営業", ids: [0] }];
+  const tip = () =>
+    assignmentTip(g, id, 2, 3, quote.price, 0, true, 0, 0, 0, undefined, {
+      index: 0,
+      task,
+    });
+  assert.match(tip(), /万円で週3個/);
+  g.units[0].task = { ...task, count: 1 };
+  g.items[id].qty = 1;
+  g.economy.contracts.push({
+    buyer: g.companies.length,
+    seller: quote.company,
+    item: id,
+    status: "pending",
+    count: 1,
+  });
+  const before = structuredClone(g);
+  assert.match(tip(), /万円で週1個/);
+  assert.deepEqual(g, before);
+  g.items[id].qty = 2;
+  assert.match(tip(), /見送り/);
+});
+
+test("週産は編集中の設備取得・人員・共有配分・在庫目標で制限する", () => {
+  const g = world("工場", 42, undefined, { companies: 20 });
+  const x = g.items[5];
+  x.weekly = { sold: 30, revenue: 300 };
+  const task = { role: 1, label: "生産", item: 5, target: 99, stock: 100 };
+  g.units = [
+    { role: 1, name: "生産", ids: [0] },
+    { role: 1, name: "別班", ids: [1], task: { ...task } },
+  ];
+  g.people[0].skills[1] = 84;
+  g.people[1].skills[1] = 84;
+  const tip = (install, changes = {}) =>
+    assignmentTip(
+      g,
+      5,
+      1,
+      changes.target ?? 99,
+      0,
+      0,
+      false,
+      0,
+      0,
+      0,
+      undefined,
+      { index: 0, task: { ...task, ...changes }, install },
+    );
+  const before = structuredClone(g);
+  const max = throughput(x, skill(g, g.units[0]), 0);
+  assert.match(tip(""), /週産上限0個/);
+  assert.match(tip("small"), /週産上限5個/);
+  assert.match(tip("large"), new RegExp("週産上限" + max + "個"));
+  assert.match(tip("large", { stock: 2 }), /週産上限2個/);
+  assert.match(tip("large", { target: 1 }), /週産上限1個/);
+  assert.deepEqual(g, before);
+});
+
+test("引き抜きの目安は提示額や未評価能力から独立し、現年収と余力に追随する", () => {
+  const g = world("採用", 42, undefined, { companies: 20 });
+  g.people[0].salary = 10;
+  g.economy.profiles[0].preference = 1;
+  const tip = (pay) => hiring(g, pay, 1, 0, 1);
+  assert.match(tip(90), /未評価.*から週給11万円/);
+  g.people[0].skills[1] = 100;
+  const before = structuredClone(g);
+  assert.match(tip(5), /から週給11万円/);
+  assert.deepEqual(g, before);
+  g.people[0].salary = 12;
+  assert.match(tip(5), /から週給13万円/);
+  g.cash = 120;
+  assert.match(tip(5), /から週給12万円/);
+  g.cash = 119;
+  assert.match(tip(5), /見送り/);
+});
+
+test("開発変更は推奨条件で予測し直し、変更後の残費用で判断する", () => {
+  const g = world("開発", 42, undefined, { companies: 20 });
+  const task = {
+    role: 0,
+    label: "開発",
+    item: 5,
+    focus: -4,
+    effort: 0,
+    investment: 8,
+    progress: 20,
+  };
+  g.units = [{ role: 0, name: "開発", ids: [0], task }];
+  g.people[0].skills[0] = 5;
+  const m = g.economy.markets[5];
+  m.average = g.items[5].price;
+  m.products = [{ performance: 150 }];
+  const ability = skill(g, g.units[0]);
+  const current = forecast(g, task, ability);
+  const next = forecast(
+    g,
+    { ...task, focus: 3, effort: 2, investment: 18 },
+    ability,
+  );
+  const tip = () =>
+    assignmentTip(g, 5, 0, 1, 0, 0, false, 0, 0, 0, current, {
+      index: 0,
+      task,
+    });
+  const cost = next.fee * next.weeks;
+  assert.ok(next.weeks > current.weeks && cost > 100);
+  const before = structuredClone(g);
+  assert.ok(
+    tip().includes(`約${next.weeks}週、性能${next.q}点、直接費${cost}万円`),
+  );
+  assert.deepEqual(g, before);
+  g.cash = cost - 1;
+  assert.match(tip(), /余力-1万円。余力を超えるのでこの変更は見送り/);
+});

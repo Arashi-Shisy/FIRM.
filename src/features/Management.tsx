@@ -5,7 +5,12 @@ import { Hint } from "./Guide";
 import { itemAt } from "../engine/lifecycle";
 import { awareness, fame, releases } from "../engine/publicity";
 import { Recruitment } from "./Recruitment";
-import { facility, retail, operatingCost } from "../engine/facilities";
+import {
+  facility,
+  retail,
+  operatingCost,
+  holdings,
+} from "../engine/facilities";
 import { InvestmentChoice } from "./TradeAssets";
 import { CompanyLink } from "./Connections";
 import {
@@ -309,6 +314,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const [limit, cap] = useState(
     current?.role === 1 ? current.target : undefined,
   );
+  const [stock, setStock] = useState(
+    current?.role === 1 ? current.stock : undefined,
+  );
+  const [install, setInstall] = useState<"small" | "large" | "">();
   const trade = current?.role === 2 ? current : undefined;
   const store = current?.role === 3 ? current : undefined;
   const [storeRate, setStoreRate] = useState(String(store?.rate ?? 130));
@@ -531,6 +540,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       value={item}
       onChange={(id) => {
         setSelected(id);
+        if (role === 1 && facility(p) !== facility(items[id]))
+          setInstall(undefined);
         setCompany(undefined);
       }}
     />
@@ -570,6 +581,38 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             duration,
             mode,
             spec,
+            role === 0
+              ? { index, task: proposal }
+              : role === 1 && p
+                ? {
+                    index,
+                    task: {
+                      role: 1,
+                      label: p.name,
+                      item,
+                      target: limit,
+                      stock,
+                    },
+                    install:
+                      install ??
+                      (holdings(g.book).get(facility(p))?.capacity
+                        ? ""
+                        : "small"),
+                  }
+                : role === 2 && buy && deal
+                  ? {
+                      index,
+                      task: {
+                        role: 2,
+                        label: p.name,
+                        item,
+                        company,
+                        buy: true,
+                        count,
+                        margin,
+                      },
+                    }
+                  : undefined,
           )}
         />
       )}
@@ -727,6 +770,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             全社在庫目標（対象品目・個）
             <input
               name="stock"
+              onChange={(e) =>
+                setStock(e.target.value ? +e.target.value : undefined)
+              }
               type="number"
               min="0"
               max="999"
@@ -746,6 +792,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               </p>
               <InvestmentChoice
                 name={facility(p)}
+                onInstall={setInstall}
                 unit={unit}
                 load={Math.min(
                   limit ?? Infinity,

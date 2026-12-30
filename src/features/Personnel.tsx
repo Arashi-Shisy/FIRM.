@@ -487,7 +487,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
               "さんの実務経験は" +
               a.experience +
               "週です。志向と評価済みの技能を分けて確認しましょう。"
-            : hiring(g, required, 1, id, job)
+            : hiring(g, required, 1, id, job, required)
         }
       />
       <div className="identity personnel">

@@ -9,7 +9,7 @@ import { CompanyLink } from "./Connections";
 import { A, earnings } from "../engine/accounting";
 import { offers } from "../engine/partners";
 import { productionPlan } from "../engine/planning";
-import { inputQty, type Unit } from "../engine";
+import { inputQty, type Game, type Unit } from "../engine";
 import {
   facility,
   retail,
@@ -21,14 +21,23 @@ import {
 } from "../engine/facilities";
 import { rateOf, type Contract } from "../engine/contracts";
 
+function revisionDraft(g: Game, d: Contract) {
+  const index = g.units.findIndex(
+    (u) => u.task?.role === 2 && u.task.contractId === d.id,
+  );
+  const task = g.units[index]?.task;
+  if (task?.role === 2) return { index, task: { ...task, count: d.count } };
+}
 export function InvestmentChoice({
   name,
   unit,
   load,
+  onInstall,
 }: {
   name: string;
   unit: Unit;
   load: number;
+  onInstall?: (size: "small" | "large" | "") => void;
 }) {
   const { g } = useGame();
   const owned = holdings(g.book).get(name)?.capacity ?? 0;
@@ -42,7 +51,12 @@ export function InvestmentChoice({
           {money(Math.ceil(gap / 10) * packageFor(name).cost)}
         </small>
       )}
-      <select key={name} name="install" defaultValue={owned ? "" : "small"}>
+      <select
+        key={name}
+        name="install"
+        defaultValue={owned ? "" : "small"}
+        onChange={(e) => onInstall?.(e.target.value as "small" | "large" | "")}
+      >
         <option value="">追加なし{!owned ? "（設備取得まで休止）" : ""}</option>
         {[false, true].map((large) => {
           const s = packageFor(name, large);
@@ -433,6 +447,8 @@ export function Contracts() {
                 0,
                 0,
                 0,
+                undefined,
+                draft.buyer === mine ? revisionDraft(g, draft) : undefined,
               )}
             />
           )}
