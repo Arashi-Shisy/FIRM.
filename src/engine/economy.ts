@@ -1,3 +1,4 @@
+import { npcFounderSurname } from "./naming";
 import { migrateLife } from "./lifecycle";
 import { initializeBusinesses, operate, type Business } from "./business";
 import {
@@ -206,7 +207,7 @@ export function firm(g: Game, i: number) {
         random(g, 5)
       ],
       name: g.companies[i].makes
-        ? g.companies[i].name.slice(0, 2) +
+        ? npcFounderSurname(g.companies[i].name, i) +
           " " +
           ["直人", "瞳", "晶", "航", "薫", "亮"][random(g, 6)]
         : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],

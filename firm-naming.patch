@@ -1,0 +1,456 @@
+diff --git a/src/engine/business.ts b/src/engine/business.ts
+index 95202488960c7072ed1fc08257c723b482012277..3fb8572bf3672848658446603413ebe077016daf 100644
+--- a/src/engine/business.ts
++++ b/src/engine/business.ts
+@@ -1,3 +1,4 @@
++import { npcProductName } from "./naming";
+ import { contractRound } from "./contracts";
+ import { fitOpening } from "./facilities";
+ import { runMedia, results } from "./publicity";
+@@ -139,7 +140,16 @@ export function initializeBusinesses(g: Game, seed = false) {
+           ...(seed ? { price: spec.price, efficiency: spec.efficiency } : {}),
+           own: true,
+           category: p.name,
+-          name: g.companies[i].name + " " + p.name,
++          name: seed
++            ? npcProductName(
++                g.companies[i].name,
++                i,
++                p.name,
++                id,
++                field(p),
++                Object.values(b.inventory),
++              )
++            : g.companies[i].name + " " + p.name,
+           launched: g.week - (g.industrial ? 52 : 13) - ((i + id) % 52),
+           q: seed ? spec.q : f.tech,
+           version: 1,
+diff --git a/src/engine/economy.ts b/src/engine/economy.ts
+index fca3b0db949680cfd7ff4dae1c1cb8b55118007c..09ff007d1a04dcab4e2d3f9132d2f5f89ca0d1a6 100644
+--- a/src/engine/economy.ts
++++ b/src/engine/economy.ts
+@@ -1,3 +1,4 @@
++import { npcFounderSurname } from "./naming";
+ import { migrateLife } from "./lifecycle";
+ import { initializeBusinesses, operate, type Business } from "./business";
+ import {
+@@ -206,7 +207,7 @@ export function firm(g: Game, i: number) {
+         random(g, 5)
+       ],
+       name: g.companies[i].makes
+-        ? g.companies[i].name.slice(0, 2) +
++        ? npcFounderSurname(g.companies[i].name, i) +
+           " " +
+           ["直人", "瞳", "晶", "航", "薫", "亮"][random(g, 6)]
+         : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],
+diff --git a/src/engine/generation.ts b/src/engine/generation.ts
+index b4dab3aa1ef649ced88968d62233d3e24ec44f6e..841d97f206751cdfc8a56ed4955cfd842ffe7599 100644
+--- a/src/engine/generation.ts
++++ b/src/engine/generation.ts
+@@ -1,6 +1,7 @@
+ ﻿import { allocateIndustries } from "./industries";
+ import type { Game, Item } from "./types";
+-import { groups, materials, random } from "./catalog";
++import { groups, materials, random, field } from "./catalog";
++import { nameNpcCompanies } from "./naming";
+ 
+ export const worldDefaults = { companies: 500, categories: 100 };
+ const families = [
+@@ -57,6 +58,7 @@ export function generateCompanies(
+       " ",
+     );
+   const start = random(rng, regions.length * suffix.length);
++  const nameSalt = rng.seed; // Read only: keep the existing RNG draws unchanged.
+   const firms = Array.from({ length: count }, (_, i) => {
+     const code = (start + i * 31) % (regions.length * suffix.length);
+     const label =
+@@ -72,6 +74,7 @@ export function generateCompanies(
+   });
+   if (items.length >= 100) {
+     allocateIndustries(items, firms, rng);
++    nameNpcCompanies(firms, items, name, nameSalt, field);
+     return firms;
+   }
+   // Keep related product lines together without assigning permanent industries.
+@@ -129,5 +132,6 @@ export function generateCompanies(
+     (f, i) => i > 0 && f.makes.every((id) => !items[id].mat),
+   );
+   if (startup) startup.plants = 1;
++  nameNpcCompanies(firms, items, name, nameSalt, field);
+   return firms;
+ }
+diff --git a/src/engine/management.ts b/src/engine/management.ts
+index 8e8b7fe69538e9798d94eb23c539d121cd6a14d1..9d52aae7ed37eefa6788c0e51aeaeded596bfb75 100644
+--- a/src/engine/management.ts
++++ b/src/engine/management.ts
+@@ -1,3 +1,4 @@
++import { npcProductName } from "./naming";
+ import { awareness, fame, finished, releases } from "./publicity";
+ import {
+   facility,
+@@ -324,7 +325,14 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
+       }
+       return;
+     }
+-    const name = g.name + " " + x.name + " " + week;
++    const name = npcProductName(
++      g.name,
++      c.id,
++      x.name,
++      market,
++      field(x),
++      g.items,
++    );
+     if (
+       launch(c, pool, [
+         {
+diff --git a/src/engine/naming.ts b/src/engine/naming.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..68376daac16afddb362152b0e2a691b00b1736ad
+--- /dev/null
++++ b/src/engine/naming.ts
+@@ -0,0 +1,158 @@
++import {
++  companyRoots, compounds, companySuffixes, surnames, productSeries,
++  productDescriptors, latinCategories, type NameStyle,
++} from "./namingDictionary";
++
++// Independent deterministic hash: never consume or modify simulation RNG state.
++function hash(value: string) {
++  let h = 2166136261;
++  for (const c of value) {
++    h ^= c.codePointAt(0)!;
++    h = Math.imul(h, 16777619);
++  }
++  h ^= h >>> 16;
++  h = Math.imul(h, 0x7feb352d);
++  h ^= h >>> 15;
++  h = Math.imul(h, 0x846ca68b);
++  return (h ^ (h >>> 16)) >>> 0;
++}
++function pick<T>(values: readonly T[], key: string): T {
++  return values[hash(key) % values.length];
++}
++function* ordered<T>(values: readonly T[], key: string): Generator<T> {
++  const offset = hash(key) % values.length;
++  for (let i = 0; i < values.length; i++) yield values[(offset + i) % values.length];
++}
++const normalize = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
++const styleIndex = (style: NameStyle) => style === "kana" ? 0 : style === "latin" ? 1 : 2;
++const combined = Object.fromEntries(
++  (Object.keys(compounds) as NameStyle[]).map(style => [
++    style, compounds[style][0].flatMap(a => compounds[style][1].map(b => a + b)),
++  ]),
++) as Record<NameStyle, string[]>;
++
++type ItemLabel = { name: string; mat?: boolean; component?: boolean };
++type CompanyLabel = { name: string; makes?: number[]; buys?: number[]; channel?: "卸売" | "小売" };
++
++function sector<T extends ItemLabel>(firm: CompanyLabel, items: readonly T[], field: (item: T) => string) {
++  if (firm.channel) return firm.channel;
++  const p = items[firm.makes?.[0] ?? -1];
++  if (!p) return "その他";
++  if (p.component) return "部品";
++  if (p.mat) {
++    if (/鋼材|合金|銅/.test(p.name)) return "鋼材";
++    if (/樹脂|化学|シリコン|天然ゴム|活性炭/.test(p.name)) return "化学素材";
++    if (/繊維|原皮|パルプ/.test(p.name)) return "繊維素材";
++    return "素材";
++  }
++  return field(p);
++}
++
++export function nameNpcCompanies<T extends ItemLabel>(
++  firms: CompanyLabel[], items: readonly T[], playerName: string, salt: number,
++  field: (item: T) => string,
++) {
++  // Assign exact rounded 70/20/10 quotas, then shuffle independently.
++  const kana = Math.round(firms.length * 0.7), latin = Math.round(firms.length * 0.2);
++  const styles: NameStyle[] = [
++    ...Array<NameStyle>(kana).fill("kana"),
++    ...Array<NameStyle>(latin).fill("latin"),
++    ...Array<NameStyle>(firms.length - kana - latin).fill("kanji"),
++  ];
++  for (let i = styles.length - 1; i > 0; i--) {
++    const j = hash(salt + "/style/" + i) % (i + 1);
++    [styles[i], styles[j]] = [styles[j], styles[i]];
++  }
++  const used = new Set([normalize(playerName)]), roots = new Set<string>();
++  for (let id = 0; id < firms.length; id++) {
++    const firm = firms[id], style = styles[id], key = salt + "/" + id;
++    const group = sector(firm, items, field);
++    const suffixes = (companySuffixes[group] ?? companySuffixes.その他)[styleIndex(style)];
++    const roll = hash(key + "/format") % 100;
++    const standalone = style === "kana" ? 35 : style === "latin" ? 65 : 15;
++    const withSuffix = style === "kana" ? 40 : style === "latin" ? 15 : 70;
++    const form = roll < standalone ? "single" : roll < standalone + withSuffix ? "suffix" : "compound";
++    const singles = companyRoots[style], compoundsForStyle = combined[style];
++
++    function choose(form: string, unusedRoot: boolean): string | undefined {
++      const candidates = form === "single" ? singles : form === "compound"
++        ? compoundsForStyle : [...singles, ...compoundsForStyle];
++      for (const root of ordered(candidates, key + "/" + form)) {
++        const r = normalize(root);
++        if (unusedRoot && roots.has(r)) continue;
++        const endings = form === "suffix" ? suffixes : [""];
++        for (const ending of ordered(endings, key + "/" + root)) {
++          const name = root + (ending && style === "latin" ? " " : "") + ending;
++          const n = normalize(name);
++          if (used.has(n)) continue;
++          roots.add(r);
++          used.add(n);
++          return name;
++        }
++      }
++    }
++    // Prefer the requested shape and unused stems; fall back to another shape
++    // within the same writing system before allowing repeated stems.
++    const forms = [form, ...["single", "compound", "suffix"].filter(x => x !== form)];
++    let name: string | undefined;
++    for (const unique of [true, false]) {
++      for (const shape of forms) {
++        name = choose(shape, unique);
++        if (name) break;
++      }
++      if (name) break;
++    }
++    if (!name) throw new Error("NPC企業名の候補が不足しています");
++    firm.name = name;
++  }
++}
++
++// The old game inferred a surname from two kanji at the head of a firm name.
++// Keep that behavior for old kanji names, but avoid names like "VE 直人".
++export function npcFounderSurname(company: string, id: number) {
++  if (/^[\u3400-\u9fff]{2}/.test(company)) return company.slice(0, 2);
++  return pick(surnames, company + "/" + id + "/founder");
++}
++
++type NamedSku = { name: string; category?: string; own?: boolean };
++export function npcProductName(
++  company: string, companyId: number, category: string, categoryId: number,
++  group: string, inventory: readonly NamedSku[],
++) {
++  // Do not use g.seed here: it advances every week. Company identity and
++  // category define the series, while the number of prior SKUs defines generation.
++  const key = company + "/" + companyId + "/" + categoryId + "/" + category;
++  const roll = hash(key + "/style") % 100;
++  const style: NameStyle = roll < 70 ? "kana" : roll < 90 ? "latin" : "kanji";
++  const pool = (productSeries[group] ?? productSeries.情報機器)[style];
++  const own = inventory.filter(item => item.own);
++  const generation = 1 + own.filter(item => item.category === category).length;
++
++  // Avoid sharing a series with another category of the same company.
++  const root = [...ordered(pool, key + "/series")].find(candidate =>
++    !own.some(item => item.category !== category &&
++      (item.name === candidate || item.name.startsWith(candidate + " "))),
++  ) ?? pick(pool, key + "/series");
++  const kind = hash(key + "/format") % 100;
++  const descriptors = (productDescriptors[group] ?? productDescriptors.情報機器)[styleIndex(style)];
++  const description = style === "kana"
++    ? category
++    : style === "latin"
++      ? (latinCategories[category] ?? pick(descriptors, key + "/description"))
++      : pick(descriptors, key + "/description");
++  const model = group === "自動車"
++    ? pick(style === "kanji" ? ["走", "翼", "型"] : ["GT", "X", "S", "E", "Tour"], key + "/model")
++    : style === "kanji" ? "型" : pick(["A", "S", "N", "X", "V", "L", "Air", "Plus"], key + "/model");
++
++  // Stable models and series; minor updates never call this function.
++  let name = kind < 35 ? root + (generation > 1 ? " " + generation : "")
++    : kind < 75 ? root + " " + model + (group === "自動車" && generation === 1 ? "" : generation)
++      : root + " " + description + (generation > 1 ? " " + generation : "");
++  const used = new Set(own.map(item => normalize(item.name)));
++  if (used.has(normalize(name))) {
++    const base = name;
++    let n = generation;
++    while (used.has(normalize(name))) name = base + " " + (++n);
++  }
++  return name;
++}
+diff --git a/src/engine/namingDictionary.ts b/src/engine/namingDictionary.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..96a9424b7b31840ade82ad1bc9b3f34ba39945f5
+--- /dev/null
++++ b/src/engine/namingDictionary.ts
+@@ -0,0 +1,105 @@
++// Display-name vocabulary only. No economic values or saved IDs belong here.
++const words = (value: string) => value.trim().split(/\s+/);
++export type NameStyle = "kana" | "latin" | "kanji";
++
++export const companyRoots: Record<NameStyle, string[]> = {
++  kana: words(`
++    ミナセ サワノ アオセ キリハラ シラミネ ハマセ モリカワ タカミネ フジセ ミハル アサギ ソウマ キタハラ ツキノ ハルノ ナルセ コトハラ セトノ シオミ カヤノ ミズキ ユキセ ホシノ トキワ シノバ アマノセ カゼミネ アキツ サカミネ スギセ ヒナモリ キハラ ナツメ ミヤセ カスミノ
++    セルノ ルヴェナ オルヴィア メルシア リノア ノルヴァ アルヴェン ヴェルノ ソレナ カルネア レヴィオ エルシア ルミノ ミレア フェルナ アステラ ネルビア オーリス セリオナ ヴァレノ ラフィア リーヴェ モルビア アルセノ テレア ヴェリア ナヴィス エリノ アルミラ サヴェン コルヴィ ルシェル レノヴァ オルセノ リュネア メリノア ファレル セノヴィア アルディア フィルノ ルネヴィア アヴェノ ヴァリオ ミルセア ラネーヴェ ロヴィナ オルディア カルヴィオ セルヴィン ヴェルシア
++    リーヴァ アルフィナ セレンティ リヴェル ノメア エルヴァン オルネア ミレノ カルセラ リュヴェル フィオラ ネリヴァ ヴェリナ ソルフィ エルミナ サリノア オルシェ ミレヴァ ヴィレナ カルネス アルメル ノリアス セリファ ルセノ ラヴェリア レミアス フィネリ ロメラ テルヴィ ノルセナ アリヴェ ロメヴィア
++    リーフ ブリーズ リッジ ハーバー クレスト フォレスト フィールド ウェーブ スカイ ブルーム オービット コンパス アーク ストリーム パレット グリッド スフィア ピーク リンク ルート ノース ソイル ポート トレイル
++  `),
++  latin: words(`
++    MINASE KIRIHARA SAWANO AOSE SHIRAMINE HAMASE MIHARU ASAGI KAYANO KAZEMINE SHINOBA AKITSU MIZUSE HINAMORI KOTAHARA TAKAMINE
++    VELNORA ORVIA SELNO LUVENA NOLVA ALVEN VELNO SOLENA KARNEA LEVIO ELSIA LUMINO MIREA FELNA ASTERA NELVIA SERIONA VALENO RAVIA RIVE MORVIA ARSENO TERREA VELIA NAVIS ELINO ALMIRA SAVEN KORVI LUCEL ORSENO LUNEA MERINOA FAREL SENOVIA ALDIA FILNO AVENO VARIO MILSEA ROVINA ORDIA CALVIO SELVIN VELSIA
++    RIVEL NOMEA ELVAN MIRENO CALSERA LUVELL NERIVA SOLFI ELMINA SARINOA ORCHE MIREVA VILENA CARNES ALMER NORIAS SERIFA LUSENO LAVERIA REMIAS FINERI ROMERA TELVI NOLSENA ARIVE ROMEVIA
++  `),
++  kanji: words("青瀬 白嶺 翠浜 桐峰 朝凪 瑞葉 光瀬 晴野 若森 深川 白岬 星浦 清泉 春丘 桜谷 秋津 鳴波 月杜 蒼原 風里 旭浜 高瀬 水森 雨宮"),
++};
++
++export const compounds: Record<NameStyle, [string[], string[]]> = {
++  kana: [
++    words("ノル ルナ アル ヴェル オル ソル ミラ セル リノ レイ アステ ネオ エル カル フィオ セラ ラヴィ ノヴァ リーヴ サヴェ"),
++    words("テック グリッド フィールド リーフ リンク ウェーブ クレスト ワークス ライン ネクサス フォージ ビスタ オービット ベース ハーバー スフィア ブルーム ポート"),
++  ],
++  latin: [
++    words("Nor Luna Al Vel Or Sol Mira Sel Lino Rei Aste Neo El Cal Fio Sera Ravia Nova Rive Save"),
++    words("Tech Grid Field Leaf Link Wave Crest Works Line Nexus Forge Vista Orbit Base Harbor Sphere Bloom Port"),
++  ],
++  kanji: [
++    words("青 白 翠 桐 朝 新 北 東 西 南 春 秋 瑞 光 晴 旭 鳴 風 高 清 深 若 星 蒼"),
++    words("葉 瀬 嶺 峰 浜 野 川 丘 森 原 岬 浦 谷 里 凪 洋 波 景 泉 山 港 杜 月 羽"),
++  ],
++};
++
++// kana companies may use mixed kana/kanji suffixes. Latin companies use
++// Latin suffixes, and kanji companies stay kanji (ignoring spaces/numbers).
++export const companySuffixes: Record<string, [string[], string[], string[]]> = {
++  鋼材: [words("鋼業 金属 製鋼 合金"), words("Metals Steel Alloy"), words("鋼業 金属 製鋼 合金")],
++  化学素材: [words("化学 化成 マテリアル ケミカル"), words("Chemicals Materials Chemical"), words("化学 化成 素材")],
++  繊維素材: [words("繊維 紡績 テキスタイル 生地"), words("Textiles Fibre Materials"), words("繊維 紡績 生地")],
++  素材: [words("素材 資源 マテリアル 資材"), words("Materials Resources Supply"), words("素材 資源 資材")],
++  部品: [words("精機 精工 製作所 電装 デバイス メカニクス"), words("Precision Devices Components Works"), words("精機 精工 製作所 部品")],
++  情報機器: [words("電子 電機 技研 テクノロジーズ システムズ"), words("Electronics Systems Technologies Devices"), words("電子 電機 技研")],
++  家電: [words("電機 電器 ホーム エレクトロニクス"), words("Electric Home Appliances"), words("電機 電器 家電")],
++  アパレル: [words("アパレル ウェア スタイル 繊維"), words("Apparel Wear Studio Textile"), words("繊維 衣料 服飾")],
++  化学: [words("化学 化成 コスメ ラボ ケミカル"), words("Chemicals Cosmetics Labs Care"), words("化学 化成 化粧品")],
++  自動車: [words("自動車 モータース モビリティ"), words("Motors Mobility Automotive"), words("自動車 車両")],
++  卸売: [words("商事 通商 物産 商会 トレーディング"), words("Trading Supply Partners"), words("商事 通商 物産 商会")],
++  小売: [words("マート ストア ショップ リテール"), words("Mart Store Retail Market"), words("商店 百貨 小売")],
++  その他: [words("産業 工業 インダストリーズ グループ"), words("Industries Works Group"), words("産業 工業 事業")],
++};
++
++export const surnames = words("水嶋 白石 桐谷 青柳 小森 高瀬 森下 神崎 藤崎 橘 佐伯 小宮 井川 新田 早川 大西 篠田 杉浦 岩瀬 朝倉 相沢 藤森 西野 北沢 三枝 野沢 高村 榊原 河合 原田 島田");
++
++export const productSeries: Record<string, Record<NameStyle, string[]>> = {
++  情報機器: {
++    kana: words("アステル ルミナ ノヴェル ヴェリオ セリオ エルナ ミラージュ リノ オルヴィス レイヴァ セルナ リヴィオ テルノ ミレアス オーヴィア リュミオ ヴェルテ セリオン ノアシス アリオ"),
++    latin: words("Aster Vela Lume Novera Riven Orbis Elvio Serio Varen Aerion Celvo Novis"),
++    kanji: words("星影 蒼光 白耀 翠星 光波 静点 晴明 銀河"),
++  },
++  家電: {
++    kana: words("エアリス メロウ ノルエア クリアノ ルミエ フローヴァ ソラミ ハレノ コモラ ピュアナ リルモ クレヴィ エリノ ソフレア ミナリ セルフィ ヴィータ ノルミン アルウィン"),
++    latin: words("Airis Mellow Purevia Airven Claro Lumera Sola Flovia Haven Rellia"),
++    kanji: words("凪風 澄空 陽音 風音 白露 清流 春光 澄水"),
++  },
++  アパレル: {
++    kana: words("ルネ オルヴァ ノリア テラ リーフィ ミレーヌ ラヴィア エルヴィ フィオネ サリエ ソルメ アレーヴ ミルヴィ ラネア レヴィア ノルネ ルヴィエ メルノ レノア"),
++    latin: words("Ciel ORVA LUNET Nolia Terra Ravia Elvie Vion Lure Sera Montel"),
++    kanji: words("風衣 月葉 野紡 彩葉 蒼衣 清織 紬音 春織"),
++  },
++  化学: {
++    kana: words("サラリィ ミルナ クリアラ ハナリ ソフティア リーフル ハレル ナチュリア フルリア シルナ ミレイユ リノティ ルシア ピュリア セレナ フィノラ カルミア ソラネ"),
++    latin: words("Lunea Silva Purelle Serenia AquaVea Floriel Nuvia Melvia Solina"),
++    kanji: words("澄花 白露 清香 花澄 瑞水 風華 雪肌 清葉"),
++  },
++  自動車: {
++    kana: words("アルヴェナ ヴェリス ネリオ ソルヴァ ローヴェル ミレン アルヴィオ カエルム セリオス ノルヴィス ラヴィオ エルヴェル ルネス ミラヴァ カルヴェン ラディア ノーヴァ テルヴィス"),
++    latin: words("ARVENA VELIS NERIO SOLVA ROVEL CAEL MIREN ALVIO RAVION NOLVES SERIOS"),
++    kanji: words("颯波 天駆 蒼迅 風駆 迅星 翠翔 暁駆 白翼"),
++  },
++};
++
++// Small descriptive vocabulary for format diversity; the category itself stays
++// in Item.category, so display names may use concise brand/model names.
++export const productDescriptors: Record<string, [string[], string[], string[]]> = {
++  情報機器: [words("エア ネオ プラス プロ フィット"), words("Air Neo Pro Core Edge"), words("新型 高性能 軽量")],
++  家電: [words("エア クリーン コンフォート スリム"), words("Air Clean Home Slim"), words("静音 省力 快適")],
++  アパレル: [words("フィールド シティ デイリー クラシック"), words("Field City Daily Classic"), words("日常 軽装 新作")],
++  化学: [words("ピュア フレッシュ ソフト ナチュラル"), words("Pure Fresh Soft Natural"), words("清涼 保湿 濃縮")],
++  自動車: [words("ツアー スポーツ シティ クロス"), words("Tour Sport City Cross"), words("快走 都市 軽快")],
++};
++
++export const latinCategories: Record<string, string> = {
++  スマートフォン: "Phone", タブレット: "Pad", ノートPC: "Note", デスクトップPC: "Desk",
++  TV: "Vision", 冷蔵庫: "Cool", 洗濯機: "Wash", 掃除機: "Clean", エアコン: "Air",
++  イヤホン: "Buds", ヘッドホン: "Audio", カメラ: "Cam", モニター: "View",
++  スマートウォッチ: "Watch", スピーカー: "Sound", 外付けSSD: "Drive",
++  ジャケット: "Jacket", コート: "Coat", アウター: "Outer", トップス: "Top",
++  ボトムス: "Pants", 靴: "Shoes", 革靴: "Dress", 財布: "Wallet", ブーツ: "Boots",
++  リュック: "Pack", トートバッグ: "Tote", 手袋: "Gloves", マフラー: "Scarf",
++  ハンドソープ: "Hand Wash", シャンプー: "Shampoo", 化粧水: "Lotion", 香水: "Mist",
++  洗濯洗剤: "Laundry", 食器用洗剤: "Dish", クリーム: "Cream", コスメ: "Beauty",
++  コンパクトカー: "Compact", SUV: "Cross", セダン: "Tour", 電気自動車: "E",
++  スポーツカー: "Sport", スーパーカー: "GT", ミニバン: "Van",
++};
+diff --git a/tests/naming.test.js b/tests/naming.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d0cd40fff8bce51cf15f98d56b97495c3821347
+--- /dev/null
++++ b/tests/naming.test.js
+@@ -0,0 +1,69 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { nameNpcCompanies, npcFounderSurname, npcProductName } from "../src/engine/naming.ts";
++
++const norm = name => name.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
++const styleOf = name => /[\u30a0-\u30ff]/.test(name) ? "kana"
++  : /[\u3400-\u9fff]/.test(name) ? "kanji" : "latin";
++const items = [
++  { name: "鋼材", mat: true }, { name: "モーター", mat: true, component: true },
++  { name: "スマートフォン", group: "情報機器" }, { name: "冷蔵庫", group: "家電" },
++  { name: "アウター", group: "アパレル" }, { name: "化粧水", group: "化学" },
++  { name: "セダン", group: "自動車" },
++];
++const make = (salt, playerName = "ミナセ") => {
++  const firms = Array.from({length: 500}, (_, i) => ({
++    name: "old", makes: [i % items.length],
++    ...(i % 10 === 0 ? {channel: "卸売"} : i % 10 === 1 ? {channel: "小売"} : {}),
++  }));
++  nameNpcCompanies(firms, items, playerName, salt, p => p.group ?? "素材");
++  return firms.map(f => f.name);
++};
++
++test("500 companies: exact writing-style mix, unique names, stable seed", () => {
++  for (const seed of [0, 1, 42, 503, 987654321]) {
++    const names = make(seed);
++    assert.deepEqual(names, make(seed));
++    assert.equal(new Set(names.map(norm)).size, 500);
++    assert.ok(!names.map(norm).includes(norm("ミナセ")));
++    assert.ok(names.every(n => !/\d/.test(n)));
++    const counts = names.reduce((a, n) => (a[styleOf(n)]++, a), {kana:0, latin:0, kanji:0});
++    assert.deepEqual(counts, {kana:350, latin:100, kanji:50});
++  }
++  assert.notDeepEqual(make(1), make(42));
++  const taken = make(1)[5];
++  assert.ok(!make(1, taken).map(norm).includes(norm(taken)));
++});
++test("one sector can still supply 500 distinct company names", () => {
++  const firms = Array.from({length: 500}, () => ({name:"old", makes:[0]}));
++  nameNpcCompanies(firms, items, "白嶺鋼業", 13, () => "素材");
++  assert.equal(new Set(firms.map(f => norm(f.name))).size, 500);
++});
++test("Japanese founder names for non-kanji companies, legacy kanji kept", () => {
++  assert.equal(npcFounderSurname("白嶺鋼業", 1), "白嶺");
++  for (const name of ["VELNORA", "ミナセ電機"])
++    assert.match(npcFounderSurname(name, 1), /^[\u3400-\u9fff]+$/);
++});
++test("product series stable, generations unique, writing-style mix close to 70/20/10", () => {
++  const counts = {kana:0, latin:0, kanji:0};
++  const companies = make(23);
++  for (let i = 0; i < companies.length; i++) {
++    const inventory = [];
++    for (let id = 2; id < items.length; id++) {
++      const p = items[id];
++      const name = npcProductName(companies[i], i, p.name, id, p.group, inventory);
++      assert.equal(name, npcProductName(companies[i], i, p.name, id, p.group, inventory));
++      counts[styleOf(name)]++;
++      inventory.push({name, own:true, category:p.name});
++      const next = npcProductName(companies[i], i, p.name, id, p.group, inventory);
++      assert.notEqual(next, name);
++      assert.equal(next.split(" ")[0], name.split(" ")[0]);
++      inventory.push({name:next, own:true, category:p.name});
++    }
++    assert.equal(new Set(inventory.map(x => norm(x.name))).size, inventory.length);
++  }
++  const total = counts.kana + counts.latin + counts.kanji;
++  assert.ok(Math.abs(counts.kana / total - 0.7) < 0.04, JSON.stringify(counts));
++  assert.ok(Math.abs(counts.latin / total - 0.2) < 0.04, JSON.stringify(counts));
++  assert.ok(Math.abs(counts.kanji / total - 0.1) < 0.04, JSON.stringify(counts));
++});

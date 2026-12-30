@@ -1,6 +1,7 @@
 ﻿import { allocateIndustries } from "./industries";
 import type { Game, Item } from "./types";
-import { groups, materials, random } from "./catalog";
+import { groups, materials, random, field } from "./catalog";
+import { nameNpcCompanies } from "./naming";
 
 export const worldDefaults = { companies: 500, categories: 100 };
 const families = [
@@ -57,6 +58,7 @@ export function generateCompanies(
       " ",
     );
   const start = random(rng, regions.length * suffix.length);
+  const nameSalt = rng.seed; // Read only: keep the existing RNG draws unchanged.
   const firms = Array.from({ length: count }, (_, i) => {
     const code = (start + i * 31) % (regions.length * suffix.length);
     const label =
@@ -72,6 +74,7 @@ export function generateCompanies(
   });
   if (items.length >= 100) {
     allocateIndustries(items, firms, rng);
+    nameNpcCompanies(firms, items, name, nameSalt, field);
     return firms;
   }
   // Keep related product lines together without assigning permanent industries.
@@ -129,5 +132,6 @@ export function generateCompanies(
     (f, i) => i > 0 && f.makes.every((id) => !items[id].mat),
   );
   if (startup) startup.plants = 1;
+  nameNpcCompanies(firms, items, name, nameSalt, field);
   return firms;
 }

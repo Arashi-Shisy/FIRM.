@@ -1,3 +1,4 @@
+import { npcProductName } from "./naming";
 import { contractRound } from "./contracts";
 import { fitOpening } from "./facilities";
 import { runMedia, results } from "./publicity";
@@ -139,7 +140,16 @@ export function initializeBusinesses(g: Game, seed = false) {
           ...(seed ? { price: spec.price, efficiency: spec.efficiency } : {}),
           own: true,
           category: p.name,
-          name: g.companies[i].name + " " + p.name,
+          name: seed
+            ? npcProductName(
+                g.companies[i].name,
+                i,
+                p.name,
+                id,
+                field(p),
+                Object.values(b.inventory),
+              )
+            : g.companies[i].name + " " + p.name,
           launched: g.week - (g.industrial ? 52 : 13) - ((i + id) % 52),
           q: seed ? spec.q : f.tech,
           version: 1,

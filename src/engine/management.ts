@@ -1,3 +1,4 @@
+import { npcProductName } from "./naming";
 import { awareness, fame, finished, releases } from "./publicity";
 import {
   facility,
@@ -324,7 +325,14 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
       }
       return;
     }
-    const name = g.name + " " + x.name + " " + week;
+    const name = npcProductName(
+      g.name,
+      c.id,
+      x.name,
+      market,
+      field(x),
+      g.items,
+    );
     if (
       launch(c, pool, [
         {
