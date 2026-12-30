@@ -1,3 +1,5 @@
+import { contractRound } from "./contracts";
+import { fitOpening } from "./facilities";
 import { runMedia, results } from "./publicity";
 import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
@@ -260,9 +262,18 @@ export function initializeBusinesses(g: Game, seed = false) {
         value: book / qty,
       };
     }
-    if (expanded && seed) {
+    if (seed && f.products.length && !b.units.some((u) => u.role === 2))
+      b.units.push({ role: 2, name: "法人営業", ids: [] });
+    if (seed) {
       // Opening working capital covers material-intensive production and the pre-game payroll.
-      const funds = b.units.length * (g.industrial ? 480 : 125);
+      const exposure = Math.max(
+        0,
+        ...[...needs.keys()].map((id) => base[id].price),
+      );
+      const funds =
+        b.units.length * (g.industrial ? 850 : 65) +
+        800 +
+        (g.industrial ? 60 * exposure : 0);
       if (g.industrial) f.price = Math.round((f.assets + funds - f.debt) / 100);
       f.book.balance[A.Cash] += funds;
       f.book.balance[A.Capital] -= funds;
@@ -277,6 +288,11 @@ export function initializeBusinesses(g: Game, seed = false) {
       if (unit) unit.ids.push(id);
     });
   });
+  if (seed)
+    for (const [id, f] of firms.entries()) {
+      fitOpening(firmState(g, id, g.week, base), true);
+      f.assets = assets(f.book.balance);
+    }
   if (!seed) g.seed = originalSeed;
 }
 
@@ -459,7 +475,7 @@ function rebalanceStores(g: Game) {
   source.list = [focus];
 }
 type Trade = Extract<Task, { role: 2 }>;
-function order(all: Company[], c: Company, t: Trade, s: number) {
+function order(all: Company[], c: Company, t: Trade, s: number, limit: number) {
   const g = c.state,
     id = categoryOf(c, t.item);
   if (c.controller === "policy" && t.buy) {
@@ -518,7 +534,7 @@ function order(all: Company[], c: Company, t: Trade, s: number) {
   const n = Math.min(
     room,
     t.count,
-    3 + Math.floor(s / 12),
+    limit,
     offer.capacity,
     seller.state.items[sku].qty ?? 0,
   );
@@ -529,6 +545,7 @@ function order(all: Company[], c: Company, t: Trade, s: number) {
 }
 export function operate(g: Game, week: number) {
   const all = companiesForWeek(g, week);
+  const contracts = contractRound(g, all, week);
   const plans = new Set<number>();
   const pool =
     week > 0
@@ -548,7 +565,7 @@ export function operate(g: Game, week: number) {
     depths.set(id, d);
     return d;
   }
-  const last = 1 + 4 * (1 + Math.max(...g.items.map((_, id) => depth(id))));
+  const last = 4 * (1 + Math.max(...g.items.map((_, id) => depth(id))));
   const phases = Array.from({ length: last + 1 }, () => [] as (() => void)[]);
   for (const c of all) {
     const a = c.state,
@@ -589,7 +606,13 @@ export function operate(g: Game, week: number) {
       Math.ceil((a.debt * (g.economy.rate - 3 * a.economy.bank)) / 10000),
     );
 
-    const schedule = (c.plan = productionPlan(a));
+    b.running = 0;
+    for (const [, , s] of b.equipment) if (s) s.used = 0;
+    const schedule = (c.plan = productionPlan(
+      a,
+      contracts.byCompany[c.id],
+      c.id,
+    ));
     if (schedule.maintenance)
       playerPost(a, A.Admin, A.Cash, schedule.maintenance);
     for (const x of a.items)
@@ -605,12 +628,48 @@ export function operate(g: Game, week: number) {
           ? phase + 1
           : t.role !== 2
             ? 0
-            : g.companies[c.id]?.channel === "卸売"
+            : g.companies[c.id]?.channel === "卸売" ||
+                (c.controller === "human" &&
+                  a.units.some(
+                    (v) =>
+                      v.task?.role === 2 &&
+                      !v.task.buy &&
+                      v.task.item === t.item,
+                  ))
               ? phase + (t.buy ? 2 : 3)
               : t.buy
                 ? phase + 4
-                : last;
+                : phase + 3;
       phases[stage].push(() => {
+        if (t.role === 2) {
+          const desk = contracts.budgets.get(u);
+          if (!desk?.left) {
+            if (!t.contractId) u.status = "契約対応中";
+            return;
+          }
+          if (t.contractId) {
+            const d = contracts.byCompany[c.id].find(
+              (x) => x.id === t.contractId,
+            );
+            if (!d || !t.buy || (!d.last && d.reason === "需要不足")) return;
+            const left = Math.min(
+              desk.left,
+              (schedule.needs.get(t.item) ?? 0) - (a.items[t.item].qty ?? 0),
+            );
+            if (left > 0) {
+              const result = order(
+                all,
+                c,
+                { ...t, count: left },
+                skill(a, u),
+                left,
+              );
+              if (result.startsWith("仕入 "))
+                u.status += " ・ スポット" + result;
+            }
+            return;
+          }
+        }
         if (
           t.role === 2 &&
           t.buy &&
@@ -622,13 +681,32 @@ export function operate(g: Game, week: number) {
         const score = skill(a, u);
         u.status =
           t.role === 2
-            ? order(all, c, t, score)
+            ? order(all, c, t, score, contracts.budgets.get(u)!.left)
             : execute(a, t, score, u.ids, schedule.limits.get(u));
       });
     }
   }
+  contracts.review();
+
+  // Each stage clears contracted deliveries before discretionary orders.
+  const deliveries = new Map<number, typeof contracts.active>();
+  for (const d of contracts.active) {
+    const stage =
+      depth(d.item) * 4 +
+      (g.companies[d.seller]?.channel === "卸売" ||
+      (!all[d.seller].output.has(d.item) &&
+        all[d.seller].state.units.some(
+          (u) => u.task?.role === 2 && u.task.buy && u.task.item === d.item,
+        ))
+        ? 3
+        : 2);
+    const scheduled = deliveries.get(stage) ?? [];
+    scheduled.push(d);
+    deliveries.set(stage, scheduled);
+  }
   // Rotate procurement priority so late entrants also get a chance at scarce inputs.
   for (const [stage, phase] of phases.entries()) {
+    for (const d of deliveries.get(stage) ?? []) contracts.fulfill(d);
     const start =
       g.industrial && stage % 4 === 0 && stage > 0 && phase.length
         ? Math.floor(((((week * 0.61803398875) % 1) + 1) % 1) * phase.length)

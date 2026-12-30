@@ -48,6 +48,7 @@ export type Task = { label: string; item?: number } & (
       company: number;
       buy: boolean;
       count: number;
+      contractId?: number;
       margin?: number;
       credit?: boolean;
     }

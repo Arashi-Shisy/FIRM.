@@ -1,3 +1,4 @@
+import { operatingCost, recordUse, retail } from "./facilities";
 import { awareness, fame } from "./publicity";
 import { relationKey } from "./indexes";
 import { productionPlan, purchaseRoom } from "./planning";
@@ -7,7 +8,6 @@ import { A, carrying, liabilities, sell, playerPost } from "./accounting";
 import { indexFor } from "./indexes";
 import {
   materials,
-  skill,
   groups,
   motorId,
   motor,
@@ -118,11 +118,11 @@ export function upgradeMarkets(g: Game) {
 }
 function baseCost(g: Game, id: number): number {
   const p = g.items[id];
-  if (p.mat && !p.component) return 2;
+  if (p.mat && !p.component) return operatingCost(p);
   return materials(p).reduce(
     (sum, m) =>
       sum + m.count * (g.economy.markets[m.id]?.average ?? g.items[m.id].price),
-    1,
+    operatingCost(p),
   );
 }
 function pressure(m?: Market) {
@@ -228,18 +228,22 @@ export function negotiate(
       0.03 * Math.min(1, volume / seller.capacity) +
       0.001 * (seller.quality - 60));
   const sellPrice = (ask * 0.35 + bid * 0.65) * (1 + leverage);
+  // A factory quote excludes the retail channel's handling margin.
+  const wholesale = p.mat
+    ? buyPrice
+    : Math.max(baseCost(g, id), buyPrice * 0.86);
   const floor =
     p.mat && t.buy && g.worldSize ? (p.component ? baseCost(g, id) + 2 : 4) : 1;
   const price = Math.max(
     Math.round(floor),
-    Math.round(t.buy ? buyPrice : sellPrice),
+    Math.round(t.buy ? wholesale : sellPrice),
   );
   let capacity = seller.capacity;
   if (!t.buy) {
     const buyer = peer?.state ?? firmState(g, t.company, week);
     capacity = purchaseRoom(
       buyer,
-      peer?.plan ?? productionPlan(buyer),
+      peer?.plan ?? productionPlan(buyer, buyer.economy.contracts, t.company),
       id,
       price,
     );
@@ -373,7 +377,12 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       if (!u.ids.length || !t) continue;
       if (t.role !== 3) continue;
       revenues.set(u, 0);
-      const cap = 3 + Math.floor(skill(a, u) / 12);
+      const cap = (c.plan ??= productionPlan(a)).shops.get(u) ?? 0;
+      if (!cap) {
+        revenues.delete(u);
+        u.status = "店舗能力不足";
+        continue;
+      }
       const items = [...new Set(t.list)].filter(
         (i) => a.items[i].life?.salesEnd == null,
       );
@@ -438,6 +447,7 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
             bySegment: [0, 0, 0, 0],
             settle: (sold) => {
               sell(a, x, sold, sold * price, false, ref ?? null);
+              if (sold) recordUse(a.book!, retail, sold);
               revenues.set(u, revenues.get(u)! + sold * price);
             },
           });

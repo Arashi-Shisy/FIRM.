@@ -46,6 +46,11 @@ export function incorporate(g: Game) {
   invalidateIndex(g);
   const next = home + count;
   if (g.controlledId === home) g.controlledId = next;
+  for (const d of e.contracts) {
+    if (d.buyer === home) d.buyer = next;
+    if (d.seller === home) d.seller = next;
+    if (d.owner === home) d.owner = next;
+  }
   for (const p of e.profiles)
     for (const a of p.assignments) if (a.company === home) a.company = next;
   function move(p: Item) {

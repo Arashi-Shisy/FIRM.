@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
     "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node tests/slots.browser.js",
+    "test:strategies": "node --import tsx tests/strategies.sim.js",
     "test:world": "node --import tsx tests/world.sim.js",
     "test:scale": "node --import tsx tests/scale.browser.js"
   },

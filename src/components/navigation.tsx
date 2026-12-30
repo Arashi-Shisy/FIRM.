@@ -9,6 +9,7 @@ import {
 
 export type ViewMemory = Map<string, unknown>;
 export type Destination =
+  | "contracts"
   | "finance"
   | "bank"
   | "hire"
@@ -19,6 +20,7 @@ export type Destination =
   | "units"
   | "latest";
 const shortcuts: Record<Destination, [number, Record<string, unknown>]> = {
+  contracts: [4, { pane: 3 }],
   finance: [5, { pane: 0 }],
   bank: [5, { pane: 1 }],
   hire: [1, { peopleView: 1, peopleTab: 0 }],

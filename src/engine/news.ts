@@ -198,11 +198,36 @@ function personnel(
   });
 }
 export function commandNews(prev: Game, g: Game, c: Command) {
-  if (!["ipo", "hire", "person", "group", "product"].includes(c.type)) return g;
+  const investment =
+    c.type === "invest" ||
+    ((c.type === "assign" || c.type === "editTask") && c.install);
+  if (
+    !investment &&
+    !["ipo", "hire", "person", "group", "product"].includes(c.type)
+  )
+    return g;
   const { add, commit, me, categories } = editor(g);
   const name = companyName(g, me),
     companies = [me],
     internal = me;
+  if (investment) {
+    const b = g.economy.firms[me]?.book ?? g.book!;
+    const lot = b.equipment.at(-1)!;
+    const key = lot[2]?.key ?? "生産設備";
+    add({
+      key: "plant:" + me + "/" + g.week + "/" + b.equipment.length,
+      section: "企業",
+      companies,
+      importance: 3,
+      title: name + "、" + key + "に投資",
+      body:
+        key +
+        "を" +
+        lot[0] +
+        "万円で取得。" +
+        (lot[2] ? "週" + lot[2].capacity + "個の処理能力を追加。" : ""),
+    });
+  }
   if (c.type === "ipo") {
     const x = g.economy.exchange![me];
     add({
@@ -293,6 +318,44 @@ export function weeklyNews(g: Game, staff: Int32Array) {
   const { add, me } = edition;
   const week = g.week - 1;
   const e = g.economy;
+  for (const d of e.contracts) {
+    const signed = d.start === week,
+      expired = d.end === week;
+    if ((!signed && !expired) || (d.owner !== me && d.count * d.price < 100))
+      continue;
+    const parties = companyName(g, d.seller) + "・" + companyName(g, d.buyer);
+    add({
+      key: "contract:" + d.id + "/" + week,
+      section: "企業",
+      companies: [d.seller, d.buyer],
+      market: d.item,
+      ...(d.seller === g.companies.length && g.items[d.sku].own
+        ? { product: { company: d.seller, sku: d.sku } }
+        : {}),
+      importance: d.owner === me ? 3 : 2,
+      title:
+        parties +
+        "、" +
+        g.items[d.item].name +
+        "の継続契約" +
+        (signed ? "成立" : "満了"),
+      body:
+        "週" +
+        d.count +
+        "個、" +
+        d.term +
+        "週間。" +
+        (expired
+          ? "履行 " +
+            d.delivered +
+            " / " +
+            d.due +
+            "個、取引総額" +
+            d.amount +
+            "万円。"
+          : "第" + d.end + "週まで供給予定。"),
+    });
+  }
   for (const [id, from] of staff.entries()) {
     if (from < 0) continue;
     const a = e.profiles[id],

@@ -32,7 +32,14 @@ function audit(g) {
       b.balance[A.Inventory],
       inv.reduce((n, p) => n + carrying(p), 0),
     );
-    assert.ok(b.equipment.length <= 5 && b.balance[A.Cash] >= 0);
+    assert.ok(b.balance[A.Cash] >= 0);
+    assert.equal(
+      b.balance[A.Plant],
+      b.equipment.reduce((n, [v]) => n + v, 0),
+    );
+    for (const [v, left, s] of b.equipment)
+      assert.ok(v >= 0 && left >= 0 && s.used <= s.capacity);
+    assert.ok(b.equipment.length <= Math.max(1, f.business.units.length) * 3);
     for (const p of inv) {
       assert.ok(Number.isInteger(p.qty ?? 0) && (p.qty ?? 0) >= 0);
       assert.ok(
@@ -109,6 +116,11 @@ for (const companies of [20, 300, 500]) {
       policy: count("経営方針"),
       investments: count("増設"),
       growth: count("へ成長"),
+      demand: g.economy.markets.reduce((n, m) => n + m.demand, 0),
+      supply: g.economy.markets.reduce((n, m) => n + m.supply, 0),
+      contracts: g.economy.contracts.filter((d) => d.status === "active")
+        .length,
+      cash: firms.reduce((n, f) => n + f.book.balance[A.Cash], 0),
     };
     console.log(JSON.stringify(result));
     if (companies === 500) {

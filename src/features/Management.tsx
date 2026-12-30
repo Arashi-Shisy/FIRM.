@@ -1,7 +1,8 @@
 import { itemAt } from "../engine/lifecycle";
 import { awareness, fame, releases } from "../engine/publicity";
 import { Recruitment } from "./Recruitment";
-import { equipmentFor } from "../engine/planning";
+import { facility, retail, operatingCost } from "../engine/facilities";
+import { InvestmentChoice } from "./TradeAssets";
 import { CompanyLink } from "./Connections";
 import {
   forecast,
@@ -34,7 +35,7 @@ function ids(f: FormData) {
   return f.getAll("ids").map(Number);
 }
 function Pick({ step }: { step: Step }) {
-  const { g, open } = useGame();
+  const { g, open, go } = useGame();
   const pool = g.units
     .map((u, i) => ({ u, i }))
     .filter(({ u }) => u.role === step.role);
@@ -117,26 +118,40 @@ function Pick({ step }: { step: Step }) {
                 <b>{u.name}</b>
                 <small>{u.task?.label}</small>
               </div>
-              {step.test(u.task!) &&
-                u.task &&
-                u.task.role !== 4 &&
-                !(u.task.role === 0 && u.task.done) && (
-                  <button
-                    type="button"
-                    onClick={() => open({ kind: "task", index: i })}
-                  >
-                    割当編集
-                  </button>
-                )}
-              {step.test(u.task!) ? (
+              {u.task?.role === 2 && u.task.contractId ? (
                 <button
                   type="button"
-                  onClick={() => open({ kind: "release", index: i })}
+                  onClick={() => {
+                    open(null);
+                    go("contracts");
+                  }}
                 >
-                  解除
+                  契約一覧
                 </button>
               ) : (
-                <small>他の工程</small>
+                <>
+                  {step.test(u.task!) &&
+                    u.task &&
+                    u.task.role !== 4 &&
+                    !(u.task.role === 0 && u.task.done) && (
+                      <button
+                        type="button"
+                        onClick={() => open({ kind: "task", index: i })}
+                      >
+                        割当編集
+                      </button>
+                    )}
+                  {step.test(u.task!) ? (
+                    <button
+                      type="button"
+                      onClick={() => open({ kind: "release", index: i })}
+                    >
+                      解除
+                    </button>
+                  ) : (
+                    <small>他の工程</small>
+                  )}
+                </>
               )}
             </div>
           ))}
@@ -285,6 +300,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     unit = g.units[index],
     role = unit.role;
   const current = unit.task;
+  const [term, changeTerm] = useState(0);
+  const [limit, cap] = useState(
+    current?.role === 1 ? current.target : undefined,
+  );
   const trade = current?.role === 2 ? current : undefined;
   const store = current?.role === 3 ? current : undefined;
   const [storeRate, setStoreRate] = useState(String(store?.rate ?? 130));
@@ -356,7 +375,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     if (role === 1)
       return (p.mat || p.own) &&
         (!step || (items[step.target].mat ? i === step.target : matches(i)))
-        ? p.name + " ← " + (p.mat && !p.component ? "2 万円" : bill(p))
+        ? p.name +
+            " ← " +
+            (p.mat && !p.component ? money(operatingCost(p)) : bill(p))
         : null;
     if (role === 2)
       return (step && buy ? i === step.target : matches(i)) && !(buy && p.own)
@@ -512,7 +533,16 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       submit={(f) => {
         const task = build(f);
         if (step && !step.test(task)) throw Error("工程と割当が一致しません");
-        dispatch({ type: current ? "editTask" : "assign", task, index });
+        const size = f.get("install");
+        dispatch({
+          type: current ? "editTask" : "assign",
+          task,
+          index,
+          ...(size === "small" || size === "large" ? { install: size } : {}),
+          ...(role === 2 && term
+            ? { terms: { term, price: Number(f.get("price")) } }
+            : {}),
+        });
         open(null);
       }}
     >
@@ -656,6 +686,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             設定週産上限（個/週）
             <input
               name="target"
+              onChange={(e) =>
+                cap(e.target.value ? +e.target.value : undefined)
+              }
               type="number"
               min="0"
               max="999"
@@ -678,19 +711,21 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             生産時点の全社在庫が目標に届くまで補充します。0で休止、空欄で自動に戻ります。
           </p>
           {p && (
-            <p>
-              保有設備 {g.book?.equipment.length ?? 0}台 ・ 自動割当{" "}
-              {equipmentFor(g, unit).get(unit) ?? 0}台（分配順による）
-              <br />
-              生産数量倍率（基準100%） {Math.round((p.efficiency ?? 1) * 100)}
-              %　材料充足時{" "}
-              {throughput(
-                p,
-                skill(g, unit),
-                equipmentFor(g, unit).get(unit) ?? 0,
-              )}{" "}
-              個 / 週
-            </p>
+            <>
+              <p>
+                生産数量倍率 {Math.round((p.efficiency ?? 1) * 100)}%　人員上限{" "}
+                {throughput(p, skill(g, unit), 0)}個/週 ・ 操業費{" "}
+                {money(operatingCost(p))}/個
+              </p>
+              <InvestmentChoice
+                name={facility(p)}
+                unit={unit}
+                load={Math.min(
+                  limit ?? Infinity,
+                  throughput(p, skill(g, unit), 0),
+                )}
+              />
+            </>
           )}
         </>
       )}
@@ -709,6 +744,41 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             }}
           />
           {itemSelect("品目")}
+          <label>
+            取引方式
+            <select
+              name="term"
+              value={term}
+              onChange={(e) => changeTerm(+e.target.value)}
+            >
+              <option value="0">スポット（毎週交渉）</option>
+              {[13, 26, 52].map((n) => (
+                <option value={n} key={n}>
+                  継続契約 ・ {n}週
+                </option>
+              ))}
+            </select>
+          </label>
+          {term > 0 && (
+            <>
+              <label>
+                提示単価（万円/個）
+                <input
+                  key={item + "/" + company + "/" + buy}
+                  name="price"
+                  type="number"
+                  min={1}
+                  max={99999}
+                  required
+                  defaultValue={deal?.price}
+                />
+              </label>
+              <p>
+                回答は翌週〜翌々週の決算時。回答と更新は「市場情報 →
+                契約一覧」で確認できます。成立後は営業担当が自動履行します。
+              </p>
+            </>
+          )}
           <label>
             決済条件
             <select
@@ -759,7 +829,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             </div>
           )}
           <label>
-            希望取引上限（個/週）
+            {term ? "契約数量" : "希望取引上限"}（個/週）
             <input
               name="count"
               required
@@ -770,7 +840,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               onChange={(e) => setCount(+e.target.value)}
             />
           </label>
-          {!buy && (
+          {!buy && !term && (
             <label>
               希望上乗せ率（原価比%・交渉により変動）
               <input
@@ -819,6 +889,11 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       {role === 3 && (
         <>
           <Field label="店舗名" initial={store?.name} />
+          <InvestmentChoice
+            name={retail}
+            unit={unit}
+            load={3 + Math.floor(skill(g, unit) / 12)}
+          />
           <label>
             店舗価格倍率（基準価格と原価の高い方に対する %）
             <input

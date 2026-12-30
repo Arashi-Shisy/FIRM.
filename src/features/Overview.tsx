@@ -10,14 +10,16 @@ import { Chart, Panel, useGame, money } from "../components/ui";
 import { Delta, Mix, Crest } from "../components/Visual";
 import type { Unit } from "../engine";
 export const important = (s: string) =>
-  /入社|辞退|交渉終了|不足|なし|完了|不成立|退職|転職|独立|引退|満了|流出|上場/.test(
+  /入社|辞退|交渉終了|不足|なし|完了|不成立|退職|転職|独立|引退|満了|対案|契約成立|流出|上場/.test(
     s,
   );
 export function state(u: Unit) {
   return !u.ids.length || /不足|なし|不成立/.test(u.status ?? "")
     ? 2
     : !u.task ||
-        /次週から|休止|在庫充足|待機|終了済み/.test(u.status ?? "") ||
+        /次週から|休止|対案|満了|不一致|在庫充足|待機|終了済み/.test(
+          u.status ?? "",
+        ) ||
         (u.task.role === 4 && !!u.task.campaign?.result) ||
         (u.task.role === 1 && (u.task.target === 0 || u.task.stock === 0)) ||
         (u.task.role === 0 && u.task.done) ||

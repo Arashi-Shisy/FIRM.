@@ -140,6 +140,35 @@ export function briefing(g: Game): Brief[] {
       continue;
     list.push(story(a));
   }
+  const pending = g.economy.contracts?.findLast(
+    (d) =>
+      d.owner === g.companies.length &&
+      ["counter", "expired", "rejected"].includes(d.status),
+  );
+  if (pending) {
+    const partner =
+      g.companies[
+        pending.buyer === pending.owner ? pending.seller : pending.buyer
+      ].name;
+    const item = g.items[pending.item].name;
+    const detail =
+      pending.status === "counter"
+        ? "先方から週" +
+          pending.count +
+          "個、単価" +
+          yen(pending.price) +
+          "の対案が届きました。"
+        : pending.status === "expired"
+          ? "契約が満了しました。更新条件をご確認ください。"
+          : "今回は合意に至りませんでした。" + pending.reason + "。";
+    list.push({
+      label: "契約",
+      score: 84,
+      mood: "serious",
+      text: partner + "との" + item + "のお取引です。" + detail,
+      action: ["契約一覧へ", "contracts"],
+    });
+  }
   const limited = g.units.find(
     (u) =>
       u.task?.role === 2 &&

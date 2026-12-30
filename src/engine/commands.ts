@@ -1,3 +1,5 @@
+import { propose, respond, type Response, type Terms, live } from "./contracts";
+import { install, dispose, fitOpening, keyFor } from "./facilities";
 import { restoreTechnology } from "./design";
 import { migratePlans, recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
@@ -67,6 +69,11 @@ export function assign(g: Game, u: Unit, t: Task) {
   if (t.role === 2 && !canTrade(g, t.item, t.company, !!t.buy))
     throw Error("この取引先は指定された品目を取り扱っていません");
   if (
+    t.role === 2 &&
+    (!Number.isInteger(t.count) || t.count < 1 || t.count > 999)
+  )
+    throw Error("週次数量は1〜999個です");
+  if (
     t.role === 0 &&
     !g.items[t.item].own &&
     (!t.name ||
@@ -95,7 +102,9 @@ export function assign(g: Game, u: Unit, t: Task) {
 }
 type LocalCommand =
   | Strategy
-  | { type: "invest" }
+  | Response
+  | { type: "invest"; key?: string; large?: boolean }
+  | { type: "dispose"; key: string; large?: boolean }
   | {
       type: "hire";
       id: number;
@@ -116,8 +125,20 @@ type LocalCommand =
       role: Role;
       ids: number[];
     }
-  | { type: "editTask"; index: number; task: Task }
-  | { type: "assign"; index: number; task: Task }
+  | {
+      type: "editTask";
+      index: number;
+      task: Task;
+      terms?: Terms;
+      install?: "small" | "large";
+    }
+  | {
+      type: "assign";
+      index: number;
+      task: Task;
+      terms?: Terms;
+      install?: "small" | "large";
+    }
   | { type: "deleteTeam"; index: number }
   | { type: "release"; index: number };
 function relocate(
@@ -233,6 +254,8 @@ function executeCommand(state: Game, c: Command): Game {
     economy: {
       ...state.economy,
       firms,
+      contracts: e.contracts,
+      sequence: e.sequence,
       profiles: e.profiles,
     },
   };
@@ -266,7 +289,27 @@ function applyLocal(state: Game, c: LocalCommand): Game {
     }
   }
   if (g.book?.failed) throw Error("倒産した会社は操作できません");
-  if (c.type === "bank" || c.type === "invest")
+  if (c.type === "respond" || ("terms" in c && c.terms))
+    g.economy.contracts = structuredClone(state.economy.contracts);
+  if (
+    "index" in c &&
+    ["release", "deleteTeam", "editTask"].includes(c.type) &&
+    c.index != null
+  ) {
+    const t = g.units[c.index]?.task ?? g.units[c.index]?.vacancy;
+    if (
+      t?.role === 2 &&
+      t.contractId &&
+      g.economy.contracts.some((d) => d.id === t.contractId && live(d))
+    )
+      throw Error("商談・履行中です。契約一覧を確認してください");
+  }
+  if (
+    c.type === "bank" ||
+    c.type === "invest" ||
+    c.type === "dispose" ||
+    ("install" in c && c.install)
+  )
     g.book = structuredClone(state.book ?? playerBook(state));
   switch (c.type) {
     case "hire": {
@@ -310,9 +353,16 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       break;
     }
     case "invest": {
-      buyEquipment(g);
+      if (c.key !== undefined) install(g, c.key, c.large);
+      else buyEquipment(g);
       break;
     }
+    case "dispose":
+      dispose(g, c.key, c.large);
+      break;
+    case "respond":
+      respond(g, c);
+      break;
     case "product":
       g.items = state.items.slice();
       strategy(g, c);
@@ -441,6 +491,14 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       });
     }
   }
+  if (c.type === "assign" || c.type === "editTask") {
+    const u = g.units[c.index];
+    if (c.task.role === 2 && c.task.contractId != null)
+      throw Error("契約一覧から操作してください");
+    if (c.terms) propose(g, u, c.terms);
+    const key = keyFor(g, u.task);
+    if (key && c.install) install(g, key, c.install === "large");
+  }
   return g;
 }
 export function restore(value: unknown): Game {
@@ -459,7 +517,10 @@ export function restore(value: unknown): Game {
   }
   if (!g.economy) {
     upgradeCatalog(g);
-    return initialize(g);
+    const loaded = initialize(g);
+    loaded.book ??= playerBook(loaded);
+    fitOpening(loaded);
+    return loaded;
   }
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
   upgradeMarkets(g);
@@ -484,6 +545,15 @@ export function restore(value: unknown): Game {
   }
   initializeBusinesses(g);
   initializeStocks(g);
+  const legacy = !g.economy.contracts;
+  g.economy.contracts ??= [];
+  if (legacy || g.book?.equipment.some((x) => !x[2])) {
+    g.book ??= playerBook(g);
+    fitOpening(g);
+  }
+  for (const [i, f] of g.economy.firms.entries())
+    if (legacy || f.book.equipment.some((x) => !x[2]))
+      fitOpening(firmState(g, i));
   migrateLife(g);
   migratePlans(g.units);
   for (const f of g.economy.firms)

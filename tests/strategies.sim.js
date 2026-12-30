@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { world, advance, apply, restore, skill } from "../src/engine/index.ts";
+import { offers } from "../src/engine/partners.ts";
+import { A } from "../src/engine/accounting.ts";
+import { holdings } from "../src/engine/facilities.ts";
+
+function simulate(initial, mode, volume) {
+  let g = restore(initial);
+  const start = g.cash,
+    market = 5;
+  function team(role, task) {
+    const id = g.people
+      .slice(0, 48)
+      .map((p, i) => [i, p.skills[role]])
+      .filter(([i]) => !g.people[i].hired)
+      .sort((a, b) => b[1] - a[1])[0][0];
+    g = apply(g, { type: "hire", id, job: role, salary: 8 });
+    const index = g.units.length;
+    g = apply(g, { type: "team", role, name: "担当" + index, ids: [id] });
+    g = apply(g, {
+      type: "assign",
+      index,
+      task: { role, label: "担当" + index, ...task },
+      ...([1, 3].includes(role) ? { install: "small" } : {}),
+    });
+  }
+  function sales(item, buy) {
+    const q = offers(g, item, buy, 90, volume).find((x) => x.accepted);
+    if (!q) throw Error("取引候補なし");
+    team(2, { item, buy, company: q.company, count: volume, credit: true });
+  }
+  const integrated = mode === "垂直統合",
+    factory = mode === "専業メーカー";
+  if (factory || integrated)
+    team(0, { item: market, name: "試作機", effort: 1, focus: 1 });
+  else {
+    sales(market, true);
+    if (mode === "商社・卸売") sales(market, false);
+    else team(3, { name: "店舗", list: [market], rate: 130 });
+  }
+  let low = g.cash,
+    invested = 0,
+    used = 0,
+    capacity = 0,
+    payback = null;
+  for (let week = 1; week <= 52 && !g.book?.failed; week++) {
+    if (g.units[0].task?.done) {
+      const item = g.items.length - 1;
+      g = apply(g, { type: "release", index: 0 });
+      for (const id of [0, 4])
+        if (integrated) team(1, { item: id, target: volume, stock: volume });
+        else sales(id, true);
+      team(1, { item, target: volume, stock: volume + 1 });
+      if (factory) sales(item, false);
+      else team(3, { name: "直営", list: [item], rate: 125 });
+    }
+    // Review quotes weekly, including a change of partner if demand disappears.
+    for (const [index, u] of g.units.entries()) {
+      const t = u.task;
+      if (t?.role !== 2) continue;
+      const options = offers(g, t.item, t.buy, skill(g, u), t.count).filter(
+        (x) => x.accepted,
+      );
+      const quote =
+        options.find(
+          (o) =>
+            !t.buy ||
+            Object.values(g.economy.firms[o.company].business.inventory).some(
+              (x) =>
+                (x.name === g.items[t.item].name ||
+                  x.category === g.items[t.item].name) &&
+                x.qty,
+            ),
+        ) ?? options[0];
+      if (quote && t.company !== quote.company)
+        g = apply(g, {
+          type: "editTask",
+          index,
+          task: { ...t, company: quote.company },
+        });
+    }
+    invested += g.book?.delta[A.Plant] ?? 0;
+    low = Math.min(low, g.cash);
+    advance(g);
+    low = Math.min(low, g.cash);
+    for (const a of holdings(g.book).values()) {
+      capacity += a.capacity;
+      used += a.used;
+    }
+    if (invested && g.cash >= start && payback == null) payback = week;
+  }
+  const net = g.history.reduce((n, x) => n + x.net, 0),
+    salesTotal = g.history.reduce((n, x) => n + x.sales, 0);
+  return {
+    mode,
+    net,
+    margin: salesTotal ? +((net / salesTotal) * 100).toFixed(1) : null,
+    low,
+    cash: g.cash,
+    utilization: capacity ? +((used / capacity) * 100).toFixed(1) : null,
+    invested,
+    payback,
+    survived: !g.book.failed,
+  };
+}
+const results = [];
+for (const seed of [42, 7, 2026]) {
+  const initial = world("戦略比較", seed, "fixed", { companies: 20 });
+  assert.equal(initial.cash, 1000);
+  for (const volume of [2, 7])
+    for (const mode of ["専業メーカー", "商社・卸売", "小売専業", "垂直統合"]) {
+      const row = { seed, volume, ...simulate(initial, mode, volume) };
+      results.push(row);
+      console.log(JSON.stringify(row));
+    }
+}
+for (const mode of new Set(results.map((r) => r.mode)))
+  assert.ok(
+    results.some((r) => r.mode === mode && r.survived && r.net > 0),
+    mode,
+  );

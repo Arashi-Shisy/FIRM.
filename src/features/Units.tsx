@@ -19,7 +19,7 @@ import { state } from "./Overview";
 type Source = { department: boolean; index: number };
 const size = 12;
 export function Units() {
-  const { g, open, dispatch } = useGame();
+  const { g, open, dispatch, go } = useGame();
   const groups = g.economy.groups;
   const [edit, setEdit] = useState<number>();
   const [moving, select] = useState<Source>();
@@ -123,7 +123,10 @@ export function Units() {
           {t?.role === 2 && !t.buy
             ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
             : (t?.label ?? "未割当")}
-          {t?.role === 2 && "　希望上限 週" + t.count + "個まで"}
+          {t?.role === 2 &&
+            (t.contractId
+              ? "　週" + t.count + "個"
+              : "　スポット上限 週" + t.count + "個まで")}
           {t?.role === 0 && t.project && " ・ 累計" + t.project.cost + "万円"}
         </div>
         <div className="signal" data-mode={mode}>
@@ -133,17 +136,25 @@ export function Units() {
           {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
         </div>
         <div className="stationOps">
-          <button
-            disabled={!u.ids.length}
-            className={u.task || !u.ids.length ? "" : "primary"}
-            onClick={() => open({ kind: u.task ? "release" : "task", index })}
-          >
-            {u.task ? "解除" : "割当"}
-          </button>
-          {u.task && !(u.task.role === 0 && u.task.done) && (
-            <button onClick={() => open({ kind: "task", index })}>
-              {u.task.role === 4 ? "採用状況" : "割当編集"}
-            </button>
+          {t?.role === 2 && t.contractId ? (
+            <button onClick={() => go("contracts")}>契約一覧</button>
+          ) : (
+            <>
+              <button
+                disabled={!u.ids.length}
+                className={u.task || !u.ids.length ? "" : "primary"}
+                onClick={() =>
+                  open({ kind: u.task ? "release" : "task", index })
+                }
+              >
+                {u.task ? "解除" : "割当"}
+              </button>
+              {u.task && !(u.task.role === 0 && u.task.done) && (
+                <button onClick={() => open({ kind: "task", index })}>
+                  {u.task.role === 4 ? "採用状況" : "割当編集"}
+                </button>
+              )}
+            </>
           )}
           {u.task?.role === 0 && u.task.done && (
             <button

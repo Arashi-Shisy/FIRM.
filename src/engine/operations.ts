@@ -1,3 +1,4 @@
+import { operatingCost, recordUse, facility } from "./facilities";
 import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
 import { publicize } from "./publicity";
@@ -123,14 +124,25 @@ function produce(
   planned?: number,
 ) {
   const p = g.items[t.item];
-  const cap =
+  const key = facility(p);
+  let remaining = 0;
+  for (const [, , s] of g.book?.equipment ?? [])
+    if (s?.key === key) remaining += s.capacity - s.used;
+  const cap = Math.min(
+    remaining,
     planned ??
-    Math.min(
-      throughput(p, s, 0),
-      t.target ?? Infinity,
-      Math.max(0, (t.stock ?? Infinity) - (p.qty ?? 0)),
-    );
-  if (!cap) return t.target === 0 ? "計画休止" : "在庫充足";
+      Math.min(
+        throughput(p, s, 0),
+        t.target ?? Infinity,
+        Math.max(0, (t.stock ?? Infinity) - (p.qty ?? 0)),
+      ),
+  );
+  if (!cap)
+    return t.target === 0
+      ? "計画休止"
+      : !remaining
+        ? "生産設備不足"
+        : "在庫充足";
 
   const n = Math.min(cap, capacity(g, p));
   if (!n)
@@ -141,8 +153,11 @@ function produce(
         .map((x) => x.name)
         .join("・")
     );
-  if (p.mat && !p.component && !pay(g, n * 2)) return "生産費不足";
-  let cost = p.mat && !p.component ? 2 : 0,
+  const fee = operatingCost(p);
+  if (!pay(g, n * fee)) return "操業資金不足";
+  g.book!.running = (g.book!.running ?? 0) + n * fee;
+  recordUse(g.book!, facility(p), n);
+  let cost = fee,
     quality = 0,
     parts = 0;
   for (const { id, count } of materials(p)) {

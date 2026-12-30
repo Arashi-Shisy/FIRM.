@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer, preview } from "vite";
 import assert from "node:assert/strict";
@@ -18,6 +20,10 @@ const errors = [];
 let p = await b.newPage({ viewport: { width: 1180, height: 750 } });
 p.setDefaultTimeout(15000);
 p.on("pageerror", (e) => errors.push(e.message));
+p.on("console", (m) => {
+  if (["error", "warning"].includes(m.type()))
+    console.log(m.type(), m.text().slice(0, 180));
+});
 let click = (t) =>
   p.getByRole("button", { name: t, exact: true }).first().click();
 let sel = (n, v) => p.selectOption("[name=" + n + "]", String(v));
@@ -27,6 +33,12 @@ try {
   await click("ニューゲーム");
   await p.fill("[name=name]", "テスト産業");
   await click("設立する");
+  // Finance the test's eleven immediate hires, idle pilot line and retail launch.
+  await click("財務・銀行");
+  await click("銀行・設備");
+  await click("借り入れる");
+  await p.fill("[name=amount]", "1000");
+  await click("確定");
   await click("人事・採用");
   await click("表示列");
   await p.getByLabel("管理能力", { exact: true }).check();
@@ -79,6 +91,7 @@ try {
     await click("新設");
   }
   await create("内製", 1);
+  assert.equal(await p.inputValue("[name=install]"), "small");
   await p.fill("[name=target]", "6");
   await p.fill("[name=stock]", "12");
   if ((await p.inputValue("[name=item]")) !== "4")
@@ -128,6 +141,9 @@ try {
   };
   await editPurchase();
   const supplier = await p.inputValue("[name=company]");
+  await sel("term", 13);
+  assert.ok(+(await p.inputValue("[name=price]")) > 0);
+  await sel("term", 0);
   await p.fill("[name=count]", "3");
   await click("変更を保存");
   await editPurchase();
@@ -148,6 +164,10 @@ try {
       await p.fill("[name=budget]", "6");
       await p.fill("[name=duration]", "4");
     }
+    if (text === "法人向け卸売") {
+      await sel("term", 26);
+      await p.fill("[name=count]", "3");
+    }
     if (text === "店舗") await p.fill("[name=name]", "東京店");
     else if (
       text !== "企業広告" &&
@@ -161,6 +181,14 @@ try {
   await click("サプライチェーン");
   assert.equal(await p.locator(".worker").count(), 8);
   await p.waitForSelector(".chain svg g path");
+  await click("契約一覧");
+  await p.getByText("商談中", { exact: true }).first().waitFor();
+  assert.match(await p.title(), /FIRM/i);
+  assert.ok(p.url().startsWith(server.resolvedUrls.local[0]));
+  assert.equal(await p.locator("vite-error-overlay").count(), 0);
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: join(tmpdir(), "firm-contract.png") });
+  await click("サプライチェーン");
   await p.waitForSelector("header button:not([disabled])");
   await click("財務・銀行");
   await click("開発・広報");
@@ -180,6 +208,10 @@ try {
   await p.getByLabel("集計単位").selectOption("52");
   await p.getByText("ROIC (%)", { exact: true }).first().waitFor();
   await click("銀行・設備");
+  await p
+    .getByText(/前週操業費/)
+    .first()
+    .waitFor();
   await click("資本政策へ");
   await p.getByText("上場条件").first().waitFor();
   await click("財務・銀行");
@@ -206,8 +238,8 @@ try {
     request.onsuccess = () => {
       const saves = request.result.map((x) => JSON.parse(x));
       if (saves.length !== 2) throw Error("オート・手動枠が必要です");
-      const state = saves.find((g) => g.debt === 100);
-      if (!state || saves.every((g) => g.debt === 100))
+      const state = saves.find((g) => g.debt === 1100);
+      if (!state || saves.every((g) => g.debt === 1100))
         throw Error("借入は手動枠のみ");
       delete state.seed;
       for (const unit of state.units) if (unit.task) delete unit.task.role;
@@ -234,7 +266,7 @@ try {
     .waitFor();
   await click("財務・銀行");
   await click("銀行・設備");
-  assert.match(await p.innerText("main"), /借入残高\s+100 万円/);
+  assert.match(await p.innerText("main"), /借入残高\s+1,100 万円/);
   for (const name of [
     "組織",
     "製品・在庫",
@@ -253,6 +285,12 @@ try {
     }
   }
   await sel("chainProduct", 150);
+  if (process.env.QA_SHOTS) {
+    await p.screenshot({ path: join(tmpdir(), "firm-assets.png") });
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.screenshot({ path: join(tmpdir(), "firm-narrow.png") });
+    await p.setViewportSize({ width: 1180, height: 844 });
+  }
   assert.equal(await p.locator(".worker").count(), 8);
   await p.locator(".worker button.entity").first().click();
   await p.locator("dialog .portrait").first().click();
@@ -271,6 +309,16 @@ try {
   assert.equal(await p.inputValue("[name=chainProduct]"), "150");
   await click("Arc One");
   await p.getByRole("dialog").getByText("現在の製品ステータス").waitFor();
+  const detail = p.getByRole("dialog");
+  await detail.getByText(/内製と外部調達/).waitFor();
+  await detail.getByLabel(/試算数量/).fill("4");
+  await detail.getByRole("button", { name: /＋10個.*104 万円で取得/ }).click();
+  await detail
+    .getByText(/週 20個/)
+    .first()
+    .waitFor();
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: join(tmpdir(), "firm-cost.png") });
   await click("×");
   assert.equal(await p.inputValue("[name=chainProduct]"), "150");
   await click("製品・在庫");

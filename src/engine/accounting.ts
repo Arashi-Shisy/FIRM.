@@ -1,4 +1,4 @@
-import { productionPlan } from "./planning";
+import { facility, upkeep, type Facility } from "./facilities";
 import { removeLots, type Ref, type Origin } from "./lifecycle";
 import type { Game, Item } from "./types";
 
@@ -29,6 +29,7 @@ export enum A {
   Treasury,
   Gain,
   Income,
+  Disposal,
   Count,
 }
 export interface Book {
@@ -37,7 +38,8 @@ export interface Book {
   // Rows contain movements followed by the first and last included week.
   weeks: number[][];
   quarters: number[][];
-  equipment: [number, number][];
+  equipment: Facility[];
+  running?: number;
   stock: Record<number, [number, number]>;
   failed?: number;
 }
@@ -99,9 +101,7 @@ export function cashPlan(g: Game) {
   const interest = Math.ceil(
     (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
   );
-  const maintenance = g.book?.equipment.length
-    ? productionPlan(g).maintenance
-    : 0;
+  const maintenance = upkeep(g.book);
   const receivable = g.book?.balance[A.Receivable] ?? 0;
   const payable = 0 - (g.book?.balance[A.Payable] ?? 0);
   return {
@@ -122,6 +122,14 @@ export function buyEquipment(g: Game) {
   if (g.cash < 260 || b.equipment.length >= 5)
     throw Error("資金不足または設備上限です");
   invest(b, 260);
+  b.equipment.at(-1)![2] = {
+    key: facility(g.items[0]),
+    capacity: 30,
+    cost: 260,
+    life: 260,
+    fee: 2,
+    used: 0,
+  };
   g.cash = b.balance[A.Cash];
 }
 export function invest(b: Book, amount: number) {
@@ -177,7 +185,8 @@ export function earnings(v: number[]) {
     v[A.Depreciation] -
     v[A.Admin] -
     v[A.Loss];
-  const ordinary = operating - v[A.Interest] - v[A.Gain] - v[A.Income];
+  const ordinary =
+    operating - v[A.Interest] - v[A.Gain] - v[A.Income] - v[A.Disposal];
   return { sales, gross, operating, ordinary, net: ordinary - v[A.Tax] };
 }
 
@@ -202,12 +211,17 @@ function append(
 }
 export function closeBook(b: Book, week: number) {
   for (const lot of b.equipment) {
-    const charge = Math.round(lot[0] / lot[1]);
+    if (!lot[1]) continue;
+    const s = lot[2];
+    const charge =
+      s && s.life !== 260
+        ? lot[0] - Math.round((s.cost * (lot[1] - 1)) / s.life)
+        : Math.round(lot[0] / lot[1]);
     post(b, A.Depreciation, A.Plant, charge);
     lot[0] -= charge;
     lot[1]--;
   }
-  b.equipment = b.equipment.filter((x) => x[1] > 0);
+  b.equipment = b.equipment.filter((x) => x[1] > 0 || !!x[2]);
   const tax = Math.max(0, Math.floor(earnings(b.delta).ordinary * 0.2));
   post(b, A.Tax, A.Cash, tax);
   return finish(b, week);
@@ -234,7 +248,7 @@ function finish(b: Book, week: number) {
   append(b.quarters, b.delta, week, 13, Infinity);
   b.balance[A.Retained] += b.delta[A.Dividend] - result.net;
   b.balance.fill(0, A.Sales, A.Securities);
-  b.balance[A.Gain] = b.balance[A.Income] = 0;
+  b.balance[A.Gain] = b.balance[A.Income] = b.balance[A.Disposal] = 0;
   b.delta = zeros();
   if (b.balance.reduce((a, v) => a + v, 0) !== 0 || b.balance[A.Inventory] < 0)
     throw Error("貸借残高の不一致");
@@ -255,7 +269,7 @@ export function statements(b: Book, span: Period, current?: number) {
   if (current != null)
     balance[A.Retained] += b.delta[A.Dividend] - earnings(b.delta).net;
   balance.fill(0, A.Sales, A.Securities);
-  balance[A.Gain] = balance[A.Income] = 0;
+  balance[A.Gain] = balance[A.Income] = balance[A.Disposal] = 0;
   const reports = rows.reverse().map((d) => {
     const first = d[A.Count],
       last = d[A.Count + 1];
@@ -269,6 +283,7 @@ export function statements(b: Book, span: Period, current?: number) {
     const operatingCF =
       pl.net +
       d[A.Gain] +
+      d[A.Disposal] +
       d[A.Income] +
       d[A.Depreciation] -
       d[A.Receivable] -
@@ -281,6 +296,7 @@ export function statements(b: Book, span: Period, current?: number) {
       d[A.Depreciation] -
       d[A.Securities] -
       d[A.Gain] -
+      d[A.Disposal] -
       d[A.Income];
     const financingCF =
       0 -

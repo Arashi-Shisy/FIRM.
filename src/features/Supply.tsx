@@ -1,3 +1,4 @@
+import { ChainAssets } from "./TradeAssets";
 import { useView } from "../components/navigation";
 import { UnitLink, CompanyLink } from "./Connections";
 import { PersonLink } from "./Personnel";
@@ -193,6 +194,7 @@ export function Supply({
             {qty < count ? "・不足 " + (count - qty) : ""}
           </span>
         </h3>
+        <ChainAssets id={id} />
         {items[id].component && (
           <article>
             内製に必要な素材
@@ -245,6 +247,7 @@ export function Supply({
         <Boxes />
         {items[target].name}
       </h3>
+      <ChainAssets id={target} />
       {crew("開発・改良", 0, dev)}
       {crew("製品生産", 1, (t) => t.role === 1 && matches(t.item))}
       <article>
@@ -293,6 +296,7 @@ export function Supply({
           <Store />
           消費者向け店頭販売
         </h3>
+        <ChainAssets />
         {crew("店舗 / 小売", 3, (t) => t.role === 3 && t.list.some(matches))}
       </section>
       <section>
@@ -357,6 +361,7 @@ export function Supply({
             )}
           </select>
         </label>
+        <button onClick={() => go("contracts")}>契約一覧</button>
         <button onClick={() => go("units")}>
           <Boxes />
           組織へ

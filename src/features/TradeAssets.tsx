@@ -1,0 +1,432 @@
+import { useState } from "react";
+import { Panel, Modal, Table, money, useGame } from "../components/ui";
+import { Directory } from "../components/Directory";
+import { CompanyLink } from "./Connections";
+import { A, earnings } from "../engine/accounting";
+import { offers } from "../engine/partners";
+import { productionPlan } from "../engine/planning";
+import { inputQty, type Unit } from "../engine";
+import {
+  facility,
+  retail,
+  holdings,
+  requirement,
+  packageFor,
+  estimate,
+  upkeep,
+} from "../engine/facilities";
+import { rateOf, type Contract } from "../engine/contracts";
+
+export function InvestmentChoice({
+  name,
+  unit,
+  load,
+}: {
+  name: string;
+  unit: Unit;
+  load: number;
+}) {
+  const { g } = useGame();
+  const owned = holdings(g.book).get(name)?.capacity ?? 0;
+  const gap = Math.max(0, requirement(g, name, unit) + load - owned);
+  return (
+    <label>
+      {name}　保有 {owned}個/週 ・ 全社不足 {gap}個/週
+      {gap > 0 && (
+        <small>
+          小規模で不足分を補う場合{" "}
+          {money(Math.ceil(gap / 10) * packageFor(name).cost)}
+        </small>
+      )}
+      <select key={name} name="install" defaultValue={owned ? "" : "small"}>
+        <option value="">追加なし{!owned ? "（設備取得まで休止）" : ""}</option>
+        {[false, true].map((large) => {
+          const s = packageFor(name, large);
+          return (
+            <option key={s.capacity} value={large ? "large" : "small"}>
+              同時取得 ＋{s.capacity}個/週 ・ {money(s.cost)} ・ 維持 {s.fee}
+              万円/週
+            </option>
+          );
+        })}
+      </select>
+    </label>
+  );
+}
+function Purchase({ name }: { name: string }) {
+  const { g, dispatch } = useGame();
+  const owned = holdings(g.book).get(name);
+  const gap = Math.max(0, requirement(g, name) - (owned?.capacity ?? 0));
+  return (
+    <>
+      <p>
+        <b>{name}</b>　週 {owned?.capacity ?? 0}個 ・ 不足 {gap}個
+      </p>
+      {[false, true].map((large) => {
+        const s = packageFor(name, large);
+        return (
+          <p key={s.capacity}>
+            <button
+              type="button"
+              disabled={
+                !!g.book?.failed ||
+                g.cash < s.cost ||
+                (owned?.capacity ?? 0) + s.capacity > 999
+              }
+              onClick={() => dispatch({ type: "invest", key: name, large })}
+            >
+              ＋{s.capacity}個/週　{money(s.cost)}で取得
+            </button>
+            　維持 {s.fee}万円/週 ・ {s.life}週償却
+          </p>
+        );
+      })}
+    </>
+  );
+}
+export function ChainAssets({ id }: { id?: number }) {
+  const { g } = useGame();
+  const name = id == null ? retail : facility(g.items[id]);
+  const pool = holdings(g.book).get(name);
+  const mine = g.companies.length;
+  const contracts = g.economy.contracts.filter(
+    (d) =>
+      (d.buyer === mine || d.seller === mine) &&
+      ["active", "pending"].includes(d.status),
+  );
+  const plan = productionPlan(g, contracts);
+  const need = id == null ? 0 : (plan.needs.get(id) ?? 0);
+  const incoming = contracts.filter((d) => d.buyer === mine && d.item === id);
+  const outgoing = contracts.filter(
+    (d) => d.seller === mine && (d.sku === id || d.item === id),
+  );
+  const total = (ds: Contract[]) => ds.reduce((n, d) => n + d.count, 0);
+  const made =
+    id == null
+      ? 0
+      : g.units.reduce(
+          (n, u) => n + (u.task?.item === id ? (plan.limits.get(u) ?? 0) : 0),
+          0,
+        );
+  const shipments =
+    id == null
+      ? 0
+      : total(outgoing) -
+        (plan.sales.has(id) &&
+        !g.units.some((u) => u.task?.role === 1 && u.task.item === id)
+          ? plan.sales.get(id)!
+          : 0);
+  const gap =
+    id == null
+      ? 0
+      : Math.max(
+          0,
+          need + shipments - inputQty(g, id) - total(incoming) - made,
+        );
+  return (
+    <article>
+      <details>
+        <summary>
+          {name}　{pool?.capacity ?? 0}個/週 ・ 投資
+        </summary>
+        <Purchase name={name} />
+      </details>
+      {id != null && (
+        <small>
+          契約 仕入 {total(incoming)} ・ 卸売 {total(outgoing)}個/週　計画不足{" "}
+          {gap}個
+        </small>
+      )}
+      {[...incoming, ...outgoing].map((d) => (
+        <div key={d.id}>
+          <CompanyLink id={d.buyer === mine ? d.seller : d.buyer} />　{d.count}
+          個/週
+        </div>
+      ))}
+    </article>
+  );
+}
+export function CostComparison({ id }: { id: number }) {
+  const { g } = useGame(),
+    p = g.items[id];
+  const base = p.own
+    ? g.items.findIndex((x) => x.name === p.category && !x.own)
+    : id;
+  const [volume, set] = useState(p.weekly?.made || 8);
+  const n = Math.max(1, volume);
+  const best = offers(g, base, true, 60, n)[0],
+    v = estimate(g, id, n);
+  return (
+    <>
+      <h3>内製と外部調達　｜　万円 / 個</h3>
+      <label>
+        試算数量（個/週）
+        <input
+          type="number"
+          min={1}
+          max={999}
+          value={volume || ""}
+          onChange={(e) =>
+            set(Math.min(999, Math.max(0, Math.floor(+e.target.value))))
+          }
+        />
+      </label>
+      <Table
+        titles="材料・操業 人件費 維持・償却 内製計 外部調達"
+        rows={[
+          [
+            v.direct.toFixed(2),
+            v.labor.toFixed(2),
+            v.fixed.toFixed(2),
+            <b>{v.total.toFixed(2)}</b>,
+            best ? (
+              <>
+                <CompanyLink id={best.company} />　{best.price}
+              </>
+            ) : (
+              "見積なし"
+            ),
+          ],
+        ]}
+      />
+      <small>
+        材料は在庫原価または市場価格。追加人員は技能60・平均賃金で試算。設備不足分は小規模投資を仮定。外部は同カテゴリの参考最安値。実際の生産には人員と材料が必要です。
+      </small>
+      <Purchase name={facility(p)} />
+      {!p.mat && <Purchase name={retail} />}
+    </>
+  );
+}
+export function AssetLedger() {
+  const { g, dispatch } = useGame(),
+    b = g.book;
+  const rows = b?.weeks.slice(-13) ?? [];
+  const cash =
+    rows.reduce((v, r) => v + earnings(r).operating + r[A.Depreciation], 0) /
+    Math.max(1, rows.length);
+  const groups = [...holdings(b)];
+  const invested = groups.reduce((n, [, a]) => n + a.cost, 0);
+  const [choice, set] = useState(retail);
+  return (
+    <>
+      <h3>設備・店舗　簿価 {money(b?.balance[A.Plant] ?? 0)}</h3>
+      <p>
+        維持費 {money(upkeep(b))}/週　前週操業費 {money(b?.running ?? 0)}
+        （在庫原価に算入）　回収目安{" "}
+        {cash > 0 && invested ? Math.ceil(invested / cash) + "週" : "—"}
+      </p>
+      <small>
+        保有分の取得額 ÷ 直近{rows.length}
+        週の全社平均（営業利益＋償却費）。遊休中も維持費がかかります。
+      </small>
+      {!!groups.length && (
+        <Table
+          titles="区分 処理能力/週 前週稼働率 簿価(万円) 維持費/週 縮小・売却"
+          rows={groups.map(([key, a]) => [
+            key,
+            a.capacity,
+            Math.round((100 * a.used) / a.capacity) + "%",
+            a.value,
+            a.fee,
+            [false, true].map((large) => {
+              const lot = b?.equipment.find(
+                (x) => x[2]?.key === key && x[2].capacity > 10 === large,
+              );
+              if (!lot) return null;
+              const price = Math.floor(lot[0] * 0.7);
+              return (
+                <button
+                  key={String(large)}
+                  disabled={!!b?.failed}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        key +
+                          "の能力を週" +
+                          lot[2]!.capacity +
+                          "個縮小し、" +
+                          money(price) +
+                          "で売却しますか？",
+                      )
+                    )
+                      dispatch({ type: "dispose", key, large });
+                  }}
+                >
+                  −{lot[2]!.capacity}個　{money(price)}
+                </button>
+              );
+            }),
+          ])}
+        />
+      )}
+      <label>
+        投資対象
+        <select value={choice} onChange={(e) => set(e.target.value)}>
+          {[...new Set([retail, ...g.items.map(facility)])].map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+      </label>
+      <Purchase name={choice} />
+    </>
+  );
+}
+const labels = {
+  talk: "商談中",
+  counter: "対案あり",
+  pending: "成立",
+  active: "履行中",
+  expired: "満了",
+  closed: "終了",
+  rejected: "拒否",
+};
+export function Contracts() {
+  const { g, dispatch, go } = useGame();
+  const [edit, set] = useState<Contract>();
+  const mine = g.companies.length;
+  const rows = g.economy.contracts
+    .filter((d) => d.buyer === mine || d.seller === mine)
+    .reverse();
+  const [message, notice] = useState("");
+  const partner = (d: Contract) => (d.buyer === mine ? d.seller : d.buyer);
+  const product = (d: Contract) =>
+    d.seller === mine
+      ? g.items[d.sku].name
+      : (g.economy.firms[d.seller].business?.inventory[d.sku]?.name ??
+        g.items[d.item].name);
+  return (
+    <Panel title="継続契約・商談">
+      {message && (
+        <article className="warn" role="alert">
+          {message}
+        </article>
+      )}
+      <article>
+        営業ユニットの仕入・卸売で期間を選ぶと、翌週〜翌々週の決算で回答が届きます。成立の翌週から自動履行します。　
+        <button onClick={() => go("units")}>組織へ</button>
+      </article>
+      {rows.length ? (
+        <Directory
+          data={rows}
+          limit={10}
+          search={(d) =>
+            g.companies[partner(d)].name + product(d) + labels[d.status]
+          }
+          titles="取引先 品目 進捗 対応 単価(万円) 個/週 決済 残期間・満了 履行率 取引額(万円) 自社売上/粗利(万円) 未達理由・数量"
+          row={(d) => {
+            const action = (action: "close" | "accept" | "renew") => {
+              try {
+                dispatch({ type: "respond", id: d.id, action });
+                notice("");
+              } catch (e) {
+                notice((e as Error).message);
+              }
+            };
+            return [
+              <CompanyLink id={partner(d)} />,
+              (d.buyer === mine ? "仕入 " : "卸売 ") + product(d),
+              labels[d.status],
+              <>
+                {d.status === "counter" && (
+                  <button onClick={() => action("accept")}>対案承諾</button>
+                )}
+                {d.status === "expired" && (
+                  <button onClick={() => action("renew")}>更新交渉</button>
+                )}
+                {["counter", "expired", "rejected"].includes(d.status) && (
+                  <button onClick={() => set(d)}>再交渉</button>
+                )}
+                {["counter", "expired", "rejected", "talk"].includes(
+                  d.status,
+                ) && <button onClick={() => action("close")}>終了</button>}
+              </>,
+              d.price,
+              d.count,
+              d.credit ? "翌週" : "即時",
+              d.end
+                ? Math.max(0, d.end - g.week + 1) + "週 / 第" + d.end + "週"
+                : d.term + "週",
+              d.due
+                ? Math.round(rateOf(d) * 100) +
+                  "% (" +
+                  d.delivered +
+                  "/" +
+                  d.due +
+                  ")"
+                : "—",
+              d.amount,
+              d.seller === mine ? d.amount + " / " + d.profit : "—",
+              Object.entries(d.misses)
+                .map(([k, n]) => k + n + "個")
+                .join("・") ||
+                d.reason ||
+                "—",
+            ];
+          }}
+        />
+      ) : (
+        <article>商談・契約はまだありません。</article>
+      )}
+      {edit && (
+        <Modal
+          title={product(edit) + "　再交渉"}
+          close={() => set(undefined)}
+          ok="条件を提示"
+          submit={(f) => {
+            dispatch({
+              type: "respond",
+              id: edit.id,
+              action: "revise",
+              terms: {
+                price: Number(f.get("price")),
+                term: Number(f.get("term")),
+              },
+              count: Number(f.get("count")),
+              credit: f.get("credit") === "1",
+            });
+            set(undefined);
+          }}
+        >
+          <label>
+            単価（万円）
+            <input
+              name="price"
+              type="number"
+              min="1"
+              required
+              defaultValue={edit.price}
+            />
+          </label>
+          <label>
+            週次数量
+            <input
+              name="count"
+              type="number"
+              min="1"
+              max="999"
+              required
+              defaultValue={edit.count}
+            />
+          </label>
+          <label>
+            期間
+            <select name="term" defaultValue={edit.term}>
+              {[13, 26, 52].map((n) => (
+                <option key={n} value={n}>
+                  {n}週
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            決済
+            <select name="credit" defaultValue={Number(edit.credit)}>
+              <option value="0">即時</option>
+              <option value="1">翌週</option>
+            </select>
+          </label>
+        </Modal>
+      )}
+    </Panel>
+  );
+}

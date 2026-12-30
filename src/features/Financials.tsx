@@ -1,3 +1,4 @@
+import { AssetLedger } from "./TradeAssets";
 import { gameDate } from "./display";
 import { useView } from "../components/navigation";
 import { cutoff } from "../engine/stocks";
@@ -38,6 +39,7 @@ function lines(
         その他販管費: d[A.Admin],
         営業利益: r.operating,
         支払利息: d[A.Interest],
+        設備売却損: d[A.Disposal],
         有価証券売却損益: -d[A.Gain],
         受取配当金: -d[A.Income],
         "経常利益・税引前利益": r.ordinary,
@@ -70,9 +72,9 @@ function lines(
         "売掛金の増減（増加は−）": -d[A.Receivable],
         "棚卸資産の増減（増加は−）": -d[A.Inventory],
         買掛金等の増減: -d[A.Payable] - d[A.Unpaid],
-        投資損益の振替: d[A.Gain] + d[A.Income],
+        投資損益の振替: d[A.Gain] + d[A.Income] + d[A.Disposal],
         営業活動によるCF: r.operatingCF,
-        設備投資: -d[A.Plant] - d[A.Depreciation],
+        "設備投資・売却": -d[A.Plant] - d[A.Depreciation] - d[A.Disposal],
         株式売買: -d[A.Securities] - d[A.Gain],
         受取配当金: -d[A.Income],
         投資活動によるCF: r.investingCF,
@@ -306,9 +308,7 @@ export function Financials({ company = -1 }: { company?: number }) {
   );
 }
 export function Capital() {
-  const { g, dispatch, go } = useGame();
-  const b = g.book ?? playerBook(g),
-    count = b.equipment.length;
+  const { g, go } = useGame();
   const { payable, receivable, forecast } = cashPlan(g);
   return (
     <Panel title="資金計画・設備投資">
@@ -319,16 +319,7 @@ export function Capital() {
         <p className={forecast < 0 ? "warn" : ""}>
           週末に現金が不足すると、黒字でも倒産します。見込残高には新規取引・開発費・広告費・採用費・税金等を含みません。
         </p>
-        <p>
-          保有生産設備 {count} / 5
-          台　生産ユニットに順番に配分し、1台あたり週産能力を標準で2個増やします。生産を計画した週は維持費1万円、取得から260週は毎週1万円の償却が発生します。
-        </p>
-        <button
-          disabled={!!b.failed || g.cash < 260 || count >= 5}
-          onClick={() => dispatch({ type: "invest" })}
-        >
-          設備投資（260万円）
-        </button>
+        <AssetLedger />
         <button onClick={() => go("market")}>株式投資へ</button>
         <button onClick={() => go("capital")}>資本政策へ</button>
       </article>

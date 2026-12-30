@@ -1,3 +1,4 @@
+import { CostComparison } from "./TradeAssets";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../components/ui";
@@ -165,6 +166,7 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
           )}
         </>
       )}
+      {!listing && <CostComparison key={id} id={id} />}
       {!listing && !!inputs.length && (
         <>
           <h3>必要材料　｜　材料制約のみで生産可能 {capacity(g, p)} 個</h3>

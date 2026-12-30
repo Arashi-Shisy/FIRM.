@@ -1,25 +1,48 @@
-﻿import { materials, skill, inputQty } from "./catalog";
-import { throughput } from "./design";
+import { materials, skill, inputQty } from "./catalog";
+import { holdings, loadFor, keyFor, upkeep } from "./facilities";
+import type { Contract } from "./contracts";
 import type { Game, Unit } from "./types";
 import { A } from "./accounting";
 
-export function equipmentFor(g: Game, candidate?: Unit) {
-  const lines = g.units.filter(
-    (u) =>
-      u.ids.length &&
-      (u === candidate ||
-        (u.task?.role === 1 && u.task.target !== 0 && u.task.stock !== 0)),
-  );
-  const machines = new Map<Unit, number>();
-  for (let i = 0; lines.length && i < (g.book?.equipment.length ?? 0); i++) {
-    const u = lines[i % lines.length];
-    machines.set(u, (machines.get(u) ?? 0) + 1);
+export function productionPlan(
+  g: Game,
+  deals: Contract[] = g.economy.contracts,
+  company = g.companies.length,
+) {
+  const pools = holdings(g.book),
+    shops = new Map<Unit, number>();
+  const demand = new Map<string, number>(),
+    sales = new Map<number, number>(),
+    buys = new Map<number, number>();
+  for (const d of deals) {
+    if (
+      (d.status !== "active" && d.status !== "pending") ||
+      (d.seller !== company && d.buyer !== company)
+    )
+      continue;
+    const map = d.seller === company ? sales : buys,
+      key = d.seller === company ? d.sku : d.item;
+    map.set(key, (map.get(key) ?? 0) + d.count);
   }
-  return machines;
-}
-
-export function productionPlan(g: Game) {
-  const machines = equipmentFor(g);
+  const loads = new Map<Unit, number>();
+  for (const u of g.units) {
+    const key = keyFor(g, u.task);
+    if (!key) continue;
+    const n = loadFor(g, u);
+    loads.set(u, n);
+    demand.set(key, (demand.get(key) ?? 0) + n);
+  }
+  function allocate(u: Unit) {
+    const key = keyFor(g, u.task)!,
+      pool = pools.get(key),
+      total = demand.get(key) ?? 0,
+      n = loads.get(u) ?? 0;
+    if (!pool || !total) return 0;
+    const granted = Math.min(n, Math.round((pool.capacity * n) / total));
+    pool.capacity -= granted;
+    demand.set(key, total - n);
+    return granted;
+  }
   const limits = new Map<Unit, number>(),
     capacity = new Map<number, number>();
   const needs = new Map<number, number>(),
@@ -30,18 +53,22 @@ export function productionPlan(g: Game) {
     const t = u.task;
     if (!u.ids.length || !t) continue;
     if (t.role === 1) {
-      const cap = throughput(
-        g.items[t.item],
-        skill(g, u),
-        machines.get(u) ?? 0,
-      );
-      limits.set(u, Math.min(cap, t.target ?? cap));
+      const cap = allocate(u);
+      limits.set(u, cap);
       capacity.set(t.item, (capacity.get(t.item) ?? 0) + cap);
     } else if (t.role === 3) {
+      const slots = allocate(u);
+      shops.set(u, slots);
       for (const id of t.list) {
         const x = g.items[id];
         if (!x.own && x.life?.salesEnd == null)
-          add(id, Math.max(5, Math.ceil((x.weekly?.sold ?? 0) * 1.5)));
+          add(
+            id,
+            Math.min(
+              slots,
+              Math.max(5, Math.ceil((x.weekly?.sold ?? 0) * 1.5)),
+            ),
+          );
       }
     }
   }
@@ -50,18 +77,26 @@ export function productionPlan(g: Game) {
     if (t.role !== 1) continue;
     const x = g.items[t.item],
       prior = planned.get(t.item) ?? 0;
-    const ceiling = t.stock ?? 2 * capacity.get(t.item)!;
+    const ceiling =
+      t.stock === 0
+        ? 0
+        : Math.max(
+            t.stock ?? 2 * capacity.get(t.item)!,
+            sales.get(t.item) ?? 0,
+          );
     const n = Math.max(0, Math.min(cap, ceiling - (x.qty ?? 0) - prior));
     planned.set(t.item, prior + n);
     limits.set(u, n);
     for (const m of materials(x)) add(m.id, n * m.count);
   }
+  for (const [id, n] of sales) if (!capacity.has(id)) add(id, n);
   // A standalone purchase assignment can build a reserve even before a line opens.
   for (const u of g.units) {
     const t = u.task;
     if (t?.role === 2 && t.buy && u.ids.length && !needs.has(t.item))
       add(t.item, t.count);
   }
+  for (const [id, n] of buys) if (!needs.has(id)) add(id, n);
   const orders = new Map<number, number>();
   for (const u of g.units) {
     const t = u.task;
@@ -80,9 +115,15 @@ export function productionPlan(g: Game) {
       ),
     );
   }
-  let maintenance = 0;
-  for (const [u, n] of machines) if (limits.get(u)) maintenance += n;
-  return { limits, needs, maintenance, orders };
+  return {
+    limits,
+    needs,
+    maintenance: upkeep(g.book),
+    orders,
+    shops,
+    sales,
+    buys,
+  };
 }
 export type Plan = ReturnType<typeof productionPlan>;
 export function purchaseRoom(g: Game, plan: Plan, id: number, price: number) {

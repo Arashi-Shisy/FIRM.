@@ -167,7 +167,7 @@ export function UnitLink({
   index: number;
   count?: boolean;
 }) {
-  const { g, open } = useGame();
+  const { g, open, go } = useGame();
   const [shown, show] = useState(false);
   const u = g.units[index],
     t = u.task;
@@ -203,10 +203,25 @@ export function UnitLink({
             </div>
             <div className="tabs">
               {action("team", "編成")}
-              {!!u.ids.length &&
-                (!t || !(t.role === 0 && t.done)) &&
-                action("task", t ? "割当を編集" : "割当")}
-              {t && action("release", "解除")}
+              {t?.role === 2 && t.contractId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    show(false);
+                    open(null);
+                    go("contracts");
+                  }}
+                >
+                  契約一覧
+                </button>
+              ) : (
+                <>
+                  {!!u.ids.length &&
+                    (!t || !(t.role === 0 && t.done)) &&
+                    action("task", t ? "割当を編集" : "割当")}
+                  {t && action("release", "解除")}
+                </>
+              )}
             </div>
             <Directory
               data={u.ids}

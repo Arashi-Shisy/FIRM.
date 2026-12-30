@@ -1,4 +1,5 @@
-﻿import { A, playerPost } from "../src/engine/accounting.ts";
+import { install, keyFor } from "../src/engine/facilities.ts";
+import { A, playerPost } from "../src/engine/accounting.ts";
 import { apply, restore, nextWeek } from "../src/engine/index.ts";
 import {
   world,
@@ -21,6 +22,8 @@ function setup() {
     });
     let u = { ids: [id], role, name: "unit" + id };
     assign(g, u, { role, ...t });
+    const key = keyFor(g, u.task);
+    if (key) install(g, key);
     g.units.push(u);
     return u;
   }
@@ -36,7 +39,11 @@ test("素材生産 → 売却、二重割当を拒否", () => {
   add(2, { item: 0, company: offers(g, 0, false)[0].company, count: 8 });
   advance(g);
   assert.equal(g.items[0].qty, 2);
-  assert.ok(g.cash > 1000);
+  assert.ok(g.cash > 1000 - 78);
+  assert.equal(
+    g.book.balance[A.Plant] + g.book.weeks.at(-1)[A.Depreciation],
+    78,
+  );
 });
 test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", () => {
   let { g, add } = setup();
@@ -147,6 +154,7 @@ test("複数材料が揃うまで消費せず、最少の材料に合わせて�
   };
   let item = g.items.push(p) - 1;
   add(1, { item });
+  playerPost(g, A.Inventory, A.Cash, 5 * g.items[0].price);
   g.items[0].qty = 5;
   advance(g);
   assert.equal(g.items[0].qty, 5);

@@ -1,3 +1,5 @@
+import { Contracts } from "./TradeAssets";
+import { operatingCost } from "../engine/facilities";
 import { gameDate, completedNotice, activityText } from "./display";
 import { awareness } from "../engine/publicity";
 import { Investments } from "./Investments";
@@ -353,7 +355,7 @@ export function Screens({ page }: { page: number }) {
                     .map((m) => m.name)
                     .join("・")
                 : p.mat
-                  ? "2 万円"
+                  ? money(operatingCost(p))
                   : "仕入のみ",
             ]}
             titles="品目 区分 在庫(個) 前週販売(個) 前週売上(万円) 設計基準単価(万円/個) 平均在庫原価(万円/個) 帳簿評価額(万円・評価損後) 設計性能(点) 実在庫品質(点) 生産時技能(点) 認知度(点) 生産に必要なもの"
@@ -386,7 +388,11 @@ export function Screens({ page }: { page: number }) {
               <Rating value={p.qty ? p.quality : undefined} />,
               <Rating value={p.qty ? p.batch : undefined} />,
               p.mat ? "—" : awareness(p),
-              p.component || p.own ? bill(p) : p.mat ? "2 万円" : "仕入のみ",
+              p.component || p.own
+                ? bill(p)
+                : p.mat
+                  ? money(operatingCost(p))
+                  : "仕入のみ",
             ]}
           />
         </Panel>
@@ -394,7 +400,8 @@ export function Screens({ page }: { page: number }) {
     case 4:
       return (
         <>
-          {sections("市場分析", "取引先一覧", "経済・IR")}
+          {sections("市場分析", "取引先一覧", "経済・IR", "契約一覧")}
+          {pane === 3 && <Contracts />}
           <div className="pane" hidden={pane !== 0}>
             <ProductMarkets />
           </div>

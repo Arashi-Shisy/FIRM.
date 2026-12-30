@@ -67,7 +67,7 @@ export function recordAssignments(g: Game, company: number) {
     const place = [places.get(i), u.name].filter(Boolean).join(" / ");
     const active =
       !!t &&
-      !/不足|なし|解除待ち|実施終了|在庫充足|不成立|計画休止|改良限界/.test(
+      !/不足|なし|解除待ち|実施終了|在庫充足|不成立|計画休止|改良限界|対案あり|満了|不一致/.test(
         u.status ?? "",
       );
     for (const id of u.ids) record(id, place, job, active);
@@ -78,8 +78,13 @@ function log(g: Game, id: number, event: string) {
 }
 export function syncStaff(u: Unit) {
   if (!u.ids.length) {
+    if (u.task?.role === 2 && u.task.contractId) u.vacancy = u.task;
     u.task = null;
     u.status = "人員不足";
+  } else if (u.vacancy?.role === 2 && u.vacancy.contractId) {
+    u.task = u.vacancy;
+    delete u.vacancy;
+    u.status = "契約対応再開";
   } else if (u.status === "人員不足") u.status = "待機中";
 }
 function detach(g: Game, id: number) {

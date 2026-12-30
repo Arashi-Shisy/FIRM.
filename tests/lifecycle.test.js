@@ -1,3 +1,4 @@
+import { install, facility, retail } from "../src/engine/facilities.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -49,6 +50,8 @@ test("実働した開発者、改良、後継機と旧セーブを復元", () =>
 });
 test("売上・生産・在庫・粗利を仕訳と照合。生産終了から在庫販売・終売まで", () => {
   const { g, sku, p } = setup();
+  install(g, facility(p));
+  install(g, retail, true);
   add(g, 0, 40, 2);
   add(g, 4, 40, 3);
   g.units = [
@@ -106,6 +109,7 @@ test("卸売と小売を重複計上せず、他社の店舗で販売された�
   const shop = companies[0],
     seller = companies.at(-1);
   assert.ok(transfer(seller, shop, sku, 10, 8, false));
+  install(shop.state, retail);
   shop.state.units = [
     {
       role: 3,

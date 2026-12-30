@@ -1,4 +1,5 @@
-﻿import test from "node:test";
+import { install, facility } from "../src/engine/facilities.ts";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, world, apply, restore } from "../src/engine/index.ts";
 import { offers } from "../src/engine/partners.ts";
@@ -35,6 +36,7 @@ function team(g, task) {
   g.people[i].salary = 3;
   g.economy.profiles[i].employer = null;
   g.people[i].skills.fill(95);
+  if (task.role === 1) install(g, facility(g.items[task.item]));
   g.units.push({ name: "部門" + i, role: task.role, ids: [i], task });
 }
 function trade(g, buy, count = 5) {
@@ -58,7 +60,10 @@ test("製造原価・掛売・回収を分け、在庫と両社の債権債務�
   assert.equal(r.end[A.Receivable], tradeAmount);
   assert.equal(r.d[A.Cost], 10);
   assert.equal(r.end[A.Inventory], g.items[0].qty * 2);
-  assert.equal(g.cash, 1000 - 6 - (g.items[0].qty + 5) * 2 - r.d[A.Tax]);
+  assert.equal(
+    g.cash,
+    1000 - 78 - 1 - 6 - (g.items[0].qty + 5) * 2 - r.d[A.Tax],
+  );
   assert.equal(
     [g.book, ...g.economy.firms.map((f) => f.book)].reduce(
       (n, b) => n + b.balance[A.Receivable] + b.balance[A.Payable],
@@ -69,7 +74,7 @@ test("製造原価・掛売・回収を分け、在庫と両社の債権債務�
   g.units.forEach((u) => (u.task = null));
   const cash = g.cash;
   advance(g);
-  assert.equal(g.cash, cash + tradeAmount - 6);
+  assert.equal(g.cash, cash + tradeAmount - 6 - 1);
   assert.equal(g.book.balance[A.Receivable], 0);
   assert.equal(g.history.at(-1).sales, 0);
 });
@@ -101,7 +106,7 @@ test("設備、借入、返済、利息、配当を区別し、耐用年数で�
   assert.equal(r.investingCF, -260);
   assert.equal(r.end[A.Plant], 259);
   assert.equal(r.d[A.Depreciation], 1);
-  assert.equal(r.net, -1 - r.d[A.Interest]);
+  assert.equal(r.net, -1 - 2 - r.d[A.Interest]);
   assert.equal(r.sales, 0);
   assert.throws(() => apply(g, { type: "dividend" }));
   const b = openBook(500, 0);
@@ -147,8 +152,8 @@ test("全社の年間集計、四半期、週次決算と実在庫・経営指�
     );
   }
   for (const b of [g.book, ...g.economy.firms.map((f) => f.book)]) {
-    const weeks = check(b, 1).slice(0, 52),
-      quarters = check(b, 13).slice(0, 4),
+    const weeks = check(b, 1).filter((r) => r.first > 0),
+      quarters = check(b, 13).filter((r) => r.first > 0),
       year = check(b, 52)[0];
     for (const k of [
       "net",

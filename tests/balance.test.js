@@ -1,4 +1,5 @@
-﻿import test from "node:test";
+import { install, keyFor } from "../src/engine/facilities.ts";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { apply, skill } from "../src/engine/index.ts";
 import { A, carrying } from "../src/engine/accounting.ts";
@@ -17,6 +18,8 @@ function setup(seed) {
     });
     const u = { role, name: "U" + id, ids: [id] };
     assign(g, u, { role, label: "plan", ...t });
+    const key = keyFor(g, u.task);
+    if (key) install(g, key);
     g.units.push(u);
   }
   add(0, { item: 5, name: "Phone" });
@@ -92,14 +95,21 @@ test("目標在庫・休止を仕入枠に反映し、掛金と現金を超え�
   );
   assert.equal(x.qty, 0);
 });
-test("設備1台は1ラインだけを増強し維持費を計上、改良の伸びは逓減", () => {
-  const g = setup(3),
-    invested = apply(g, { type: "invest" });
+test("同一工程は能力を共有し増設時に維持費を計上、改良の伸びは逓減", () => {
+  const g = setup(3);
+  g.units.push({ ...g.units[1], name: "追加", ids: [5] });
+  const invested = apply(g, {
+    type: "invest",
+    key: keyFor(g, g.units[1].task),
+  });
   const sum = (a) =>
     [...productionPlan(a).limits.values()].reduce((x, y) => x + y);
-  assert.equal(sum(invested) - sum(g), 2);
+  assert.equal(
+    sum(invested) - sum(g),
+    Math.floor(skill(g, g.units.at(-1)) / 12) + 3,
+  );
   advance(invested);
-  assert.equal(invested.book.weeks.at(-1)[A.Admin], 1);
+  assert.equal(invested.book.weeks.at(-1)[A.Admin], 5);
   const x = g.items.at(-1);
   assert.ok(design(x, 80).q > design({ ...x, version: 10 }, 80).q);
 });

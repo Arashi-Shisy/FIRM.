@@ -19,6 +19,8 @@ export interface Group {
   manager: number | null;
 }
 export interface Economy {
+  contracts: import("./contracts").Contract[];
+  sequence?: number;
   exchange?: Stock[];
   announcement?: { message: string; impact: number };
   groups: Group[];
@@ -45,6 +47,7 @@ export interface Economy {
     to: string;
     item: number;
     qty: number;
+    contractId?: number;
     amount?: number;
     credit?: boolean;
   }[];
@@ -260,6 +263,7 @@ export function initialize(base: Omit<Game, "economy">): Game {
       budget: 30000 + random(g, 3000),
       shares: 0,
     })),
+    contracts: [],
     trades: [],
   };
   if (g.industrial) g.people.forEach((_, id) => experienced(g, id));
