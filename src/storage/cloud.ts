@@ -1,10 +1,8 @@
-﻿import { restore, type Game } from "../engine";
-export async function encode(g: Game) {
+import { restore, type Game } from "../engine";
+export async function encode(g: Game, json = JSON.stringify(g)) {
   const bytes = new Uint8Array(
     await new Response(
-      new Blob([JSON.stringify(g)])
-        .stream()
-        .pipeThrough(new CompressionStream("gzip")),
+      new Blob([json]).stream().pipeThrough(new CompressionStream("gzip")),
     ).arrayBuffer(),
   );
   let binary = "";

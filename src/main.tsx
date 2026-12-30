@@ -8,7 +8,7 @@ import { World } from "./features/World";
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import { createRoot } from "react-dom/client";
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -27,7 +27,8 @@ import {
   CalendarDays,
   Activity,
 } from "lucide-react";
-import { list, read, save, type Slot } from "./storage/local";
+import type { Snapshot } from "./storage/local";
+import { persist, user, snapshot } from "./storage/slots";
 import { apply, type Game } from "./engine";
 import {
   SessionContext,
@@ -40,7 +41,7 @@ import { Supply } from "./features/Supply";
 import { Management } from "./features/Management";
 import { Screens } from "./features/Screens";
 import { run } from "./workers/simulation";
-const Cloud = lazy(() => import("./features/Cloud"));
+import Cloud from "./features/Cloud";
 const titles = [
   "社長室",
   "人事・採用",
@@ -168,45 +169,6 @@ function Home({ open }: { open: (p: Popup) => void }) {
     </>
   );
 }
-function Local({
-  load,
-  close,
-}: {
-  load: (s: Game) => void;
-  close: () => void;
-}) {
-  const [slots, setSlots] = useState<Slot[]>(),
-    [invalid, setInvalid] = useState(0),
-    [error, setError] = useState("");
-  useEffect(() => {
-    list()
-      .then((result) => {
-        setSlots(result.slots);
-        setInvalid(result.invalid);
-      })
-      .catch((e) => setError(String(e)));
-  }, []);
-  return (
-    <Modal title="ロードゲーム" close={close}>
-      {error || (!slots && "読込中…")}
-      {slots?.map((s) => (
-        <button
-          key={s.id}
-          type="button"
-          onClick={() =>
-            read(s.id)
-              .then(load)
-              .catch((e) => setError(String(e)))
-          }
-        >
-          {s.name}　第 {s.week} 週　{money(s.cash)}
-        </button>
-      ))}
-      {slots?.length === 0 && "セーブがありません"}
-      {invalid > 0 && <p>読み込めないセーブ {invalid} 件</p>}
-    </Modal>
-  );
-}
 function App() {
   const [g, setGame] = useState<Game>(),
     [page, go] = useState(0),
@@ -215,16 +177,58 @@ function App() {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const close = () => open(null);
-  function commit(state: Game, json?: string) {
-    setGame(state);
-    save(state, json)
-      .then(() => setError(""))
-      .catch(() =>
-        setError("端末への保存に失敗しました。クラウドに保存してください。"),
-      );
+  const [dirty, change] = useState(false),
+    [status, setStatus] = useState("未同期"),
+    [saving, setSaving] = useState(false);
+  const auto = useRef<Snapshot | undefined>(undefined);
+  const queue = useRef(Promise.resolve());
+  const generation = useRef(0);
+  function store(state: Game, json?: string, target?: Snapshot) {
+    const n = ++generation.current;
+    setSaving(true);
+    setStatus("保存中");
+    queue.current = queue.current
+      .then(async () => {
+        const owner =
+          target?.owner ?? (auto.current?.owner || (await user())?.id || "");
+        const slot =
+          target ?? snapshot(state, owner, state.id, auto.current?.revision);
+        const result = await persist(state, slot, json);
+        if (!target) auto.current = result.saved;
+        if (n === generation.current) {
+          setStatus(result.status);
+          setError(
+            result.saved.pending && owner
+              ? result.status +
+                  "。端末に保存しました。ロードゲームで再同期できます。"
+              : "",
+          );
+        }
+      })
+      .catch((e) => {
+        if (n === generation.current) {
+          setError(String(e));
+          setStatus("保存失敗");
+          change(true);
+        }
+      })
+      .finally(() => {
+        if (n === generation.current) setSaving(false);
+      });
+    return queue.current;
   }
-  function load(state: Game, json?: string) {
-    commit(state, json);
+  function load(state: Game, s?: Snapshot, base?: Snapshot) {
+    auto.current = base;
+    change(false);
+    setError("");
+    setStatus(
+      s?.pending
+        ? "未同期・端末保存"
+        : s?.remote
+          ? "同期済み"
+          : "未同期・端末バックアップ",
+    );
+    setGame(state);
     go(0);
     setSelection([5, -1]);
     close();
@@ -234,7 +238,9 @@ function App() {
     setBusy(true);
     try {
       const { state, json } = await run({ kind: "next", state: g });
-      commit(state, json);
+      setGame(state);
+      change(false);
+      void store(state, json);
     } catch (e) {
       setError("週次計算に失敗しました。" + String(e));
     } finally {
@@ -253,7 +259,10 @@ function App() {
             open,
             go,
             dispatch: (c) => {
-              if (!g.book?.failed) commit(apply(g, c));
+              if (!g.book?.failed) {
+                setGame(apply(g, c));
+                change(true);
+              }
             },
           }}
         >
@@ -293,12 +302,27 @@ function App() {
                   );
                 })}
                 <aside />
-                <small>{error ? "保存状態を確認" : "端末に自動保存"}</small>
-                <button onClick={() => open({ kind: "cloud" })}>
+                <small className="syncStatus" role="status">
+                  {dirty ? "未保存 ・ " : ""}
+                  {status}
+                </small>
+                <button
+                  disabled={saving}
+                  onClick={() => open({ kind: "cloud" })}
+                >
                   <CloudIcon />
-                  クラウド
+                  手動セーブ
                 </button>
-                <button onClick={() => setGame(undefined)}>
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    if (
+                      !dirty ||
+                      confirm("未保存の変更を破棄してタイトルへ戻りますか？")
+                    )
+                      setGame(undefined);
+                  }}
+                >
                   <LogOut />
                   タイトルへ
                 </button>
@@ -354,24 +378,30 @@ function App() {
               companies:
                 Number(import.meta.env.VITE_COMPANY_COUNT) || undefined,
             });
-            load(state, json);
+            load(state);
+            void store(state, json);
           }}
         >
           <p>初期資金は 1,000 万円です。</p>
           <Field label="会社名" />
         </Modal>
       )}
-      {popup?.kind === "load" && <Local load={load} close={close} />}
-      {popup?.kind === "cloud" && (
-        <Suspense
-          fallback={
-            <Modal title="クラウド" close={close}>
-              読み込み中…
-            </Modal>
-          }
-        >
-          <Cloud g={g} load={g ? commit : load} close={close} />
-        </Suspense>
+      {(popup?.kind === "load" || popup?.kind === "cloud") && (
+        <Cloud
+          g={g}
+          login={!g && popup.kind === "cloud"}
+          status={status}
+          load={load}
+          close={close}
+          manual={async (slot) => {
+            if (!g) return;
+            if (auto.current?.owner && auto.current.owner !== slot.owner)
+              throw Error("元のアカウントでログインしてください");
+            change(false);
+            await store(g, undefined, slot);
+            close();
+          }}
+        />
       )}
     </>
   );

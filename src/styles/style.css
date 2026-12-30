@@ -1876,3 +1876,39 @@ dialog form > h3:first-child {
   z-index: 2;
   background: var(--head);
 }
+.saveList {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.saveList section > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0;
+}
+.saveList section button:first-child {
+  flex: 1;
+  display: grid;
+  text-align: left;
+  justify-content: stretch;
+  height: auto;
+  padding: 6px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.saveList footer {
+  display: flex;
+  gap: 6px;
+}
+nav .syncStatus {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  nav .syncStatus {
+    min-width: max-content;
+  }
+}

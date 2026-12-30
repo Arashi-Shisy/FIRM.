@@ -6,7 +6,7 @@
     "test": "node --import tsx --test",
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
-    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js",
+    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node tests/slots.browser.js",
     "test:scale": "node tests/scale.browser.js"
   },
   "keywords": [],

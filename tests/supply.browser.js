@@ -143,9 +143,13 @@ try {
   await click("借り入れる");
   await p.fill("[name=amount]", "100");
   await click("確定");
+  p.once("dialog", (d) => d.dismiss());
+  await click("タイトルへ");
+  await click("手動セーブ");
+  await click("新規保存");
   await click("タイトルへ");
   await click("ロードゲーム");
-  await p.locator("dialog article button").first().waitFor();
+  await p.locator("dialog .saveList section button").first().waitFor();
   await p.evaluate(async () => {
     const db = await new Promise((resolve) => {
       const request = indexedDB.open("firm");
@@ -154,7 +158,11 @@ try {
     const tx = db.transaction(["states", "slots"], "readwrite");
     const request = tx.objectStore("states").getAll();
     request.onsuccess = () => {
-      const state = JSON.parse(request.result[0]);
+      const saves = request.result.map((x) => JSON.parse(x));
+      if (saves.length !== 2) throw Error("オート・手動枠が必要です");
+      const state = saves.find((g) => g.debt === 100);
+      if (!state || saves.every((g) => g.debt === 100))
+        throw Error("借入は手動枠のみ");
       delete state.seed;
       for (const unit of state.units) if (unit.task) delete unit.task.role;
       localStorage.setItem("firm:" + state.id, JSON.stringify(state));
@@ -166,7 +174,7 @@ try {
   });
   await p.reload();
   await click("ロードゲーム");
-  await p.locator("dialog article button").first().click();
+  await p.locator("dialog .saveList section button").first().click();
   await click("次週へ");
   await p
     .getByText(/第 8 週/)

@@ -1,5 +1,16 @@
-﻿import { restore, type Game } from "../engine";
+import { restore, type Game } from "../engine";
 export type Slot = Pick<Game, "id" | "week" | "cash" | "name">;
+export type Snapshot = Slot & {
+  world: string;
+  slot: string;
+  owner: string;
+  revision: number;
+  at?: string;
+  pending: boolean;
+  remote?: boolean;
+  token?: string;
+  label?: string;
+};
 let connection: Promise<IDBDatabase> | undefined;
 function database() {
   return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -21,13 +32,14 @@ function complete(tx: IDBTransaction) {
     tx.onabort = () => reject(tx.error ?? Error("保存中断"));
   });
 }
-async function write(g: Game, json: string, legacy = false) {
+async function write(g: Game, json: string, legacy = false, meta?: Snapshot) {
   const db = await database();
   const tx = db.transaction(["slots", "states"], "readwrite");
-  const { id, name, week, cash } = g;
+  const { name, week, cash } = g;
+  const id = meta?.id ?? g.id;
   function put() {
     tx.objectStore("states").put(json, id);
-    tx.objectStore("slots").put({ id, name, week, cash });
+    tx.objectStore("slots").put(meta ?? { id, name, week, cash });
   }
   if (legacy) {
     const req = tx.objectStore("slots").get(id);
@@ -38,8 +50,8 @@ async function write(g: Game, json: string, legacy = false) {
   await complete(tx);
 }
 let tail = Promise.resolve();
-export function save(g: Game, json?: string) {
-  const operation = tail.then(() => write(g, json ?? JSON.stringify(g)));
+export function cache(g: Game, json: string, meta: Snapshot) {
+  const operation = tail.then(() => write(g, json, false, meta));
   tail = operation.catch(() => {});
   return operation;
 }
@@ -77,5 +89,18 @@ export async function list() {
   const tx = db.transaction("slots");
   const req = tx.objectStore("slots").getAll();
   await complete(tx);
-  return { slots: req.result as Slot[], invalid };
+  return { slots: req.result as (Slot & Partial<Snapshot>)[], invalid };
+}
+export async function removePending(s: Snapshot) {
+  const db = await database();
+  const tx = db.transaction(["slots", "states"], "readwrite");
+  const slots = tx.objectStore("slots");
+  const req = slots.get(s.id);
+  req.onsuccess = () => {
+    if (req.result?.pending && req.result.token === s.token) {
+      slots.delete(s.id);
+      tx.objectStore("states").delete(s.id);
+    }
+  };
+  await complete(tx);
 }

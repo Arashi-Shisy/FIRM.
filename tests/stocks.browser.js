@@ -33,7 +33,7 @@ try {
     [g.id, JSON.stringify(g)],
   );
   await click("ロードゲーム");
-  await p.locator("dialog article button").first().click();
+  await p.locator("dialog .saveList section button").first().click();
   await click("企業・IPO");
   await click("銘柄分析");
   await click("26週");

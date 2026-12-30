@@ -5,6 +5,15 @@ export default defineConfig({
   server: {
     watch: { awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 30 } },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/@supabase/")) return "supabase";
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     {

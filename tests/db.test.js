@@ -15,6 +15,18 @@ grant usage on schema auth to authenticated;`);
     `insert into auth.users values ('${id}');set role authenticated; set app.uid='${id}';insert into firm_saves(id,state) values ('${id}','{"id":"${id}"}');`,
   );
   assert.equal((await db.query("select * from firm_saves")).rows.length, 1);
+  const slot = crypto.randomUUID();
+  await db.exec(
+    `insert into firm_saves(id,state) values ('${slot}','{"id":"${slot}","world":"${id}"}')`,
+  );
+  const update = `update firm_saves set revision=2 where id='${slot}' and revision=1 returning revision`;
+  assert.equal((await db.query(update)).rows.length, 1);
+  assert.equal((await db.query(update)).rows.length, 0);
+  assert.equal(
+    (await db.query(`select revision from firm_saves where id='${id}'`)).rows[0]
+      .revision,
+    1,
+  );
   await db.exec(`set app.uid='${crypto.randomUUID()}'`);
   assert.equal((await db.query("select * from firm_saves")).rows.length, 0);
   assert.equal(
