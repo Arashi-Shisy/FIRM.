@@ -324,7 +324,7 @@ export function assignmentTip(
     if (!price || !n)
       return "見積もりと希望数量を確認するまで契約は見送りましょう。";
     const current = `提示${price}万円×週${qty}個×${term || 1}週で${fmt(price * qty * (term || 1))}万円。`;
-    const ability = buy && unit ? skill(state, unit) : 60;
+    const ability = unit ? skill(state, unit) : 60;
     const allowance = unit
       ? unit.ids.length
         ? 3 + Math.floor(ability / 12)
@@ -340,7 +340,7 @@ export function assignmentTip(
             : Math.floor(state.cash / price),
           need - inputQty(state, id) - incoming,
         )
-      : stock - committed;
+      : Math.min(allowance, stock - committed);
     const volume = Math.min(qty, room);
     const comparison = buy ? `同量の内製は約${fmt(cost)}万円/個。` : "";
     if (volume < 1)
@@ -351,30 +351,47 @@ export function assignmentTip(
           ? "追加需要と資金余力が確認できるまで仕入れは見送りましょう。"
           : "既存契約後の在庫に余裕がなく、新規販売は見送りましょう。")
       );
-    const partner = offers(g, id, buy, ability, volume).find(
+    const trade = draft?.task.role === 2 ? draft.task : undefined;
+    const bound = trade?.priceLimit;
+    const options = offers(g, id, buy, ability, volume, trade?.margin).filter(
       (o) =>
         o.accepted &&
-        o.capacity >= volume &&
+        (bound == null || (buy ? o.price <= bound : o.price >= bound)) &&
         (!buy || o.price * volume <= f.spare),
     );
+    const partner =
+      options.find((o) => o.capacity >= volume) ??
+      options.find((o) => o.capacity > 0);
     if (!partner)
       return (
         current +
         comparison +
-        "全量を扱える候補が未確認です。数量を減らして再見積もりしましょう。"
+        `週${volume}個が上限ですが、条件に合う取引余力が未確認です。スポットで様子を見ましょう。`
       );
-    if (!buy && partner.price <= (p.cost ?? cost))
-      return current + "参考単価が原価以下なので契約は見送りましょう。";
+    const count = Math.min(volume, partner.capacity);
+    const backup = options.find(
+      (o) => o.company !== partner.company && o.capacity > 0,
+    );
+    const unitCost = estimate(g, id, count).total;
     const stable =
       !f.tight &&
-      partner.history > 0 &&
+      (partner.stability ?? 0) >= 70 &&
+      (partner.fulfillment ?? 100) >= 85 &&
       (buy
-        ? need >= volume && partner.price < cost
-        : (p.weekly?.made ?? 0) >= committed + volume);
+        ? partner.price < unitCost
+        : (p.weekly?.made ?? 0) >= committed + count);
+
+    const sourcing = buy
+      ? `週${count}個の内製は約${fmt(unitCost)}万円/個。${partner.price < unitCost ? "単価では外製が有利です。" : "内製を候補に、設備取得費の回収期間も比較しましょう。"}`
+      : "";
+    if (!buy && partner.price <= (p.cost ?? cost))
+      return current + "参考単価が原価以下なので契約は見送りましょう。";
+    const diversify = backup
+      ? `不足時は${backup.name}を補完先に（推計週${backup.capacity}個）。`
+      : "補完先は未確認です。";
     return (
       current +
-      comparison +
-      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${volume}個。${stable ? "取引実績があり、継続できれば13週を検討しましょう。" : "履行を確かめるまでスポットを推奨します。"}`
+      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。${sourcing}${diversify}${stable ? "安定性が高く、13週契約を検討できます。" : "履行と採算を確かめるまでスポットを推奨します。"}`
     );
   }
   const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;
@@ -421,7 +438,7 @@ export function screenTip(g: Game, page: number) {
     "取引量を増やす前に、需要と供給の差、相手の履行実績を確認しましょう。",
     "週末予測は" +
       fmt(available) +
-      "万円。割当済み活動費を含みます。新規売上・仕入・操業費・税金等は含みません。" +
+      "万円。割当済み活動費と契約の即時決済を含み、スポット・操業費・税金等は含みません。" +
       (plant
         ? investmentTip(g, plant)
         : "借入時は毎週の利息も見込んでください。"),

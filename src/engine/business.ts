@@ -1,6 +1,6 @@
 import { npcProductName } from "./naming";
 import { contractRound } from "./contracts";
-import { fitOpening } from "./facilities";
+import { fitOpening, operatingCost } from "./facilities";
 import { runMedia, results } from "./publicity";
 import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
@@ -484,73 +484,153 @@ function rebalanceStores(g: Game) {
   source.list = [focus];
 }
 type Trade = Extract<Task, { role: 2 }>;
-function order(all: Company[], c: Company, t: Trade, s: number, limit: number) {
+function reviewPartners(
+  all: Company[],
+  c: Company,
+  t: Trade,
+  ability: number,
+  id: number,
+) {
+  const g = c.state;
+  if (
+    c.controller !== "policy" ||
+    t.contractId ||
+    (!t.buy && g.companies[c.id]?.channel !== "卸売")
+  )
+    return;
+  if (
+    t.company >= 0 &&
+    all[t.company]?.plan &&
+    t.review != null &&
+    t.review > g.week
+  )
+    return;
+  const lookup = indexFor(g),
+    style = g.economy.firms[c.id]?.ceo.strategy;
+  const candidates = t.buy ? lookup.sellers[id] : lookup.buyers[id];
+  const ranked: { id: number; score: number }[] = [];
+  for (const j of candidates) {
+    const peer = all[j];
+    if (
+      j === c.id ||
+      !peer?.plan ||
+      (!t.buy && g.companies[j].channel !== "小売")
+    )
+      continue;
+    const q = negotiate(g, { ...t, company: j }, ability, g.week, peer);
+    if (!q.accepted) continue;
+    const score =
+      Math.min(q.capacity, t.count) * (style === "販路重視" ? 5 : 3) +
+      q.price * (t.buy ? -1 : 1) * (style === "価格競争" ? 1.6 : 1) +
+      q.quality * (style === "技術重視" ? 0.2 : 0.05) +
+      ((q.stability ?? 45) + (q.fulfillment ?? 70)) *
+        (style === "堅実経営" ? 0.09 : 0.025) +
+      q.credit * 0.02 -
+      q.delivery +
+      Math.min(13, q.history) * 0.1 +
+      (j === t.company ? 2 : 0);
+    ranked.push({ id: j, score });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  if (ranked.length) {
+    t.company = ranked[0].id;
+    t.backups = ranked.slice(1, 3).map((x) => x.id);
+  }
+  t.review = g.week + 13;
+}
+
+function order(
+  all: Company[],
+  c: Company,
+  t: Trade,
+  s: number,
+  limit: number,
+  company: number,
+) {
   const g = c.state,
     id = categoryOf(c, t.item);
-  if (c.controller === "policy" && t.buy) {
-    const options = indexFor(g).sellers[id];
-    let best = -Infinity;
-    t.company = -1;
-    for (const j of options) {
-      const peer = all[j],
-        sku = peer.output.get(id);
-      if (j === c.id || sku == null || peer.state.book?.failed != null)
-        continue;
-      const stock = peer.state.items[sku].qty ?? 0;
-      if (!stock) continue;
-      const q = negotiate(g, { ...t, company: j }, s);
-      const style = g.economy.firms[c.id].ceo.strategy;
-      const score =
-        Math.min(stock, t.count) * (style === "販路重視" ? 5 : 3) -
-        q.price * (style === "価格競争" ? 1.6 : 1) +
-        q.quality * (style === "技術重視" ? 0.2 : 0.05) +
-        q.credit * 0.02 -
-        q.delivery +
-        q.history * 0.01;
-      if (score > best) {
-        best = score;
-        t.company = j;
-      }
-    }
-  }
+  const peer = all[company];
+  const miss = (reason: string) => ({ company, count: 0, amount: 0, reason });
+  if (!peer?.plan || peer === c) return miss("取引先なし");
+  const offer = negotiate(g, { ...t, company, count: limit }, s, g.week, peer);
   if (
-    c.controller === "policy" &&
-    !t.buy &&
-    g.companies[c.id]?.channel === "卸売"
-  ) {
-    t.company =
-      indexFor(g)
-        .buyers[id].filter(
-          (i) => g.companies[i].channel === "小売" && all[i].plan,
-        )
-        .sort(
-          (a, b) =>
-            (all[a].state.items[id].qty ?? 0) -
-            (all[b].state.items[id].qty ?? 0),
-        )[0] ?? -1;
-  }
-  const peer = all[t.company];
-  if (!peer || peer === c || peer.state.book?.failed != null)
-    return "取引先なし";
-  const offer = negotiate(g, t, s, g.week, peer);
-  if (!t.buy && !offer.capacity) return "先方の在庫充足・資金枠なし";
-  if (!offer.accepted) return "交渉不成立";
+    t.priceLimit != null &&
+    (t.buy ? offer.price > t.priceLimit : offer.price < t.priceLimit)
+  )
+    return miss("価格条件外");
+  if (!t.buy && !offer.capacity) return miss("先方の在庫充足・資金枠なし");
+  if (!offer.accepted) return miss("交渉不成立");
   const [seller, buyer] = t.buy ? [peer, c] : [c, peer];
   const sku = t.buy ? seller.output.get(id) : t.item;
-  if (sku == null) return "供給なし";
+  if (sku == null) return miss("供給なし");
   const room = purchaseRoom(buyer.state, buyer.plan!, id, offer.price);
-  if (!room) return "仕入資金不足";
-  const n = Math.min(
-    room,
-    t.count,
-    limit,
-    offer.capacity,
-    seller.state.items[sku].qty ?? 0,
-  );
-  if (!n) return "販売在庫なし";
-  if (!transfer(seller, buyer, sku, n, offer.price, !!t.credit))
-    return "仕入資金不足";
-  return (t.buy ? "仕入 " : "売却 ") + n + " 個 / " + n * offer.price + "万円";
+  if (!room) return miss("仕入資金・需要枠なし");
+  const stock =
+    (seller.state.items[sku].qty ?? 0) -
+    (seller.plan!.pendingSales.get(sku) ?? 0);
+  const count = Math.min(room, limit, offer.capacity, stock);
+  if (count <= 0) return miss(t.buy ? "供給不足" : "販売在庫なし");
+  if (!transfer(seller, buyer, sku, count, offer.price, !!t.credit))
+    return miss("決済不可");
+  return {
+    company,
+    count,
+    amount: count * offer.price,
+    reason:
+      count === limit ? undefined : room === count ? "購入枠不足" : "供給不足",
+  };
+}
+
+function tradeRound(
+  all: Company[],
+  c: Company,
+  u: Unit,
+  t: Trade,
+  desk: { left: number },
+) {
+  const a = c.state;
+  const contract = u.trades?.find((x) => x.contract);
+  if (t.contractId && !contract) return;
+  let left = Math.min(desk.left, t.count - (contract?.count ?? 0));
+  if (left <= 0) {
+    if (!contract) u.status = "契約対応中";
+    return;
+  }
+  if (t.buy && !contract) {
+    left = Math.min(
+      left,
+      (c.plan!.needs.get(t.item) ?? 0) - (a.items[t.item].qty ?? 0),
+    );
+    if (left <= 0) {
+      u.status = "在庫充足";
+      return;
+    }
+  }
+  const ability = skill(a, u);
+  reviewPartners(all, c, t, ability, categoryOf(c, t.item));
+  const peers = contract
+    ? (t.backups ?? [])
+    : [t.company, ...(t.backups ?? [])];
+  const results = [];
+  for (const company of peers) {
+    if (!left) break;
+    const result = order(all, c, t, ability, left, company);
+    results.push(result);
+    left -= result.count;
+    desk.left -= result.count;
+  }
+  if (!results.length) return;
+  if (!contract && c.controller === "policy" && results[0].reason)
+    t.review = a.week + 1;
+  const qty = results.reduce((n, x) => n + x.count, 0);
+  const amount = results.reduce((n, x) => n + x.amount, 0);
+  if (c.controller === "human" || contract)
+    u.trades = [...(contract ? [contract] : []), ...results];
+  u.status =
+    (contract ? u.status + " ・ スポット" : "") +
+    (qty
+      ? (t.buy ? "仕入 " : "売却 ") + qty + " 個 / " + amount + "万円"
+      : results[0].reason);
 }
 export function operate(g: Game, week: number) {
   const all = companiesForWeek(g, week);
@@ -575,7 +655,9 @@ export function operate(g: Game, week: number) {
     return d;
   }
   const last = 4 * (1 + Math.max(...g.items.map((_, id) => depth(id))));
+  const priority = new Set<Unit>();
   const phases = Array.from({ length: last + 1 }, () => [] as (() => void)[]);
+  const urgent = phases.map(() => [] as (() => void)[]);
   for (const c of all) {
     const a = c.state,
       b = a.book!;
@@ -622,6 +704,23 @@ export function operate(g: Game, week: number) {
       contracts.byCompany[c.id],
       c.id,
     ));
+    if (schedule.sales.size) {
+      const required = new Set(schedule.sales.keys());
+      function mark(id: number) {
+        for (const m of materials(a.items[id]))
+          if (!required.has(m.id)) {
+            required.add(m.id);
+            mark(m.id);
+          }
+      }
+      for (const id of schedule.sales.keys()) mark(id);
+      for (const u of a.units)
+        if (
+          (u.task?.role === 1 || (u.task?.role === 2 && u.task.buy)) &&
+          required.has(u.task.item)
+        )
+          priority.add(u);
+    }
     if (schedule.maintenance)
       playerPost(a, A.Admin, A.Cash, schedule.maintenance);
     for (const x of a.items)
@@ -649,49 +748,26 @@ export function operate(g: Game, week: number) {
               : t.buy
                 ? phase + 4
                 : phase + 3;
-      phases[stage].push(() => {
+      if (t.role === 2) delete u.trades;
+      // A wholesaler may deliver one phase later than a manufacturer.
+      const runAt =
+        t.role === 2 && t.contractId ? Math.max(stage, phase + 3) : stage;
+      (priority.has(u) ? urgent : phases)[runAt].push(() => {
         if (t.role === 2) {
           const desk = contracts.budgets.get(u);
-          if (!desk?.left) {
-            if (!t.contractId) u.status = "契約対応中";
-            return;
-          }
-          if (t.contractId) {
-            const d = contracts.byCompany[c.id].find(
-              (x) => x.id === t.contractId,
+          if (desk) tradeRound(all, c, u, t, desk);
+        } else {
+          let limit = schedule.limits.get(u);
+          if (t.role === 1 && schedule.reservedCash > 0)
+            limit = Math.min(
+              limit ?? 0,
+              Math.floor(
+                Math.max(0, a.cash - schedule.reservedCash) /
+                  operatingCost(a.items[t.item]),
+              ),
             );
-            if (!d || !t.buy || (!d.last && d.reason === "需要不足")) return;
-            const left = Math.min(
-              desk.left,
-              (schedule.needs.get(t.item) ?? 0) - (a.items[t.item].qty ?? 0),
-            );
-            if (left > 0) {
-              const result = order(
-                all,
-                c,
-                { ...t, count: left },
-                skill(a, u),
-                left,
-              );
-              if (result.startsWith("仕入 "))
-                u.status += " ・ スポット" + result;
-            }
-            return;
-          }
+          u.status = execute(a, t, skill(a, u), u.ids, limit);
         }
-        if (
-          t.role === 2 &&
-          t.buy &&
-          (a.items[t.item].qty ?? 0) >= (schedule.needs.get(t.item) ?? 0)
-        ) {
-          u.status = "在庫充足";
-          return;
-        }
-        const score = skill(a, u);
-        u.status =
-          t.role === 2
-            ? order(all, c, t, score, contracts.budgets.get(u)!.left)
-            : execute(a, t, score, u.ids, schedule.limits.get(u));
       });
     }
   }
@@ -716,6 +792,7 @@ export function operate(g: Game, week: number) {
   // Rotate procurement priority so late entrants also get a chance at scarce inputs.
   for (const [stage, phase] of phases.entries()) {
     for (const d of deliveries.get(stage) ?? []) contracts.fulfill(d);
+    for (const run of urgent[stage]) run();
     const start =
       g.industrial && stage % 4 === 0 && stage > 0 && phase.length
         ? Math.floor(((((week * 0.61803398875) % 1) + 1) % 1) * phase.length)

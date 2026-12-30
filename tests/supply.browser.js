@@ -147,6 +147,10 @@ try {
   };
   await editPurchase();
   const supplier = await p.inputValue("[name=company]");
+  const [backup] = await p.selectOption("[name=backup0]", { index: 1 });
+  assert.notEqual(backup, supplier);
+  await p.fill("[name=priceLimit]", "100");
+  assert.match(await p.innerText("dialog"), /安定性/);
   await sel("term", 13);
   assert.ok(+(await p.inputValue("[name=price]")) > 0);
   await sel("term", 0);
@@ -155,6 +159,8 @@ try {
   await editPurchase();
   assert.equal(await p.inputValue("[name=count]"), "3");
   assert.equal(await p.inputValue("[name=company]"), supplier);
+  assert.equal(await p.inputValue("[name=backup0]"), backup);
+  assert.equal(await p.inputValue("[name=priceLimit]"), "100");
   assert.equal(await p.inputValue("[name=item]"), "4");
   assert.equal(await p.inputValue("[name=buy]"), "1");
   await click("×");

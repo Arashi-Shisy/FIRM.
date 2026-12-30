@@ -7,19 +7,21 @@ import { A } from "./accounting";
 export function productionPlan(
   g: Game,
   deals: Contract[] = g.economy.contracts,
-  company = g.companies.length,
+  company = g.controlledId ?? g.companies.length,
 ) {
   const pools = holdings(g.book),
     shops = new Map<Unit, number>();
   const demand = new Map<string, number>(),
     sales = new Map<number, number>(),
     buys = new Map<number, number>();
+  let reservedCash = 0;
   for (const d of deals) {
     if (
       (d.status !== "active" && d.status !== "pending") ||
       (d.seller !== company && d.buyer !== company)
     )
       continue;
+    if (d.buyer === company) reservedCash += d.count * (d.price ?? 0);
     const map = d.seller === company ? sales : buys,
       key = d.seller === company ? d.sku : d.item;
     map.set(key, (map.get(key) ?? 0) + d.count);
@@ -72,7 +74,20 @@ export function productionPlan(
       }
     }
   }
-  for (const [u, cap] of limits) {
+  // Plan downstream lines first so contracted output pulls inputs through the chain.
+  const depths = new Map<number, number>();
+  function depth(id: number): number {
+    const found = depths.get(id);
+    if (found != null) return found;
+    const d =
+      1 + Math.max(0, ...materials(g.items[id]).map((m) => depth(m.id)));
+    depths.set(id, d);
+    return d;
+  }
+  const sequence = [...limits];
+  if (sales.size)
+    sequence.sort(([a], [b]) => depth(b.task!.item!) - depth(a.task!.item!));
+  for (const [u, cap] of sequence) {
     const t = u.task!;
     if (t.role !== 1) continue;
     const x = g.items[t.item],
@@ -82,7 +97,8 @@ export function productionPlan(
         ? 0
         : Math.max(
             t.stock ?? 2 * capacity.get(t.item)!,
-            sales.get(t.item) ?? 0,
+            (sales.get(t.item) ?? 0) +
+              (sales.size ? (needs.get(t.item) ?? 0) : 0),
           );
     const n = Math.max(0, Math.min(cap, ceiling - (x.qty ?? 0) - prior));
     planned.set(t.item, prior + n);
@@ -96,20 +112,23 @@ export function productionPlan(
     if (t?.role === 2 && t.buy && u.ids.length && !needs.has(t.item))
       add(t.item, t.count);
   }
-  for (const [id, n] of buys) if (!needs.has(id)) add(id, n);
+  for (const [id, n] of buys) needs.set(id, Math.max(n, needs.get(id) ?? 0));
   const orders = new Map<number, number>();
   for (const u of g.units) {
     const t = u.task;
     if (!u.ids.length || t?.role !== 2 || !t.buy || !g.items[t.item].mat)
       continue;
     const id = t.item;
-    const room = Math.max(0, (needs.get(id) ?? 0) - (g.items[id].qty ?? 0));
+    const room = Math.max(
+      0,
+      (needs.get(id) ?? 0) - inputQty(g, id) - (buys.get(id) ?? 0),
+    );
     const price = g.economy.markets[id]?.average ?? g.items[id].price;
     orders.set(
       id,
       Math.min(
         room,
-        Math.floor(Math.max(0, g.cash) / price),
+        Math.floor(Math.max(0, g.cash - reservedCash) / price),
         (orders.get(id) ?? 0) +
           Math.min(t.count, 3 + Math.floor(skill(g, u) / 12)),
       ),
@@ -117,6 +136,10 @@ export function productionPlan(
   }
   return {
     limits,
+    planned,
+    reservedCash,
+    pendingBuys: new Map(buys),
+    pendingSales: new Map(sales),
     needs,
     maintenance: upkeep(g.book),
     orders,
@@ -128,11 +151,16 @@ export function productionPlan(
 export type Plan = ReturnType<typeof productionPlan>;
 export function purchaseRoom(g: Game, plan: Plan, id: number, price: number) {
   const cash =
-    g.cash + g.book!.balance[A.Payable] + g.book!.balance[A.Receivable];
+    g.cash -
+    plan.reservedCash +
+    g.book!.balance[A.Payable] +
+    g.book!.balance[A.Receivable];
   return Math.max(
     0,
     Math.min(
-      (plan.needs.get(id) ?? 0) - inputQty(g, id),
+      (plan.needs.get(id) ?? 0) -
+        inputQty(g, id) -
+        (plan.pendingBuys.get(id) ?? 0),
       Math.floor(cash / price),
     ),
   );

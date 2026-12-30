@@ -50,7 +50,8 @@ function run(initial, rate, target) {
 
 test("同じ開発完了セーブから価格・週産を変え、短期と中期で利益順位が変わる", () => {
   // Compare the first four weeks with the first half year.
-  const g = setup(21);
+  // この市場では立ち上がりの在庫負担と半年後の数量効果を両方観測できる。
+  const g = setup(2026);
   const lean = run(g, 140, 8),
     volume = run(g, 140, 10),
     premium = run(g, 150, 10);

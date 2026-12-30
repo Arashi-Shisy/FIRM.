@@ -40,7 +40,7 @@ import {
   type Step,
 } from "../components/ui";
 import { bill } from "./Screens";
-import { offers } from "../engine/partners";
+import { offers, tradingRecord } from "../engine/partners";
 function ids(f: FormData) {
   return f.getAll("ids").map(Number);
 }
@@ -90,11 +90,13 @@ function Pick({ step }: { step: Step }) {
               <b>{step.buy ? "仕入先（生産企業）" : "卸売先（買取企業）"}</b>
               <Directory
                 data={offers(g, step.target, !!step.buy)}
-                titles="取引先 今週の参考交渉単価(万円/個)"
+                titles="取引先 参考単価(万円/個) 推計(個/週) 取引実績・評価"
                 search={(c) => c.name}
                 row={(c) => [
                   <CompanyLink id={c.company} />,
                   money(c.price) + " / 個",
+                  c.capacity,
+                  tradingRecord(c),
                 ]}
               />
             </div>
@@ -429,10 +431,19 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
     role === 2 ? offers(g, item, !!buy, skill(g, unit), count, margin) : [];
+  const [backups, setBackups] = useState<(number | undefined)[]>(
+    trade?.backups ?? [],
+  );
+  const [priceLimit, setPriceLimit] = useState(trade?.priceLimit);
   const company =
     candidates.find((c) => c.company === chosenCompany)?.company ??
-    candidates.find((c) => c.accepted)?.company ??
+    candidates.find((c) => c.accepted && c.capacity >= count)?.company ??
+    candidates.find((c) => c.accepted && c.capacity)?.company ??
     candidates[0]?.company;
+  const secondary = backups.filter(
+    (id): id is number =>
+      id != null && id !== company && candidates.some((c) => c.company === id),
+  );
   const first = Math.max(
     0,
     Math.floor(candidates.findIndex((c) => c.company === company) / 15) * 15,
@@ -483,6 +494,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           role,
           item,
           company,
+          backups: secondary,
+          priceLimit,
           buy: !!buy,
           count,
           margin,
@@ -543,6 +556,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       value={item}
       onChange={(id) => {
         setSelected(id);
+        setBackups([]);
+        setPriceLimit(undefined);
         if (role === 1 && facility(p) !== facility(items[id]))
           setInstall(undefined);
         setCompany(undefined);
@@ -602,7 +617,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                         ? ""
                         : "small"),
                   }
-                : role === 2 && buy && deal
+                : role === 2 && deal
                   ? {
                       index,
                       task: {
@@ -610,7 +625,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                         label: p.name,
                         item,
                         company,
-                        buy: true,
+                        buy: !!buy,
+                        backups: secondary,
+                        priceLimit,
                         count,
                         margin,
                       },
@@ -824,6 +841,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             value={buy}
             onChange={(v) => {
               setBuy(v);
+              setBackups([]);
+              setPriceLimit(undefined);
               setCompany(undefined);
             }}
           />
@@ -888,12 +907,16 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               required
               name="company"
               value={company}
-              onChange={(e) => setCompany(+e.target.value)}
+              onChange={(e) => {
+                const id = +e.target.value;
+                setCompany(id);
+                setBackups(secondary.filter((i) => i !== id));
+              }}
             >
               {candidates.slice(first, first + 15).map((c) => (
                 <option key={c.company} value={c.company}>
-                  {c.name}　{money(c.price)} / 個{" "}
-                  {!c.accepted && "（条件不一致）"}
+                  {c.name}　{money(c.price)} / 個・推計{c.capacity}個/週　
+                  {tradingRecord(c)} {!c.accepted && "（条件不一致）"}
                 </option>
               ))}
             </select>
@@ -918,6 +941,50 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               </button>
             </div>
           )}
+          {[0, 1].map((i) => (
+            <label key={i}>
+              補完先 第{i + 1}順位
+              <select
+                name={"backup" + i}
+                value={secondary[i] ?? ""}
+                onChange={(e) => {
+                  const next = secondary.slice();
+                  if (e.target.value === "") next.splice(i, 1);
+                  else next[i] = +e.target.value;
+                  setBackups(next.filter(Number.isInteger));
+                }}
+              >
+                <option value="">なし</option>
+                {candidates
+                  .filter(
+                    (c) =>
+                      c.company !== company && c.company !== secondary[1 - i],
+                  )
+                  .map((c) => (
+                    <option key={c.company} value={c.company}>
+                      {c.name}　{c.price}万円・推計{c.capacity}個/週　
+                      {tradingRecord(c)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ))}
+          <label>
+            スポット{buy ? "仕入上限" : "販売下限"}（万円/個）
+            <input
+              name="priceLimit"
+              type="number"
+              min={1}
+              placeholder="制限なし"
+              value={priceLimit ?? ""}
+              onChange={(e) =>
+                setPriceLimit(e.target.value ? +e.target.value : undefined)
+              }
+            />
+          </label>
+          <small>
+            主力の不足分を上から順に補完します。処理枠・数量は登録先で共有。契約は主力のみで、補完にはスポット条件が適用されます。
+          </small>
           <label>
             {term ? "契約数量" : "希望取引上限"}（個/週）
             <input
@@ -950,14 +1017,12 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               <br />
               <br />
               営業処理上限 {3 + Math.floor(skill(g, unit) / 12)}個/週 ・{" "}
-              {buy ? "参考供給枠（企業規模）" : "買い手購入余力"}{" "}
-              {deal.capacity}個/週
+              {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
               <br />
-              信用 {deal.credit}点（負債・資産比から10〜100点、支払保証なし） ・
-              直近13週の当品目取引 {deal.history}
-              件。成立は在庫・生産・資金次第。成立時は同週移動。
+              {tradingRecord(deal)}
+              。推計は確約ではありません。成立時は同週移動。
               {buy ? (
-                <>供給元の参考品質 {deal.quality}点（企業技術ベース）</>
+                <>供給元の在庫・製品品質を参照</>
               ) : (
                 <>
                   平均在庫原価{" "}

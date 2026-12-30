@@ -160,7 +160,15 @@ export function Supply({
             <UnitLink index={g.units.indexOf(u)} />
             <span>
               {u.task?.role === 2 ? (
-                <CompanyLink id={u.task.company} />
+                <>
+                  主力 <CompanyLink id={u.task.company} />
+                  {u.task.backups?.map((id, i) => (
+                    <span key={id}>
+                      {" "}
+                      補完{i + 1} <CompanyLink id={id} />
+                    </span>
+                  ))}
+                </>
               ) : (
                 u.ids.length > 0 && <PersonLink id={u.ids[0]} />
               )}
@@ -171,6 +179,14 @@ export function Supply({
             <small>
               {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
               {u.status}
+              {u.task?.role === 2 &&
+                u.trades?.map((r) => (
+                  <span key={r.company}>
+                    　{g.companies[r.company]?.name}（
+                    {r.contract ? "契約" : "スポット"}）{r.count}個・{r.amount}
+                    万円 {r.reason}
+                  </span>
+                ))}
             </small>
           </span>
         ))}

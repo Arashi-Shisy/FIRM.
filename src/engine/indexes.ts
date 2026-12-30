@@ -32,12 +32,46 @@ function build(g: Game, week: number) {
     a.payroll += g.people[i].salary;
     a.productivity += (g.people[i].skills[p.job] + p.motivation) / 140;
   }
+  // Only observed company/item pairs. The trade ledger retains thirteen weeks.
+  const volumes = new Map<string, Map<number, number>>();
+  const contracts = g.companies.map(() => [] as Game["economy"]["contracts"]);
+  const performance = new Map<string, { due: number; done: number }>();
+  for (const d of g.economy.contracts ?? []) {
+    if (d.status === "pending" || d.status === "active") {
+      contracts[d.seller]?.push(d);
+      contracts[d.buyer]?.push(d);
+    }
+    if (!d.due) continue;
+    for (const key of [
+      "s/" + d.seller + "/" + d.item,
+      "b/" + d.buyer + "/" + d.item,
+    ]) {
+      const v = performance.get(key) ?? { due: 0, done: 0 };
+      v.due += d.due;
+      v.done += d.delivered;
+      performance.set(key, v);
+    }
+  }
   const sales = new Map<number, { count: number; qty: number }>(),
     relations = new Map<string, number>();
   for (const t of g.economy.trades) {
     if (t.week >= week) continue;
     const key = t.item * g.companies.length;
     const seller = ids.get(t.from);
+    const buyer = ids.get(t.to);
+    const category =
+      g.items[t.item]?.own && seller == null
+        ? (categories.get(g.items[t.item].category!) ?? t.item)
+        : t.item;
+    if (t.week >= week - 13)
+      for (const key of [
+        "s/" + seller + "/" + category,
+        "b/" + buyer + "/" + category,
+      ]) {
+        const weeks = volumes.get(key) ?? new Map<number, number>();
+        weeks.set(t.week, (weeks.get(t.week) ?? 0) + t.qty);
+        volumes.set(key, weeks);
+      }
     if (seller != null) {
       const v = sales.get(key + seller) ?? { count: 0, qty: 0 };
       v.count++;
@@ -57,6 +91,9 @@ function build(g: Game, week: number) {
       .slice(0, 2),
   );
   return {
+    performance,
+    volumes,
+    contracts,
     plants,
     rates,
     ids,

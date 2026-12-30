@@ -39,7 +39,7 @@ import {
   Rating,
   Modal,
 } from "../components/ui";
-import { offers } from "../engine/partners";
+import { offers, tradingRecord } from "../engine/partners";
 function Prices({ data }: { data: ReturnType<typeof offers> }) {
   const [start, move] = useState(0);
   return (
@@ -47,7 +47,8 @@ function Prices({ data }: { data: ReturnType<typeof offers> }) {
       {data.slice(start, start + 8).map((c) => (
         <div key={c.company}>
           <Crest name={c.name} />
-          {c.name}　<b>{c.price}</b>
+          {c.name}　<b>{c.price}</b>　推計{c.capacity}個/週{" "}
+          <small>{tradingRecord(c)}</small>
         </div>
       ))}
       {data.length > 8 && (
@@ -409,7 +410,7 @@ export function Screens({ page }: { page: number }) {
             <ProductMarkets advising={pane === 0} />
           </div>
           <div className="pane" hidden={pane !== 1}>
-            <Panel title="品目別の取引先　｜　今週の参考交渉単価（万円 / 個）">
+            <Panel title="品目別の取引先　｜　参考単価（万円 / 個）・能力60の推計（確約なし）">
               <div className="partner-list">
                 <Directory
                   memoryKey="items"
@@ -632,6 +633,10 @@ function Liquidity({ bank }: { bank: () => void }) {
     advertising,
     recruiting,
     activities,
+    contractIn,
+    contractOut,
+    creditIn,
+    creditOut,
     fixedForecast,
     forecast,
   } = cashPlan(g);
@@ -645,7 +650,10 @@ function Liquidity({ bank }: { bank: () => void }) {
       }
     >
       <small>
-        確定分の回収・支払と固定費、割当済み活動の予定支出を反映。新規売上・仕入・操業費・税金等は除外。
+        確定分の回収・支払と固定費、割当済み活動の予定支出を反映。契約の即時決済は入金
+        {money(contractIn)}・出金{money(contractOut)}
+        を見込みます。新たな掛取引（翌週回収{money(creditIn)}・支払
+        {money(creditOut)}）、スポット・操業費・税金等は除外。
       </small>
       <div className="waterfall">
         {[
@@ -654,7 +662,7 @@ function Liquidity({ bank }: { bank: () => void }) {
           -payable,
           -wages,
           -interest - maintenance,
-          -activities,
+          -activities + contractIn - contractOut,
           forecast,
         ].map((v, i) => (
           <div key={i}>
@@ -666,7 +674,7 @@ function Liquidity({ bank }: { bank: () => void }) {
                   "買掛支払",
                   "給与",
                   maintenance ? "利息・維持費" : "利息",
-                  "計画支出",
+                  "計画支出・契約差引",
                   "見込残高",
                 ][i]
               }

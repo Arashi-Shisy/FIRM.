@@ -62,7 +62,7 @@ export function offers(
   count = 10,
   margin = 20,
 ) {
-  if (buy && g.items[item].own) return [];
+  if (!g.items[item] || (buy && g.items[item].own)) return [];
   const lookup = indexFor(g);
   const id = g.items[item].own
     ? lookup.categories.get(g.items[item].category!)!
@@ -73,6 +73,7 @@ export function offers(
       : lookup.buyers[id]
     : g.companies.flatMap((_, i) => (canTrade(g, item, i, buy) ? [i] : []));
   return ids
+    .filter((company) => company !== g.controlledId)
     .map((company) => ({
       company,
       name: g.companies[company].name,
@@ -85,4 +86,8 @@ export function offers(
           Number(b.accepted) - Number(a.accepted) ||
           b.capacity - a.capacity,
     );
+}
+
+export function tradingRecord(o: ReturnType<typeof offers>[number]) {
+  return `安定性${o.stability == null ? "実績不足" : o.stability + "%"}（13週中${o.sample}週）・契約履行${o.fulfillment == null ? "実績なし" : o.fulfillment + "%"}・品質${o.quality}・信用${o.credit}・自社取引${o.history}件`;
 }

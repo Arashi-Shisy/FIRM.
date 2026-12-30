@@ -319,6 +319,10 @@ export function Capital() {
     advertising,
     recruiting,
     activities,
+    contractIn,
+    contractOut,
+    creditIn,
+    creditOut,
     fixedForecast,
     forecast,
   } = cashPlan(g);
@@ -338,6 +342,7 @@ export function Capital() {
             ["広報費・IR", money(-advertising)],
             ["採用活動費", money(-recruiting)],
             ["計画支出合計", money(-activities)],
+            ["契約の即時決済見込（差引）", money(contractIn - contractOut)],
             [
               "計画支出後の見込残高",
               <b className={forecast < 0 ? "warn" : ""}>{money(forecast)}</b>,
@@ -350,7 +355,9 @@ export function Capital() {
             : forecast < 0
               ? "計画支出の全額を賄えない見込みです。開発・広報・採用活動の一部が休止する可能性があります。"
               : "確定支払いと割当済み活動の予定支出を反映しています。"}
-          新規売上・仕入・操業費・税金等は含みません。
+          契約の即時決済は入金{money(contractIn)}・出金{money(contractOut)}
+          を見込みます。新たな掛取引（翌週回収{money(creditIn)}・支払
+          {money(creditOut)}）、スポット・操業費・税金等は含みません。
         </p>
         <AssetLedger />
         <button onClick={() => go("market")}>株式投資へ</button>

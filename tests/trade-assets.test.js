@@ -146,7 +146,7 @@ test("契約は商談後に成立し、実在庫だけを先に掛売・決済�
   assert.notEqual(mine(next).id, id);
   assert.equal(mine(next).trust, mine(g).delivered / 39 - 0.8);
 });
-test("仕入商談の対案・承諾・過剰在庫抑止と同一商談の重複防止", () => {
+test("仕入商談の対案・承諾・約定分の継続購入と同一商談の重複防止", () => {
   let g = contract(true, 25);
   const old = mine(g);
   const other = team(g, 2);
@@ -171,7 +171,8 @@ test("仕入商談の対案・承諾・過剰在庫抑止と同一商談の重�
   assert.equal(g.items[0].qty, mine(g).delivered);
   assert.equal(-g.book.balance[A.Payable], mine(g).amount);
   advance(g);
-  assert.ok(g.items[0].qty <= d.count);
+  assert.equal(mine(g).due, 2 * d.count);
+  assert.ok(g.items[0].qty > d.count);
   assert.equal(g.items[0].qty, mine(g).delivered);
 });
 test("不当な売値は拒否。実在庫や資金がなくても架空の売買を作らない", () => {

@@ -50,6 +50,9 @@ export type Task = { label: string; item?: number } & (
       buy: boolean;
       count: number;
       contractId?: number;
+      backups?: number[];
+      priceLimit?: number;
+      review?: number;
       margin?: number;
       credit?: boolean;
     }
@@ -68,6 +71,13 @@ export interface Unit {
   role: Role;
   ids: number[];
   status?: string;
+  trades?: {
+    company: number;
+    count: number;
+    amount: number;
+    reason?: string;
+    contract?: boolean;
+  }[];
   task?: Task | null;
   vacancy?: Task;
 }

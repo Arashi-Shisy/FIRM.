@@ -106,7 +106,7 @@ export function ChainAssets({ id }: { id?: number }) {
   const { g } = useGame();
   const name = id == null ? retail : facility(g.items[id]);
   const pool = holdings(g.book).get(name);
-  const mine = g.companies.length;
+  const mine = g.controlledId ?? g.companies.length;
   const contracts = g.economy.contracts.filter(
     (d) =>
       (d.buyer === mine || d.seller === mine) &&
@@ -141,6 +141,12 @@ export function ChainAssets({ id }: { id?: number }) {
           0,
           need + shipments - inputQty(g, id) - total(incoming) - made,
         );
+  const [compare, setCompare] = useState(false);
+  const spot = g.units.flatMap((u) =>
+    u.task?.role === 2 && u.task.item === id
+      ? (u.trades ?? []).filter((r) => !r.contract)
+      : [],
+  );
   return (
     <article>
       <details>
@@ -152,8 +158,15 @@ export function ChainAssets({ id }: { id?: number }) {
       {id != null && (
         <small>
           契約 仕入 {total(incoming)} ・ 卸売 {total(outgoing)}個/週　計画不足{" "}
-          {gap}個
+          {gap}個 　直近スポット計 {spot.reduce((n, r) => n + r.count, 0)}個・
+          {spot.reduce((n, r) => n + r.amount, 0)}万円
         </small>
+      )}
+      {id != null && (
+        <details onToggle={(e) => setCompare(e.currentTarget.open)}>
+          <summary>内製・仕入の単価比較</summary>
+          {compare && <CostComparison key={id} id={id} compact />}
+        </details>
       )}
       {[...incoming, ...outgoing].map((d) => (
         <div key={d.id}>
@@ -164,7 +177,13 @@ export function ChainAssets({ id }: { id?: number }) {
     </article>
   );
 }
-export function CostComparison({ id }: { id: number }) {
+export function CostComparison({
+  id,
+  compact = false,
+}: {
+  id: number;
+  compact?: boolean;
+}) {
   const { g } = useGame(),
     p = g.items[id];
   const base = p.own
@@ -172,7 +191,7 @@ export function CostComparison({ id }: { id: number }) {
     : id;
   const [volume, set] = useState(p.weekly?.made || 8);
   const n = Math.max(1, volume);
-  const best = offers(g, base, true, 60, n)[0],
+  const best = offers(g, base, true, 60, n).find((o) => o.capacity >= n),
     v = estimate(g, id, n);
   return (
     <>
@@ -208,10 +227,14 @@ export function CostComparison({ id }: { id: number }) {
         ]}
       />
       <small>
-        材料は在庫原価または市場価格。追加人員は技能60・平均賃金で試算。設備不足分は小規模投資を仮定。外部は同カテゴリの参考最安値。実際の生産には人員と材料が必要です。
+        材料は在庫原価または市場価格。追加人員は技能60・平均賃金で試算。設備不足分は小規模投資を仮定。外部は同カテゴリで全量供給を見込める先の参考最安値（営業能力60、営業人件費別）。設備取得額は別途必要です。実際の生産には人員と材料が必要です。
       </small>
-      <Purchase name={facility(p)} />
-      {!p.mat && <Purchase name={retail} />}
+      {!compact && (
+        <>
+          <Purchase name={facility(p)} />
+          {!p.mat && <Purchase name={retail} />}
+        </>
+      )}
     </>
   );
 }
@@ -403,11 +426,25 @@ export function Contracts() {
                 : "—",
               d.amount,
               d.seller === mine ? d.amount + " / " + d.profit : "—",
-              Object.entries(d.misses)
-                .map(([k, n]) => k + n + "個")
-                .join("・") ||
-                d.reason ||
-                "—",
+              <>
+                {Object.entries(d.misses)
+                  .map(([k, n]) => k + n + "個")
+                  .join("・") ||
+                  d.reason ||
+                  "—"}
+                {d.history?.some((h) => h.missing > 0) && (
+                  <details>
+                    <summary>直近の未達</summary>
+                    {d.history
+                      .filter((h) => h.missing > 0)
+                      .map((h) => (
+                        <div key={h.week}>
+                          第{h.week}週 {h.missing}個 {h.reason}
+                        </div>
+                      ))}
+                  </details>
+                )}
+              </>,
             ];
           }}
         />

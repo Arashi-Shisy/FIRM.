@@ -8,6 +8,7 @@ import { A, carrying, liabilities, sell, playerPost } from "./accounting";
 import { indexFor } from "./indexes";
 import {
   materials,
+  inputQty,
   groups,
   motorId,
   motor,
@@ -134,22 +135,89 @@ function pressure(m?: Market) {
       )
     : 0;
 }
-function supplier(g: Game, item: number, company: number, week: number) {
+function supplier(
+  g: Game,
+  item: number,
+  company: number,
+  week: number,
+  buy: boolean,
+  peer?: Company,
+) {
   const f = g.economy.firms[company],
-    p = g.items[item];
-  const quality = Math.round(30 + f.tech * 0.55);
-  const capacity = p.component
-    ? f.plants * 4
-    : p.mat
-      ? 70 + f.plants * (item === 0 ? 90 : item === 1 ? 74 : 40)
-      : 10 + f.plants * 3;
-
-  const lookup = indexFor(g, week);
+    p = g.items[item],
+    lookup = indexFor(g, week);
+  const state = peer?.state ?? firmState(g, company, week);
+  const plan =
+    peer?.plan ?? productionPlan(state, lookup.contracts[company], company);
+  const sku =
+    peer?.output.get(item) ??
+    (peer
+      ? item
+      : (state.units.findLast((u) => {
+          const t = u.task;
+          return (
+            t?.role === 1 &&
+            (t.item === item || state.items[t.item].category === p.name)
+          );
+        })?.task?.item ?? item));
+  const product = state.items[sku];
+  const quality = product.quality ?? product.q;
   const history = lookup.sales.get(item * g.companies.length + company);
   const sold = (history?.qty ?? 0) / 13;
-  const inventory = Math.max(0, capacity - sold);
+  const stock = product.qty ?? 0;
+  let made = plan.planned.get(sku) ?? 0;
+  if (!peer && made) {
+    for (const m of materials(product)) {
+      const prior = lookup.volumes.get("b/" + company + "/" + m.id);
+      const typical = prior
+        ? Math.floor([...prior.values()].reduce((a, b) => a + b, 0) / 13)
+        : 0;
+      const agreed = plan.buys.get(m.id) ?? 0;
+      const spot = Math.min(
+        plan.orders.get(m.id) ?? 0,
+        Math.max(0, typical - agreed),
+      );
+      made = Math.min(
+        made,
+        Math.floor((inputQty(state, m.id) + agreed + spot) / m.count),
+      );
+    }
+    made = Math.min(
+      made,
+      Math.floor(
+        Math.max(0, state.cash - plan.reservedCash) / operatingCost(product),
+      ),
+    );
+  }
+  const internal = product.mat ? (plan.needs.get(item) ?? 0) : 0;
+  const available = Math.max(
+    0,
+    stock + (peer ? 0 : made) - internal - (plan.pendingSales.get(sku) ?? 0),
+  );
+  const capacity = Math.max(1, stock + made);
+  const inventory = Math.max(0, stock - internal);
+  const key = (buy ? "s/" : "b/") + company + "/" + item;
+  const weeks = lookup.volumes.get(key);
+  const sample = weeks?.size ?? 0;
+  // Effective active weeks: concentrated one-off volumes contribute less.
+  let sum = 0,
+    squares = 0;
+  if (weeks)
+    for (const n of weeks.values()) {
+      sum += n;
+      squares += n * n;
+    }
+  const stability =
+    sample < 3 ? undefined : Math.round((100 * sum * sum) / (13 * squares));
+  const record = lookup.performance.get(key);
+  const fulfillment = record
+    ? Math.round((record.done * 100) / record.due)
+    : undefined;
   const credit = bound(
-    Math.round(100 * (1 - liabilities(f.book.balance) / Math.max(1, f.assets))),
+    Math.round(
+      100 * (1 - liabilities(f.book.balance) / Math.max(1, f.assets)) -
+        0.25 * (100 - (fulfillment ?? 100)),
+    ),
     10,
     100,
   );
@@ -174,7 +242,7 @@ function supplier(g: Game, item: number, company: number, week: number) {
     (1 +
       0.23 * pressure(market) -
       (0.05 * inventory) / capacity +
-      (0.04 * sold) / capacity -
+      0.04 * Math.min(1, sold / capacity) -
       (credit < 50 ? 0.08 : 0));
   return {
     quality,
@@ -182,7 +250,12 @@ function supplier(g: Game, item: number, company: number, week: number) {
     delivery,
     credit,
     ask: bound(ask, p.price * 0.45, p.price * 2.5),
-    history: history?.count ?? 0,
+    available,
+    stability,
+    sample,
+    fulfillment,
+    state,
+    plan,
   };
 }
 export function negotiate(
@@ -195,7 +268,7 @@ export function negotiate(
   const id = category(g, t.item),
     p = g.items[t.item],
     m = g.economy.markets[id];
-  const seller = supplier(g, id, t.company, week);
+  const seller = supplier(g, id, t.company, week, t.buy, peer);
   const volume = Math.min(t.count ?? 10, seller.capacity);
 
   const relation =
@@ -238,18 +311,15 @@ export function negotiate(
     Math.round(floor),
     Math.round(t.buy ? wholesale : sellPrice),
   );
-  let capacity = seller.capacity;
-  if (!t.buy) {
-    const buyer = peer?.state ?? firmState(g, t.company, week);
-    capacity = purchaseRoom(
-      buyer,
-      peer?.plan ?? productionPlan(buyer, buyer.economy.contracts, t.company),
-      id,
-      price,
-    );
-  }
+  const { state, plan, available, ...details } = seller;
+  const exact = t.buy ? available : purchaseRoom(state, plan, id, price);
+  // Conservative public estimate. Settlement always checks actual stock and cash.
+  const capacity = peer
+    ? exact
+    : Math.ceil(exact * (0.7 + 0.003 * bound(ability, 0, 100)));
   return {
-    ...seller,
+    ...details,
+    history: relation,
     capacity,
     price,
     accepted: t.buy || (ask <= bid * 1.55 && capacity > 0),

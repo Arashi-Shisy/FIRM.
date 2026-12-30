@@ -109,6 +109,23 @@ export function cashPlan(g: Game, excludeUnit?: number) {
     g,
     excludeUnit,
   );
+  const company = g.controlledId ?? g.companies.length;
+  let contractIn = 0,
+    contractOut = 0,
+    creditIn = 0,
+    creditOut = 0;
+  for (const d of g.economy.contracts ?? []) {
+    if (d.status !== "pending" && d.status !== "active") continue;
+    const amount = (d.price ?? 0) * d.count;
+    if (d.seller === company) {
+      if (d.credit) creditIn += amount;
+      else contractIn += amount;
+    }
+    if (d.buyer === company) {
+      if (d.credit) creditOut += amount;
+      else contractOut += amount;
+    }
+  }
   const activities = research + advertising + recruiting;
   const fixedForecast =
     g.cash + receivable - payable - wages - interest - maintenance;
@@ -123,7 +140,11 @@ export function cashPlan(g: Game, excludeUnit?: number) {
     recruiting,
     activities,
     fixedForecast,
-    forecast: fixedForecast - activities,
+    contractIn,
+    contractOut,
+    creditIn,
+    creditOut,
+    forecast: fixedForecast - activities + contractIn - contractOut,
   };
 }
 export function settle(b: Book) {

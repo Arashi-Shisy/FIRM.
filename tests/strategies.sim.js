@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { world, advance, apply, restore, skill } from "../src/engine/index.ts";
+import { world, advance, apply, restore } from "../src/engine/index.ts";
 import { offers } from "../src/engine/partners.ts";
 import { A } from "../src/engine/accounting.ts";
 import { holdings } from "../src/engine/facilities.ts";
@@ -8,7 +8,7 @@ function simulate(initial, mode, volume) {
   let g = restore(initial);
   const start = g.cash,
     market = 5;
-  function team(role, task) {
+  function team(role, task, terms) {
     const id = g.people
       .slice(0, 48)
       .map((p, i) => [i, p.skills[role]])
@@ -20,14 +20,24 @@ function simulate(initial, mode, volume) {
     g = apply(g, {
       type: "assign",
       index,
+      terms,
       task: { role, label: "担当" + index, ...task },
       ...([1, 3].includes(role) ? { install: "small" } : {}),
     });
   }
   function sales(item, buy) {
-    const q = offers(g, item, buy, 90, volume).find((x) => x.accepted);
+    const options = offers(g, item, buy, 90, volume).filter((q) => q.accepted);
+    const q = options.find((o) => o.capacity >= volume) ?? options[0];
     if (!q) throw Error("取引候補なし");
-    team(2, { item, buy, company: q.company, count: volume, credit: true });
+    const backups = options
+      .filter((o) => o.company !== q.company)
+      .slice(0, 2)
+      .map((o) => o.company);
+    team(
+      2,
+      { item, buy, company: q.company, backups, count: volume, credit: true },
+      buy ? { price: q.price + 1, term: 52 } : undefined,
+    );
   }
   const integrated = mode === "垂直統合",
     factory = mode === "専業メーカー";
@@ -38,6 +48,8 @@ function simulate(initial, mode, volume) {
     if (mode === "商社・卸売") sales(market, false);
     else team(3, { name: "店舗", list: [market], rate: 130 });
   }
+  let shortage = 0,
+    requested = 0;
   let low = g.cash,
     invested = 0,
     used = 0,
@@ -54,34 +66,35 @@ function simulate(initial, mode, volume) {
       if (factory) sales(item, false);
       else team(3, { name: "直営", list: [item], rate: 125 });
     }
-    // Review quotes weekly, including a change of partner if demand disappears.
+    // Keep the original partners. Respond once to a counter or a rejected bid.
     for (const [index, u] of g.units.entries()) {
       const t = u.task;
-      if (t?.role !== 2) continue;
-      const options = offers(g, t.item, t.buy, skill(g, u), t.count).filter(
-        (x) => x.accepted,
-      );
-      const quote =
-        options.find(
-          (o) =>
-            !t.buy ||
-            Object.values(g.economy.firms[o.company].business.inventory).some(
-              (x) =>
-                (x.name === g.items[t.item].name ||
-                  x.category === g.items[t.item].name) &&
-                x.qty,
-            ),
-        ) ?? options[0];
-      if (quote && t.company !== quote.company)
-        g = apply(g, {
-          type: "editTask",
-          index,
-          task: { ...t, company: quote.company },
-        });
+      if (t?.role !== 2 || !t.contractId) continue;
+      const d = g.economy.contracts.find((x) => x.id === t.contractId);
+      if (d.status === "counter")
+        g = apply(g, { type: "respond", id: d.id, action: "accept" });
+      if (d.status === "rejected") {
+        g = apply(g, { type: "respond", id: d.id, action: "close" });
+        const { contractId, ...task } = t;
+        g = apply(g, { type: "assign", index, task });
+      }
     }
     invested += g.book?.delta[A.Plant] ?? 0;
     low = Math.min(low, g.cash);
     advance(g);
+    if (
+      g.units.some(
+        (u) => u.task?.role === 3 || (u.task?.role === 2 && !u.task.buy),
+      )
+    ) {
+      requested += volume;
+      const sold = g.items.reduce(
+        (n, x) => n + (!x.mat ? (x.weekly?.sold ?? 0) : 0),
+        0,
+      );
+      const end = g.items.reduce((n, x) => n + (!x.mat ? (x.qty ?? 0) : 0), 0);
+      shortage += Math.max(0, volume - sold - end);
+    }
     low = Math.min(low, g.cash);
     for (const a of holdings(g.book).values()) {
       capacity += a.capacity;
@@ -91,8 +104,18 @@ function simulate(initial, mode, volume) {
   }
   const net = g.history.reduce((n, x) => n + x.net, 0),
     salesTotal = g.history.reduce((n, x) => n + x.sales, 0);
+  const deals = g.economy.contracts.filter((d) => d.owner === g.controlledId);
+  const due = deals.reduce((n, d) => n + d.due, 0),
+    done = deals.reduce((n, d) => n + d.delivered, 0);
   return {
     mode,
+    wages: g.history.reduce((n, r) => n + r.wages, 0),
+    shortage,
+    requested,
+    shortageRate: requested ? shortage / requested : null,
+    fulfillment: due ? done / due : null,
+    due,
+    done,
     net,
     margin: salesTotal ? +((net / salesTotal) * 100).toFixed(1) : null,
     low,

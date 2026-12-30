@@ -64,10 +64,24 @@ export function assign(g: Game, u: Unit, t: Task) {
       (t.duration ?? 1) > 52)
   )
     throw Error("広報予算は1〜100万円、期間は1〜52週です");
+  if (t.role === 2) {
+    const peers = [t.company, ...(t.backups ?? [])];
+    if (peers.length > 3 || new Set(peers).size !== peers.length)
+      throw Error("取引先は取扱可能な別々の企業を最大3社まで指定してください");
+    if (
+      peers.some(
+        (i) => !Number.isInteger(i) || !canTrade(g, t.item, i, !!t.buy),
+      )
+    )
+      throw Error("この取引先は指定された品目を取り扱っていません");
+    if (
+      t.priceLimit != null &&
+      (!Number.isSafeInteger(t.priceLimit) || t.priceLimit < 1)
+    )
+      throw Error("取引価格の制限を確認してください");
+  }
   if (t.role === 2 && t.buy && g.items[t.item].own)
     throw Error("自社製品は仕入れできません");
-  if (t.role === 2 && !canTrade(g, t.item, t.company, !!t.buy))
-    throw Error("この取引先は指定された品目を取り扱っていません");
   if (
     t.role === 2 &&
     (!Number.isInteger(t.count) || t.count < 1 || t.count > 999)
@@ -91,13 +105,18 @@ export function assign(g: Game, u: Unit, t: Task) {
   if (t.role === 1 && !g.items[t.item].mat && !g.items[t.item].own)
     throw Error("自社製品を指定してください");
   if (t.role === 3 && !t.list.length) throw Error("商品を選択してください");
+  delete u.trades;
   delete u.vacancy;
   if (t.role === 4 && t.campaign) {
     const { mode, job, goal, pay, target } = t.campaign;
     if (mode === 2 && (target == null || g.people[target]?.hired))
       throw Error("他社の人材を指名してください");
     u.task = recruitment(g, mode, job, goal, pay, target, t.campaign.shares);
-  } else u.task = { ...t };
+  } else
+    u.task =
+      t.role === 2 && t.backups
+        ? { ...t, backups: t.backups.slice() }
+        : { ...t };
   u.status = "次週から稼働";
 }
 type LocalCommand =
@@ -221,7 +240,7 @@ function executeCommand(state: Game, c: Command): Game {
   if (
     (c.type === "assign" || c.type === "editTask") &&
     c.task.role === 2 &&
-    c.task.company === id
+    [c.task.company, ...(c.task.backups ?? [])].includes(id)
   )
     throw Error("自社とは取引できません");
   const result = applyLocal(view, c),
