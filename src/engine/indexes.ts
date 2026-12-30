@@ -16,7 +16,7 @@ function build(g: Game, week: number) {
     const outputs = new Set<number>();
     for (const u of f.business?.units ?? []) {
       const task = u.task ?? u.vacancy;
-      if (task?.role !== 1) continue;
+      if (task?.role !== 1 && task?.role !== 2) continue;
       const product = f.business!.inventory[task.item];
       outputs.add(
         product?.own ? categories.get(product.category!)! : task.item,

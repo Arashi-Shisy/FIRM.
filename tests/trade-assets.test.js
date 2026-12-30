@@ -24,12 +24,12 @@ function team(g, role) {
   return apply(g, { type: "team", name: "担当" + id, role, ids: [id] });
 }
 function contract(buy = false, count = 3, price) {
-  let g = team(restore(base), 2);
+  let g = team(restore(base), buy ? 6 : 2);
   const quote = offers(g, 0, buy, 90, count).find(
     (q) => q.accepted && q.capacity >= 3,
   );
   const task = {
-    role: 2,
+    role: buy ? 6 : 2,
     buy,
     company: quote.company,
     item: 0,
@@ -128,7 +128,7 @@ test("契約は商談後に成立し、実在庫だけを先に掛売・決済�
   g = apply(g, { type: "team", role: 2, index: 0, ids: [], name: "担当0" });
   advance(g);
   assert.equal(mine(g).last, 0);
-  assert.equal(mine(g).reason, "営業能力不足");
+  assert.equal(mine(g).reason, "取引管理能力不足");
   assert.equal(g.book.balance[A.Receivable], 0);
   g = apply(g, { type: "team", role: 2, index: 0, ids: [0], name: "担当0" });
   while (g.week <= d.end) advance(g);
@@ -147,9 +147,9 @@ test("契約は商談後に成立し、実在庫だけを先に掛売・決済�
   assert.equal(mine(next).trust, mine(g).delivered / 39 - 0.8);
 });
 test("仕入商談の対案・承諾・約定分の継続購入と同一商談の重複防止", () => {
-  let g = contract(true, 25);
+  let g = contract(true, 999);
   const old = mine(g);
-  const other = team(g, 2);
+  const other = team(g, 6);
   assert.throws(
     () =>
       apply(other, {
@@ -164,7 +164,7 @@ test("仕入商談の対案・承諾・約定分の継続購入と同一商談�
   advance(g);
   const d = mine(g);
   assert.equal(d.status, "counter");
-  assert.ok(d.count < 25);
+  assert.ok(d.count < 999);
   g = apply(g, { type: "respond", action: "accept", id: d.id });
   advance(g);
   assert.ok(mine(g).delivered > 0);

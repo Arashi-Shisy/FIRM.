@@ -1,3 +1,4 @@
+import { isTrade } from "../engine/types";
 import type { Destination } from "../components/navigation";
 import type { Game } from "../engine/types";
 import { visibleNews, type Article } from "../engine/news";
@@ -176,7 +177,7 @@ export function briefing(g: Game): Brief[] {
     if (d.status === "expired") return d.end === g.week - 1;
     if (d.status !== "counter" && d.status !== "rejected") return false;
     const u = g.units.find(
-      (u) => u.task?.role === 2 && u.task.contractId === d.id,
+      (u) => isTrade(u.task) && u.task.contractId === d.id,
     );
     const status = d.status === "counter" ? "対案あり" : d.reason;
     return (
@@ -213,7 +214,7 @@ export function briefing(g: Game): Brief[] {
   }
   const limited = g.units.find(
     (u) =>
-      u.task?.role === 2 &&
+      isTrade(u.task) &&
       !u.task.buy &&
       u.status?.startsWith("先方の") &&
       !prior?.log.includes(u.name + "　" + u.status),

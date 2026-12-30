@@ -1,3 +1,4 @@
+import { isTrade } from "./types";
 import { fame } from "./publicity";
 import { A } from "./accounting";
 import type { Game, Unit } from "./types";
@@ -66,10 +67,11 @@ export function recordAssignments(g: Game, company: number) {
     const job = roles[u.role] + " / " + (t?.label ?? "待機");
     const place = [places.get(i), u.name].filter(Boolean).join(" / ");
     const active =
-      !!t &&
-      !/不足|なし|解除待ち|実施終了|在庫充足|不成立|計画休止|改良限界|対案あり|満了|不一致/.test(
-        u.status ?? "",
-      );
+      !!u.managed ||
+      (!!t &&
+        !/不足|なし|解除待ち|実施終了|在庫充足|不成立|計画休止|改良限界|対案あり|満了|不一致/.test(
+          u.status ?? "",
+        ));
     for (const id of u.ids) record(id, place, job, active);
   }
 }
@@ -78,13 +80,13 @@ function log(g: Game, id: number, event: string) {
 }
 export function syncStaff(u: Unit) {
   if (!u.ids.length) {
-    if (u.task?.role === 2 && u.task.contractId) u.vacancy = u.task;
+    if (isTrade(u.task) && u.task.contractId) u.vacancy = u.task;
     u.task = null;
     u.status = "人員不足";
-  } else if (u.vacancy?.role === 2 && u.vacancy.contractId) {
+  } else if (isTrade(u.vacancy) && u.vacancy.role === u.role) {
     u.task = u.vacancy;
     delete u.vacancy;
-    u.status = "契約対応再開";
+    u.status = u.task.contractId ? "契約対応再開" : "次週から稼働";
   } else if (u.status === "人員不足") u.status = "待機中";
 }
 function detach(g: Game, id: number) {
@@ -271,7 +273,9 @@ export function careers(g: Game) {
     (n, f) =>
       n +
       (f.book.failed == null
-        ? f.business!.units.filter((u) => u.vacancy).length
+        ? f.business!.units.filter(
+            (u) => u.vacancy || (u.inbound != null && !u.ids.length),
+          ).length
         : 0),
     0,
   );
@@ -289,7 +293,9 @@ export function careers(g: Game) {
     const company = (vacancy + offset) % e.firms.length,
       f = e.firms[company];
     if (company === g.controlledId || f.book.failed != null) continue;
-    const opening = f.business!.units.find((u) => u.vacancy);
+    const opening = f.business!.units.find(
+      (u) => u.vacancy || (u.inbound != null && !u.ids.length),
+    );
     if (
       !opening ||
       f.book.balance[A.Cash] < e.wage * 8 ||
@@ -366,6 +372,7 @@ export function careers(g: Game) {
       u = placement?.u;
     const working =
       office ||
+      !!u?.managed ||
       (u?.task &&
         !/不足|なし|解除待ち|実施終了|在庫充足|不成立/.test(u.status || ""));
     if (u) p.job = u.role;
@@ -387,6 +394,8 @@ export function careers(g: Game) {
     p.motivation = Math.round((p.satisfaction + p.diligence) / 2);
     if (working) {
       p.experience++;
+      if (!office && (p.job === 2 || p.job === 6))
+        (p.tradeWeeks ??= [0, 0])[p.job === 6 ? 1 : 0]++;
       if (person.hired && !office && !p.revealed.includes(p.job))
         p.revealed.push(p.job);
       const difficulty = office

@@ -94,6 +94,7 @@
 |---|---|---|
 | 開発 | development | #65B4FF |
 | 生産 | production | #62D9A2 |
+| 調達 | production（生産と共通） | #62D9A2 |
 | 営業 | sales | #BD9AFF |
 | 小売 | retail | #52D5DF |
 | 採用 | recruiting | #F2C574 |

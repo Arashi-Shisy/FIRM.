@@ -1,3 +1,4 @@
+import { isTrade, tradePoints } from "../engine/types";
 import { bankTip, assignmentTip, productTip } from "./advice";
 import { Desk } from "./Guide";
 import { useContext } from "react";
@@ -85,9 +86,11 @@ function Pick({ step }: { step: Step }) {
         </>
       ) : (
         <>
-          {step.role === 2 && (
+          {(step.role === 2 || step.role === 6) && (
             <div>
-              <b>{step.buy ? "仕入先（生産企業）" : "卸売先（買取企業）"}</b>
+              <b>
+                {step.buy ? "仕入先（生産・卸売企業）" : "卸売先（買取企業）"}
+              </b>
               <Directory
                 data={offers(g, step.target, !!step.buy)}
                 titles="取引先 参考単価(万円/個) 推計(個/週) 取引実績・評価"
@@ -131,7 +134,7 @@ function Pick({ step }: { step: Step }) {
                 <b>{u.name}</b>
                 <small>{u.task?.label}</small>
               </div>
-              {u.task?.role === 2 && u.task.contractId ? (
+              {isTrade(u.task) && u.task.contractId ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -321,7 +324,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     current?.role === 1 ? current.stock : undefined,
   );
   const [install, setInstall] = useState<"small" | "large" | "">();
-  const trade = current?.role === 2 ? current : undefined;
+  const trade = isTrade(current) ? current : undefined;
   const store = current?.role === 3 ? current : undefined;
   const [storeRate, setStoreRate] = useState(String(store?.rate ?? 130));
   const ad = current?.role === 5 ? current : undefined;
@@ -344,7 +347,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           ? groupList.findIndex((a) => a.includes(items[step.category].name))
           : 0,
   );
-  const [buy, setBuy] = useState(Number(trade?.buy ?? step?.buy ?? false)),
+  const buy = Number(role === 6),
     [chosenCompany, setCompany] = useState<number | undefined>(trade?.company),
     [mode, setMode] = useState<number>(ad?.mode ?? (step?.shared ? 1 : 0));
   const [selected, setSelected] = useState<number | undefined>(current?.item);
@@ -396,7 +399,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             " ← " +
             (p.mat && !p.component ? money(operatingCost(p)) : bill(p))
         : null;
-    if (role === 2)
+    if (role === 2 || role === 6)
       return (step && buy ? i === step.target : matches(i)) && !(buy && p.own)
         ? label
         : null;
@@ -430,7 +433,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const [count, setCount] = useState(trade?.count ?? 10),
     [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
-    role === 2 ? offers(g, item, !!buy, skill(g, unit), count, margin) : [];
+    role === 2 || role === 6
+      ? offers(g, item, !!buy, skill(g, unit), count, margin)
+      : [];
   const [backups, setBackups] = useState<(number | undefined)[]>(
     trade?.backups ?? [],
   );
@@ -489,6 +494,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           ...(f.get("target") ? { target: Number(f.get("target")) } : {}),
           ...(f.get("stock") ? { stock: Number(f.get("stock")) } : {}),
         };
+      case 6:
       case 2:
         return {
           role,
@@ -578,7 +584,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           task,
           index,
           ...(size === "small" || size === "large" ? { install: size } : {}),
-          ...(role === 2 && term
+          ...((role === 2 || role === 6) && term
             ? { terms: { term, price: Number(f.get("price")) } }
             : {}),
         });
@@ -617,11 +623,11 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                         ? ""
                         : "small"),
                   }
-                : role === 2 && deal
+                : (role === 2 || role === 6) && deal
                   ? {
                       index,
                       task: {
-                        role: 2,
+                        role,
                         label: p.name,
                         item,
                         company,
@@ -830,22 +836,10 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           )}
         </>
       )}
-      {role === 2 && (
+      {(role === 2 || role === 6) && (
         <>
-          <Select
-            name="buy"
-            label="取引"
-            options={["法人向け卸売", "仕入"].map((s, i) =>
-              !step || i === buy ? s : null,
-            )}
-            value={buy}
-            onChange={(v) => {
-              setBuy(v);
-              setBackups([]);
-              setPriceLimit(undefined);
-              setCompany(undefined);
-            }}
-          />
+          <input type="hidden" name="buy" value={buy} />
+          <p>{buy ? "調達・仕入" : "営業・法人向け卸売"}</p>
           {itemSelect("品目")}
           <label>
             取引方式
@@ -884,7 +878,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               </label>
               <p>
                 回答は翌週〜翌々週の決算時。回答と更新は「市場情報 →
-                契約一覧」で確認できます。成立後は営業担当が自動履行します。
+                契約一覧」で確認できます。成立後は担当ユニットが自動履行します。
               </p>
             </>
           )}
@@ -901,7 +895,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             </select>
           </label>
           <label>
-            {buy ? "仕入先（生産企業）" : "卸売先（買取企業）"}　
+            {buy ? "仕入先（生産・卸売企業）" : "卸売先（買取企業）"}　
             {candidates.length}社
             <select
               required
@@ -1015,8 +1009,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               見込成約単価 {money(deal.price)} / 個　
               {deal.accepted ? "現時点で条件適合" : "条件不一致"}
               <br />
-              <br />
-              営業処理上限 {3 + Math.floor(skill(g, unit) / 12)}個/週 ・{" "}
+              管理能力 {tradePoints(skill(g, unit))}
+              pt/週（商談3・契約1・スポット1社2） ・{" "}
               {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
               <br />
               {tradingRecord(deal)}

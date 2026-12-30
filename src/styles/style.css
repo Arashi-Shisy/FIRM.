@@ -519,6 +519,7 @@ footer {
 [data-role="4"] {
   --role: var(--recruiting);
 }
+[data-role="6"] { --role: var(--production); }
 [data-role="5"] {
   --role: var(--publicity);
 }

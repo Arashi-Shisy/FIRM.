@@ -210,6 +210,7 @@ export function execute(
       return develop(g, t, s, ids);
     case 1:
       return produce(g, t, s, planned);
+    case 6:
     case 2:
       throw Error("企業間取引には取引先が必要です");
     case 3:

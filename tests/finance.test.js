@@ -41,7 +41,7 @@ function team(g, task) {
 }
 function trade(g, buy, count = 5) {
   team(g, {
-    role: 2,
+    role: buy ? 6 : 2,
     item: 0,
     buy,
     credit: true,

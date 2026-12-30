@@ -1,3 +1,4 @@
+import { isTrade, tradePoints } from "../engine/types";
 import { awareness, fame } from "../engine/publicity";
 import type { Game, Task } from "../engine/types";
 import { cashPlan, playerBook } from "../engine/accounting";
@@ -156,7 +157,7 @@ export function investmentTip(g: Game, key: string) {
 }
 type Draft = {
   index: number;
-  task: Extract<Task, { role: 0 | 1 | 2 }>;
+  task: Extract<Task, { role: 0 | 1 | 2 | 6 }>;
   install?: "small" | "large" | "";
 };
 
@@ -320,16 +321,18 @@ export function assignmentTip(
   const need = plan.needs.get(id) ?? 0;
   const qty = Math.max(1, Math.floor(n || 1));
   const cost = estimate(g, id, qty).total;
-  if (role === 2) {
+  if (role === 2 || role === 6) {
     if (!price || !n)
       return "見積もりと希望数量を確認するまで契約は見送りましょう。";
-    const current = `提示${price}万円×週${qty}個×${term || 1}週で${fmt(price * qty * (term || 1))}万円。`;
+    let current = `提示${price}万円×週${qty}個×${term || 1}週で${fmt(price * qty * (term || 1))}万円。`;
     const ability = unit ? skill(state, unit) : 60;
-    const allowance = unit
-      ? unit.ids.length
-        ? 3 + Math.floor(ability / 12)
-        : 0
-      : qty;
+    const allowance = unit && !unit.ids.length ? 0 : qty;
+    const points = tradePoints(ability);
+    const load =
+      (term ? 1 : 2) +
+      2 *
+        (draft && isTrade(draft.task) ? (draft.task.backups?.length ?? 0) : 0);
+    current += `前週使用${unit?.managed ?? 0}pt、管理枠は週${points}pt、全候補利用時${load}pt（商談時3pt）。${load > points ? "補完先の優先順を確認しましょう。" : ""}`;
     const incoming = plan.buys.get(id) ?? 0;
     const room = buy
       ? Math.min(
@@ -340,7 +343,7 @@ export function assignmentTip(
             : Math.floor(state.cash / price),
           need - inputQty(state, id) - incoming,
         )
-      : Math.min(allowance, stock - committed);
+      : Math.min(allowance, stock + (plan.planned.get(id) ?? 0) - committed);
     const volume = Math.min(qty, room);
     const comparison = buy ? `同量の内製は約${fmt(cost)}万円/個。` : "";
     if (volume < 1)
@@ -351,13 +354,16 @@ export function assignmentTip(
           ? "追加需要と資金余力が確認できるまで仕入れは見送りましょう。"
           : "既存契約後の在庫に余裕がなく、新規販売は見送りましょう。")
       );
-    const trade = draft?.task.role === 2 ? draft.task : undefined;
+    const trade = draft && isTrade(draft.task) ? draft.task : undefined;
     const bound = trade?.priceLimit;
     const options = offers(g, id, buy, ability, volume, trade?.margin).filter(
       (o) =>
         o.accepted &&
         (bound == null || (buy ? o.price <= bound : o.price >= bound)) &&
         (!buy || o.price * volume <= f.spare),
+    );
+    options.sort(
+      (a, b) => Math.min(volume, b.capacity) - Math.min(volume, a.capacity),
     );
     const partner =
       options.find((o) => o.capacity >= volume) ??
@@ -391,7 +397,7 @@ export function assignmentTip(
       : "補完先は未確認です。";
     return (
       current +
-      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。${sourcing}${diversify}${stable ? "安定性が高く、13週契約を検討できます。" : "履行と採算を確かめるまでスポットを推奨します。"}`
+      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。${sourcing}${diversify}${stable ? `安定性が高く、週${Math.max(1, Math.floor(count * 0.6))}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
     );
   }
   const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;

@@ -8,7 +8,7 @@ import { ProductLinks } from "./ProductDetails";
 import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
-import { roles } from "../engine";
+import { roles, roleOrder } from "../engine";
 import { minimum } from "../engine/careers";
 import { visible, managerOf, limit, multiplier } from "../engine/economy";
 import {
@@ -115,7 +115,7 @@ export function Personnel() {
           e.profiles[id].age,
           employer(id),
           p.salary * 52,
-          ...roles.map((_, r) => visible(g, id, r)),
+          ...roleOrder.map((r) => visible(g, id, r)),
           ...attributes(id),
         ]}
         search={(p, id) => p.name + " " + employer(id)}
@@ -123,8 +123,8 @@ export function Personnel() {
           年俸が低い順: (p) => -p.salary,
           年齢が若い順: (_, id) => -e.profiles[id].age,
           ...Object.fromEntries(
-            roles.map((name, r) => [
-              name + "能力順",
+            roleOrder.map((r) => [
+              roles[r] + "能力順",
               (_: unknown, id: number) => visible(g, id, r) ?? -1,
             ]),
           ),
@@ -150,7 +150,7 @@ export function Personnel() {
           e.profiles[id].age,
           employer(id),
           <Salary weekly={p.salary} />,
-          ...p.skills.map((_, r) => (
+          ...roleOrder.map((r) => (
             <>
               <Rating value={visible(g, id, r)} />
               <Delta now={visible(g, id, r)} prev={p.previousSkills?.[r]} />
@@ -175,7 +175,9 @@ export function Personnel() {
     );
   }
   const headings =
-    "氏名 年齢 所属 年俸(万円/年) " + [...roles, ...traits].join(" ") + " 操作";
+    "氏名 年齢 所属 年俸(万円/年) " +
+    [...roleOrder.map((i) => roles[i]), ...traits].join(" ") +
+    " 操作";
   return (
     <>
       <div className="tabs workspaceTabs">
@@ -243,8 +245,8 @@ export function Personnel() {
           </small>
           <Mix
             parts={[
-              ...roles.map((r, i): [string, number] => [
-                r,
+              ...roleOrder.map((i): [string, number] => [
+                roles[i],
                 g.units.reduce(
                   (n, u) => n + (u.role === i ? u.ids.length : 0),
                   0,
@@ -509,7 +511,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           <small>
             {a.retired || a.founder ? "最終年俸" : "年俸"}{" "}
             <Salary weekly={p.salary} />
-            　志向 {roles[a.preference]}　実務経験 {a.experience}週
+            　志向 {roles[a.preference]}　実務経験 {a.experience}週（営業
+            {a.tradeWeeks?.[0] ?? 0}週・調達{a.tradeWeeks?.[1] ?? 0}週）
           </small>
         </div>
       </div>
@@ -529,7 +532,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
       {section === 0 && (
         <>
           <div className="skills">
-            {roles.map((r, i) => {
+            {roleOrder.map((i) => {
+              const r = roles[i];
               const v = visible(g, id, i);
               return (
                 <div key={i}>

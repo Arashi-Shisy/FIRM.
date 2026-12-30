@@ -3,7 +3,15 @@ import { founding } from "./news";
 import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
 import { genderFor, initialize, leadership } from "./economy";
 import type { Item, Game, Unit } from "./types";
-export const roles = ["開発", "生産", "営業", "小売", "採用", "広報"];
+export const roles = ["開発", "生産", "営業", "小売", "採用", "広報", "調達"];
+export const roleOrder = [0, 1, 6, 2, 3, 4, 5] as const;
+// Preserve the six existing rolls and the world generation stream.
+export function newSkills(rng: { seed: number }) {
+  const extra = {
+    seed: Math.imul(rng.seed ^ (rng.seed >>> 16), 0x45d9f3b) >>> 0,
+  };
+  return roles.map((_, id) => 30 + random(id === 6 ? extra : rng, 70));
+}
 export const groups = {
   情報機器: "スマートフォン ノートPC デスクトップPC",
   家電: "冷蔵庫 洗濯機 TV 掃除機 ホームシアター",
@@ -132,7 +140,7 @@ export function world(
       "佐藤 鈴木 高橋 吉田 清水 林 山本 森".split(" ")[i % 8] +
       " " +
       "葵 智也 玲奈 陽太 凛 結衣".split(" ")[Math.floor(i / 8)],
-    skills: roles.map(() => 30 + rand(70)),
+    skills: newSkills(rng),
     salary: 3 + rand(4),
   }));
   return founding(

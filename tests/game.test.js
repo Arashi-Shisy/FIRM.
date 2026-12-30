@@ -16,7 +16,7 @@ function setup() {
     let id = g.units.length;
     Object.assign(g.economy.profiles[id], { employer: null, experience: 0 });
     Object.assign(g.people[id], {
-      skills: Array(6).fill(84),
+      skills: Array(7).fill(84),
       hired: true,
       salary: 3,
     });
@@ -60,7 +60,7 @@ test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", 
     m.average = g.items[m.id].price;
     m.supply = m.demand;
   });
-  add(2, {
+  add(6, {
     item: 0,
     company: offers(g, 0, true)[0].company,
     count: 10,
@@ -82,7 +82,7 @@ test("製品開発 → 仕入 → 生産 → 卸売 → 自社店舗、改良", 
 test("小売店で複数の商品を販売、調査・広告・IR", () => {
   let { g, add } = setup();
   for (let item of [5, 6])
-    add(2, {
+    add(6, {
       item,
       company: offers(g, item, true)[0].company,
       buy: true,
@@ -104,7 +104,7 @@ test("小売店で複数の商品を販売、調査・広告・IR", () => {
 });
 test("保存を復元して資金不足時の取引を確認", () => {
   let { g, add } = setup();
-  add(2, {
+  add(6, {
     item: 5,
     company: offers(g, 5, true)[0].company,
     buy: true,
@@ -232,9 +232,9 @@ test("全品目の取引候補と自社製品の販路", () => {
     () =>
       assign(
         g,
-        { role: 2, ids: [0] },
+        { role: 6, ids: [0] },
         {
-          role: 2,
+          role: 6,
           item: 4,
           company: g.companies.findIndex((c) => !c.makes.includes(4)),
           buy: true,
@@ -245,7 +245,7 @@ test("全品目の取引候補と自社製品の販路", () => {
 });
 test("割当編集は取引先を保持し、同じ開発対象の進捗を維持する", () => {
   const { g, add } = setup();
-  const u = add(2, {
+  const u = add(6, {
     item: 0,
     buy: true,
     company: offers(g, 0, true)[0].company,

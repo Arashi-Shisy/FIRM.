@@ -114,16 +114,16 @@ test("新規・編集中の単独仕入は予定数量から在庫と入荷契�
   const id = 5;
   const quote = offers(g, id, true)[0];
   const task = {
-    role: 2,
+    role: 6,
     label: "仕入",
     company: quote.company,
     item: id,
     buy: true,
     count: 3,
   };
-  g.units = [{ role: 2, name: "営業", ids: [0] }];
+  g.units = [{ role: 6, name: "調達", ids: [0] }];
   const tip = () =>
-    assignmentTip(g, id, 2, 3, quote.price, 0, true, 0, 0, 0, undefined, {
+    assignmentTip(g, id, 6, 3, quote.price, 0, true, 0, 0, 0, undefined, {
       index: 0,
       task,
     });

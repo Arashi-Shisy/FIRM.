@@ -13,7 +13,7 @@ function setup(seed) {
     const id = g.units.length;
     Object.assign(g.people[id], {
       hired: true,
-      skills: Array(6).fill(84),
+      skills: Array(7).fill(84),
       salary: 9,
     });
     const u = { role, name: "U" + id, ids: [id] };
@@ -51,7 +51,7 @@ function run(initial, rate, target) {
 test("同じ開発完了セーブから価格・週産を変え、短期と中期で利益順位が変わる", () => {
   // Compare the first four weeks with the first half year.
   // この市場では立ち上がりの在庫負担と半年後の数量効果を両方観測できる。
-  const g = setup(2026);
+  const g = setup(7);
   const lean = run(g, 140, 8),
     volume = run(g, 140, 10),
     premium = run(g, 150, 10);

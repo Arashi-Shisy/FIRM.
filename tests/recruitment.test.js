@@ -140,7 +140,7 @@ test("新卒配分の端数・旧募集の復元・複数職種の未達", () =>
   const g = setup(1);
   delete g.units[0].task.campaign.shares;
   const old = restore(JSON.parse(JSON.stringify(g)));
-  assert.deepEqual(old.units[0].task.campaign.shares, [0, 100, 0, 0, 0, 0]);
+  assert.deepEqual(old.units[0].task.campaign.shares, [0, 100, 0, 0, 0, 0, 0]);
   assert.throws(() =>
     recruitment(g, 1, 0, 20, 12, undefined, [1, 2, 3, 4, 5, 6]),
   );
@@ -153,7 +153,7 @@ test("新卒配分の端数・旧募集の復元・複数職種の未達", () =>
   const c = h.units[0].task.campaign;
   Object.assign(c, { weeks: 40, ability: 100 });
   recruitingRound(h);
-  assert.deepEqual(c.shares, shares);
+  assert.deepEqual(c.shares, [...shares, 0]);
   assert.ok(c.hires.length < 100 && c.placements.filter(Boolean).length > 1);
   assert.equal(c.placements[3], 0);
   assert.equal(

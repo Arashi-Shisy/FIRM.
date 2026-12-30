@@ -44,7 +44,7 @@ export type Task = { label: string; item?: number } & (
     }
   | { role: 1; item: number; target?: number; stock?: number }
   | {
-      role: 2;
+      role: 2 | 6;
       item: number;
       company: number;
       buy: boolean;
@@ -65,12 +65,19 @@ export type Task = { label: string; item?: number } & (
         | { role: 5; mode: 2; message: string }
       ))
 );
+export type Trade = Extract<Task, { role: 2 | 6 }>;
+export const isTrade = (t?: Task | null): t is Trade =>
+  t?.role === 2 || t?.role === 6;
+export const tradePoints = (ability: number) => 4 + Math.floor(ability / 25);
+export const loadPoints = { talk: 3, spot: 2, contract: 1 } as const;
 export type Role = Task["role"];
 export interface Unit {
   name: string;
   role: Role;
   ids: number[];
   status?: string;
+  managed?: number;
+  inbound?: number; // NPC counterparty desk, assigned to one category
   trades?: {
     company: number;
     count: number;

@@ -2,7 +2,7 @@ import { hiring } from "./advice";
 import { Hint } from "./Guide";
 import { useState } from "react";
 import { Modal, Select, useGame } from "../components/ui";
-import { roles, skill } from "../engine";
+import { roles, roleOrder, skill } from "../engine";
 import { minimum } from "../engine/careers";
 import {
   allocate,
@@ -31,7 +31,7 @@ export function Recruitment({
   );
   const [goal, setGoal] = useState(String(c?.goal ?? 1));
   const [shares, setShares] = useState(() =>
-    (c?.shares ?? [30, 30, 25, 0, 10, 5]).map(String),
+    (c?.shares ?? [30, 20, 25, 0, 10, 5, 10]).map(String),
   );
   const weights = shares.map(Number);
   const total = weights.reduce((a, b) => a + b, 0);
@@ -191,9 +191,9 @@ export function Recruitment({
               gap: 8,
             }}
           >
-            {roles.map((role, j) => (
-              <label key={role}>
-                {role}（%） {counts && counts[j] + "名"}
+            {roleOrder.map((j) => (
+              <label key={j}>
+                {roles[j]}（%） {counts && counts[j] + "名"}
                 <input
                   type="number"
                   min={0}

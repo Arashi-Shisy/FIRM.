@@ -1,4 +1,5 @@
-import type { Game, Task, Unit } from "./types";
+import { isTrade, tradePoints, loadPoints } from "./types";
+import type { Game, Trade, Unit } from "./types";
 import { skill } from "./catalog";
 import { indexFor, relationKey } from "./indexes";
 import { negotiate } from "./exchange";
@@ -6,7 +7,7 @@ import { transfer, type Company } from "./business";
 import { note } from "./lifecycle";
 import { A } from "./accounting";
 import { facility, holdings, loadFor } from "./facilities";
-type Trade = Extract<Task, { role: 2 }>;
+
 export type Terms = { price: number; term: number };
 export interface Contract extends Terms {
   id: number;
@@ -18,6 +19,7 @@ export interface Contract extends Terms {
   count: number;
   credit: boolean;
   opened: number;
+  negotiated?: boolean;
   status:
     | "talk"
     | "counter"
@@ -122,19 +124,20 @@ function create(
 }
 export function propose(g: Game, u: Unit, terms: Terms) {
   const t = u.task;
-  if (t?.role !== 2) throw Error("営業ユニットを選んでください");
+  if (!isTrade(t)) throw Error("営業・調達ユニットを選んでください");
   const p = g.items[t.item],
     item = p.own ? indexFor(g).categories.get(p.category!)! : t.item;
   const b = g.economy.firms[t.company].business!;
   const sku = t.buy
     ? b.units.find((u) => {
         const a = u.task;
+        if (a?.role === 2 && a.item === item) return true;
         if (a?.role !== 1) return false;
         const x = b.inventory[a.item];
         return x?.own ? x.category === p.name : a.item === item;
       })?.task?.item
     : t.item;
-  if (sku == null) throw Error("相手に稼働中の生産部門がありません");
+  if (sku == null) throw Error("相手に稼働中の生産・卸売部門がありません");
   const d = create(
     g,
     g.controlledId ?? g.companies.length,
@@ -149,8 +152,8 @@ export function propose(g: Game, u: Unit, terms: Terms) {
 function bind(u: Unit, d: Contract) {
   const buy = d.buyer === d.owner;
   u.task = {
-    ...(u.task?.role === 2 ? u.task : {}),
-    role: 2,
+    ...(isTrade(u.task) ? u.task : {}),
+    role: buy ? 6 : 2,
     company: buy ? d.seller : d.buyer,
     buy,
     item: buy ? d.item : d.sku,
@@ -169,9 +172,7 @@ export function respond(g: Game, c: Response) {
     !["counter", "expired", "talk", "rejected"].includes(d.status)
   )
     throw Error("回答できる商談がありません");
-  const u = g.units.find(
-    (u) => u.task?.role === 2 && u.task.contractId === d.id,
-  );
+  const u = g.units.find((u) => isTrade(u.task) && u.task.contractId === d.id);
   if (c.action === "close") {
     d.status = "closed";
     if (u) {
@@ -179,11 +180,11 @@ export function respond(g: Game, c: Response) {
       u.status = "待機中";
     }
     for (const team of g.units)
-      if (team.vacancy?.role === 2 && team.vacancy.contractId === d.id)
+      if (isTrade(team.vacancy) && team.vacancy.contractId === d.id)
         delete team.vacancy;
     return;
   }
-  if (!u?.ids.length) throw Error("営業担当を配属してください");
+  if (!u?.ids.length) throw Error("取引担当者を配属してください");
   if (c.action === "accept") {
     if (d.status !== "counter") throw Error("対案がありません");
     d.status = "pending";
@@ -210,25 +211,97 @@ export function respond(g: Game, c: Response) {
     ),
   );
 }
-function allowance(a: Company, u: Unit) {
-  return u.ids.length ? 3 + Math.floor(skill(a.state, u) / 12) : 0;
-}
-
+export type Desk = {
+  unit: Unit;
+  left: number;
+  remaining: number;
+  item?: number;
+  peers: Set<number>;
+};
 export function contractRound(g: Game, all: Company[], week: number) {
   const e = g.economy;
-  const desks = all.map(() => [] as { unit: Unit; left: number }[]);
-  const budgets = new Map<Unit, { unit: Unit; left: number }>();
+  const desks = all.map(() => [] as Desk[]);
+  const budgets = new Map<Unit, Desk>();
+  function charge(s: Desk, cost: number, item: number, peer: number) {
+    s.item = item;
+    s.peers.add(peer);
+    s.left -= cost;
+    s.unit.managed = (s.unit.managed ?? 0) + cost;
+  }
+  function counterpart(
+    id: number,
+    role: 2 | 6,
+    item: number,
+    peer: number,
+    cost: number,
+  ) {
+    return desks[id]?.find((s) => {
+      if (
+        s.unit.role !== role ||
+        s.left < cost ||
+        s.remaining <= 0 ||
+        (s.item != null && s.item !== item)
+      )
+        return false;
+      const t = s.unit.task;
+      if (isTrade(t) && t.contractId) return false;
+      if (
+        all[id].controller === "human" &&
+        (!isTrade(t) || ![t.company, ...(t.backups ?? [])].includes(peer))
+      )
+        return false;
+      return s.peers.has(peer) || s.peers.size < 3;
+    });
+  }
+  const attempted = new Set<string>();
+  function spot(
+    c: Company,
+    t: Trade,
+    desk: Desk,
+    peer: number,
+    item: number,
+    price: number,
+  ) {
+    const key = [t.buy ? peer : c.id, t.buy ? c.id : peer, item].join("/");
+    if (attempted.has(key)) return { reason: "同一取引処理済み", room: 0 };
+    if (
+      desk.left < loadPoints.spot ||
+      (!desk.peers.has(peer) && desk.peers.size >= 3)
+    )
+      return { reason: "取引管理能力不足", room: 0 };
+    attempted.add(key);
+    charge(desk, loadPoints.spot, item, peer);
+    const other = counterpart(peer, t.buy ? 2 : 6, item, c.id, loadPoints.spot);
+    if (!other) return { reason: "先方の取引管理能力不足", room: 0 };
+    charge(other, loadPoints.spot, item, c.id);
+    const remote = other.unit.task;
+    if (
+      isTrade(remote) &&
+      remote.priceLimit != null &&
+      (remote.buy ? price > remote.priceLimit : price < remote.priceLimit)
+    )
+      return { reason: "先方価格条件外", room: 0 };
+    return { room: Math.min(other.remaining, desk.remaining), other };
+  }
   const byCompany = all.map(() => [] as Contract[]);
+  // Incoming commitments provide stock for a wholesaler's outgoing commitments.
   const reserved = new Map<string, number>();
+  const pendingCash = all.map(() => 0);
+  const reservation = (d: Contract, id: number) =>
+    (id === d.buyer ? "b/" : "s/") + id + "/" + d.item;
+  function commit(d: Contract) {
+    for (const id of [d.buyer, d.seller]) {
+      const key = reservation(d, id);
+      reserved.set(key, (reserved.get(key) ?? 0) + d.count);
+    }
+  }
   const active: Contract[] = [];
   const totals = all.map(() => 0);
   function register(d: Contract) {
     active.push(d);
-    for (const id of [d.buyer, d.seller]) {
-      byCompany[id].push(d);
-      const key = id + "/" + d.item;
-      reserved.set(key, (reserved.get(key) ?? 0) + d.count);
-    }
+    commit(d);
+    byCompany[d.buyer].push(d);
+    byCompany[d.seller].push(d);
   }
   // Keep the complete player's ledger. Retire stale NPC bids once the next
   // quarterly review has had a chance to use their delivery record.
@@ -249,13 +322,11 @@ export function contractRound(g: Game, all: Company[], week: number) {
   }
   const initiator = (d: Contract) =>
     desks[d.owner].find(
-      (x) => x.unit.task?.role === 2 && x.unit.task.contractId === d.id,
+      (x) => isTrade(x.unit.task) && x.unit.task.contractId === d.id,
     );
   const other = (d: Contract) => (d.owner === d.buyer ? d.seller : d.buyer);
-  const free = (d: Contract) =>
-    desks[other(d)].filter(
-      (x) => x.unit.task?.role !== 2 || !x.unit.task.contractId,
-    );
+  const free = (d: Contract, cost: number) =>
+    counterpart(other(d), d.owner === d.buyer ? 2 : 6, d.item, d.owner, cost);
   function answer(d: Contract) {
     const a = all[d.owner],
       peer = all[other(d)],
@@ -267,9 +338,23 @@ export function contractRound(g: Game, all: Company[], week: number) {
     }
     const t = desk.unit.task as Trade;
     const s = skill(a.state, desk.unit);
-    desk.left = 0;
     desk.unit.status = "商談中";
-    if (week - d.opened < (s >= 80 ? 1 : 2)) return;
+
+    const wait = week - d.opened < (s >= 80 ? 1 : 2);
+    if (d.negotiated && wait) return;
+    const cost = d.negotiated ? 0 : loadPoints.talk;
+    const remote = free(d, cost);
+    if (desk.left < cost || !remote) {
+      d.status = "rejected";
+      d.reason = desk.unit.status = "取引管理能力不足";
+      return;
+    }
+    if (cost) {
+      charge(desk, cost, d.item, peer.id);
+      charge(remote, cost, d.item, d.owner);
+      d.negotiated = true;
+    }
+    if (wait) return;
     const offer = negotiate(a.state, t, s, week, peer);
     const seller = all[d.seller],
       buyer = all[d.buyer],
@@ -283,27 +368,34 @@ export function contractRound(g: Game, all: Company[], week: number) {
       0,
     );
     const supply = Math.max(
-      x?.qty ?? 0,
+      0,
+      (x?.qty ?? 0) - (seller.plan!.internal.get(d.item) ?? 0),
       Math.min(
         ability,
         holdings(seller.state.book).get(facility(x))?.capacity ?? 0,
       ),
       seller.state.units.some(
-        (u) => u.task?.role === 2 && u.task.buy && u.task.item === d.sku,
+        (u) => isTrade(u.task) && u.task.buy && u.task.item === d.sku,
       )
         ? (seller.plan!.needs.get(d.sku) ?? 0)
         : 0,
     );
     const demand = buyer.plan!.needs.get(d.item) ?? 0;
+    const balance = buyer.state.book!.balance;
+    const funds = buyer.state.cash + balance[A.Payable] + balance[A.Receivable];
     const spare = (id: number, n: number) =>
-      n - (reserved.get(id + "/" + d.item) ?? 0);
+      n - (reserved.get(reservation(d, id)) ?? 0);
     const room = Math.min(
-      allowance(a, desk.unit),
-      free(d).reduce((n, x) => n + x.left, 0),
+      remote.remaining,
       spare(d.seller, supply),
       spare(d.buyer, demand),
       Math.floor(
-        Math.max(0, buyer.state.cash - buyer.plan!.reservedCash) / d.price,
+        Math.max(
+          0,
+          (d.credit ? funds : Math.min(funds, buyer.state.cash)) -
+            buyer.plan!.reservedCash -
+            pendingCash[d.buyer],
+        ) / d.price,
       ),
     );
     const relation =
@@ -329,7 +421,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
       d.status = "rejected";
       d.reason =
         room <= 0
-          ? "需要・供給・営業余力または資金が不足"
+          ? "需要・供給・管理余力または資金が不足"
           : "価格・品質条件が不一致";
     } else if (skew > 0.04 || d.count > room) {
       d.price = fair;
@@ -347,23 +439,31 @@ export function contractRound(g: Game, all: Company[], week: number) {
     }
     if (d.status === "pending") {
       bind(desk.unit, d);
-      for (const id of [d.seller, d.buyer]) {
-        const key = id + "/" + d.item;
-        reserved.set(key, (reserved.get(key) ?? 0) + d.count);
-      }
+      commit(d);
+      pendingCash[d.buyer] += d.count * d.price;
     }
   }
   function review() {
     for (const c of all)
       if (c.plan)
         for (const unit of c.state.units)
-          if (unit.role === 2 && unit.ids.length) {
-            const desk = {
+          if ((unit.role === 2 || unit.role === 6) && unit.ids.length) {
+            unit.managed = 0;
+            delete unit.trades;
+            if (unit.inbound != null) unit.status = "待機中";
+            const task = unit.task;
+            const desk: Desk = {
               unit,
-              left: Math.min(
-                allowance(c, unit),
-                unit.task?.role === 2 ? unit.task.count : Infinity,
-              ),
+              left: tradePoints(skill(c.state, unit)),
+              remaining: isTrade(task) ? task.count : Infinity,
+              item: isTrade(task)
+                ? c.state.items[task.item].own
+                  ? indexFor(c.state).categories.get(
+                      c.state.items[task.item].category!,
+                    )
+                  : task.item
+                : unit.inbound,
+              peers: new Set(),
             };
             budgets.set(unit, desk);
             desks[c.id].push(desk);
@@ -408,7 +508,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
       for (const desk of desks[c.id]) {
         const t = desk.unit.task;
         if (
-          t?.role !== 2 ||
+          !isTrade(t) ||
           !t.buy ||
           t.contractId ||
           t.company < 0 ||
@@ -428,14 +528,14 @@ export function contractRound(g: Game, all: Company[], week: number) {
           continue;
         const q = negotiate(a, t, skill(a, desk.unit), week, peer);
         const count = Math.min(
-          5,
-          desk.left,
+          t.count,
           Math.floor((c.plan.needs.get(t.item) ?? 0) * 0.6),
           Math.floor(a.cash / (q.price * 8)),
         );
         if (
           count < 1 ||
-          desk.left < allowance(c, desk.unit) ||
+          desk.left < loadPoints.talk ||
+          !counterpart(peer.id, 2, t.item, c.id, loadPoints.talk) ||
           (style === "技術重視" && q.quality < f.tech * 0.65)
         )
           continue;
@@ -454,7 +554,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
           t.item,
         );
         t.contractId = d.id;
-        desk.left = 0;
+        answer(d);
         desk.unit.status = "商談中";
         booked.add(c.id + "/" + t.item);
         break;
@@ -462,25 +562,26 @@ export function contractRound(g: Game, all: Company[], week: number) {
     }
   }
   // Reserve counterpart capacity before any spot orders, even for earlier inputs.
-  const bookedDesks = new Map<number, number>();
+  const bookedDesks = new Map<number, Desk>();
   function reserve() {
     for (const d of active) {
-      let rest = d.count;
-      for (const s of free(d)) {
-        const used = Math.min(rest, s.left);
-        s.left -= used;
-        rest -= used;
-        if (!rest) break;
-      }
-      bookedDesks.set(d.id, d.count - rest);
+      const local = initiator(d),
+        remote = free(d, loadPoints.contract);
+      if (!local || local.left < loadPoints.contract) continue;
+      charge(local, loadPoints.contract, d.item, other(d));
+      if (!remote) continue;
+      charge(remote, loadPoints.contract, d.item, d.owner);
+      bookedDesks.set(d.id, remote);
     }
   }
   function fulfill(d: Contract) {
+    if (d.history?.at(-1)?.week === week) return;
     const seller = all[d.seller],
       buyer = all[d.buyer],
       x = seller.state.items[d.sku],
       desk = initiator(d);
-    const sales = Math.min(desk?.left ?? 0, bookedDesks.get(d.id) ?? 0);
+    const remote = bookedDesks.get(d.id);
+    const sales = Math.min(desk?.remaining ?? 0, remote?.remaining ?? 0);
     const stock = x?.qty ?? 0;
     // Release this reservation only; earlier spot orders cannot spend it.
     if (buyer.plan) {
@@ -509,7 +610,8 @@ export function contractRound(g: Game, all: Company[], week: number) {
       e.trades.at(-1)!.contractId = d.id;
       d.amount += done * d.price;
       d.profit += done * d.price - (seller.state.book!.delta[A.Cost] - before);
-      desk!.left -= done;
+      desk!.remaining -= done;
+      remote!.remaining -= done;
     }
     d.last = done;
     d.due += d.count;
@@ -520,7 +622,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
         : !buyer.plan || !seller.plan || x?.life?.salesEnd != null
           ? "取引停止"
           : sales <= done
-            ? "営業能力不足"
+            ? "取引管理能力不足"
             : stock <= done
               ? "供給不足"
               : "資金不足";
@@ -532,6 +634,32 @@ export function contractRound(g: Game, all: Company[], week: number) {
       reason: d.reason,
     });
     if (history.length > 13) history.shift();
+    if (remote) {
+      const unit = remote.unit;
+      unit.status =
+        "契約履行 " + done + " / " + d.count + "個 " + (d.reason ?? "");
+      if (all[other(d)].controller === "human")
+        (unit.trades ??= []).push({
+          company: d.owner,
+          contract: true,
+          count: done,
+          amount: done * d.price,
+          reason: d.reason,
+        });
+      if (week === d.start)
+        for (const id of unit.ids)
+          g.economy.profiles[id].career.push(
+            "第" +
+              week +
+              "週 " +
+              all[d.owner].state.name +
+              "と" +
+              g.items[d.item].name +
+              "の" +
+              d.term +
+              "週契約を締結",
+          );
+    }
     if (desk)
       desk.unit.trades = [
         {
@@ -544,8 +672,8 @@ export function contractRound(g: Game, all: Company[], week: number) {
       ];
     if (d.reason)
       d.misses[d.reason] = (d.misses[d.reason] ?? 0) + d.count - done;
-    if (desk && week === d.start && d.owner === g.companies.length) {
-      const peer = g.companies[other(d)].name;
+    if (desk && week === d.start) {
+      const peer = all[other(d)].state.name;
       const label =
         peer +
         "と" +
@@ -578,5 +706,5 @@ export function contractRound(g: Game, all: Company[], week: number) {
     }
   }
 
-  return { active, byCompany, review, fulfill, budgets };
+  return { active, byCompany, review, fulfill, budgets, spot };
 }

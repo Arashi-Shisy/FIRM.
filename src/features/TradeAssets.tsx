@@ -1,3 +1,4 @@
+import { isTrade } from "../engine/types";
 import { ContractFocus } from "./Guide";
 import { useContext } from "react";
 import { assignmentTip, investmentTip } from "./advice";
@@ -23,10 +24,10 @@ import { rateOf, type Contract } from "../engine/contracts";
 
 function revisionDraft(g: Game, d: Contract) {
   const index = g.units.findIndex(
-    (u) => u.task?.role === 2 && u.task.contractId === d.id,
+    (u) => isTrade(u.task) && u.task.contractId === d.id,
   );
   const task = g.units[index]?.task;
-  if (task?.role === 2) return { index, task: { ...task, count: d.count } };
+  if (isTrade(task)) return { index, task: { ...task, count: d.count } };
 }
 export function InvestmentChoice({
   name,
@@ -143,7 +144,7 @@ export function ChainAssets({ id }: { id?: number }) {
         );
   const [compare, setCompare] = useState(false);
   const spot = g.units.flatMap((u) =>
-    u.task?.role === 2 && u.task.item === id
+    isTrade(u.task) && u.task.item === id
       ? (u.trades ?? []).filter((r) => !r.contract)
       : [],
   );
@@ -227,7 +228,7 @@ export function CostComparison({
         ]}
       />
       <small>
-        材料は在庫原価または市場価格。追加人員は技能60・平均賃金で試算。設備不足分は小規模投資を仮定。外部は同カテゴリで全量供給を見込める先の参考最安値（営業能力60、営業人件費別）。設備取得額は別途必要です。実際の生産には人員と材料が必要です。
+        材料は在庫原価または市場価格。追加人員は技能60・平均賃金で試算。設備不足分は小規模投資を仮定。外部は同カテゴリで全量供給を見込める先の参考最安値（調達能力60、調達人件費別）。設備取得額は別途必要です。実際の生産には人員と材料が必要です。
       </small>
       {!compact && (
         <>
@@ -365,7 +366,7 @@ export function Contracts() {
         </article>
       )}
       <article>
-        営業ユニットの仕入・卸売で期間を選ぶと、翌週〜翌々週の決算で回答が届きます。成立の翌週から自動履行します。　
+        調達・営業ユニットの仕入・卸売で期間を選ぶと、翌週〜翌々週の決算で回答が届きます。成立の翌週から自動履行します。　
         <button onClick={() => go("units")}>組織へ</button>
       </article>
       {rows.length ? (

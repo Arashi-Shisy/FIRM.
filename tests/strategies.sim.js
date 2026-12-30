@@ -4,17 +4,27 @@ import { offers } from "../src/engine/partners.ts";
 import { A } from "../src/engine/accounting.ts";
 import { holdings } from "../src/engine/facilities.ts";
 
-function simulate(initial, mode, volume) {
+import { materials } from "../src/engine/catalog.ts";
+function simulate(initial, mode, volume, market) {
   let g = restore(initial);
+  const bulk = g.companies.length === 500;
   const start = g.cash,
-    market = 5;
+    lines = Math.ceil(volume / 8);
+  let quantity = 0,
+    peak = 0;
+  function stores(item) {
+    for (let i = 0; i < lines; i++)
+      team(3, { name: "店舗" + i, list: [item], rate: 125 });
+  }
   function team(role, task, terms) {
     const id = g.people
       .slice(0, 48)
       .map((p, i) => [i, p.skills[role]])
-      .filter(([i]) => !g.people[i].hired)
+      .filter(
+        ([i]) => !g.people[i].hired && g.economy.profiles[i].employer == null,
+      )
       .sort((a, b) => b[1] - a[1])[0][0];
-    g = apply(g, { type: "hire", id, job: role, salary: 8 });
+    g = apply(g, { type: "hire", id, job: role, salary: bulk ? 14 : 8 });
     const index = g.units.length;
     g = apply(g, { type: "team", role, name: "担当" + index, ids: [id] });
     g = apply(g, {
@@ -25,19 +35,44 @@ function simulate(initial, mode, volume) {
       ...([1, 3].includes(role) ? { install: "small" } : {}),
     });
   }
-  function sales(item, buy) {
-    const options = offers(g, item, buy, 90, volume).filter((q) => q.accepted);
-    const q = options.find((o) => o.capacity >= volume) ?? options[0];
+  function sales(item, buy, limit = volume) {
+    const options = offers(g, item, buy, 90, limit)
+      .filter((q) => q.accepted)
+      .sort((a, b) => b.capacity - a.capacity);
+    const q = options.find((o) => o.capacity >= limit) ?? options[0];
     if (!q) throw Error("取引候補なし");
     const backups = options
       .filter((o) => o.company !== q.company)
       .slice(0, 2)
       .map((o) => o.company);
+    const committed = Math.max(1, Math.floor(limit * 0.6));
     team(
-      2,
-      { item, buy, company: q.company, backups, count: volume, credit: true },
-      buy ? { price: q.price + 1, term: 52 } : undefined,
+      buy ? 6 : 2,
+      {
+        item,
+        buy,
+        company: q.company,
+        backups,
+        count: buy ? committed : limit,
+        credit: true,
+      },
+      buy
+        ? { price: q.price + 1, term: 52 }
+        : bulk
+          ? { price: q.price - 1, term: 52 }
+          : undefined,
     );
+    if (buy && limit > committed)
+      team(6, {
+        item,
+        buy,
+        company: backups[0] ?? q.company,
+        backups: [...backups.slice(1), q.company].filter(
+          (id) => id !== (backups[0] ?? q.company),
+        ),
+        count: limit - committed,
+        credit: true,
+      });
   }
   const integrated = mode === "垂直統合",
     factory = mode === "専業メーカー";
@@ -46,11 +81,12 @@ function simulate(initial, mode, volume) {
   else {
     sales(market, true);
     if (mode === "商社・卸売") sales(market, false);
-    else team(3, { name: "店舗", list: [market], rate: 130 });
+    else stores(market);
   }
   let shortage = 0,
     requested = 0;
-  let low = g.cash,
+  let capital = 0,
+    low = g.cash,
     invested = 0,
     used = 0,
     capacity = 0,
@@ -59,17 +95,20 @@ function simulate(initial, mode, volume) {
     if (g.units[0].task?.done) {
       const item = g.items.length - 1;
       g = apply(g, { type: "release", index: 0 });
-      for (const id of [0, 4])
-        if (integrated) team(1, { item: id, target: volume, stock: volume });
-        else sales(id, true);
-      team(1, { item, target: volume, stock: volume + 1 });
+      for (const { id, count } of materials(g.items[item]))
+        if (integrated) {
+          for (let i = 0; i < Math.ceil((count * volume) / 8); i++)
+            team(1, { item: id, target: 8, stock: volume * count });
+        } else sales(id, true, count * volume);
+      for (let i = 0; i < lines; i++)
+        team(1, { item, target: volume, stock: volume + 1 });
       if (factory) sales(item, false);
-      else team(3, { name: "直営", list: [item], rate: 125 });
+      else stores(item);
     }
     // Keep the original partners. Respond once to a counter or a rejected bid.
     for (const [index, u] of g.units.entries()) {
       const t = u.task;
-      if (t?.role !== 2 || !t.contractId) continue;
+      if (!t?.contractId) continue;
       const d = g.economy.contracts.find((x) => x.id === t.contractId);
       if (d.status === "counter")
         g = apply(g, { type: "respond", id: d.id, action: "accept" });
@@ -82,6 +121,15 @@ function simulate(initial, mode, volume) {
     invested += g.book?.delta[A.Plant] ?? 0;
     low = Math.min(low, g.cash);
     advance(g);
+    const b = g.book.balance;
+    capital = Math.max(
+      capital,
+      -b[A.Capital] - b[A.Retained] - b[A.Loan] - b[A.Cash],
+    );
+    assert.equal(
+      b.reduce((n, v) => n + v, 0),
+      0,
+    );
     if (
       g.units.some(
         (u) => u.task?.role === 3 || (u.task?.role === 2 && !u.task.buy),
@@ -93,6 +141,8 @@ function simulate(initial, mode, volume) {
         0,
       );
       const end = g.items.reduce((n, x) => n + (!x.mat ? (x.qty ?? 0) : 0), 0);
+      quantity += sold;
+      peak = Math.max(peak, sold);
       shortage += Math.max(0, volume - sold - end);
     }
     low = Math.min(low, g.cash);
@@ -108,7 +158,16 @@ function simulate(initial, mode, volume) {
   const due = deals.reduce((n, d) => n + d.due, 0),
     done = deals.reduce((n, d) => n + d.delivered, 0);
   return {
+    contracts: deals
+      .filter((d) => d.seller === g.controlledId)
+      .map((d) => ({ count: d.count, delivered: d.delivered, due: d.due })),
+    capital,
     mode,
+    market,
+    quantity,
+    peak,
+    inventory: g.book.balance[A.Inventory],
+    salesTotal,
     wages: g.history.reduce((n, r) => n + r.wages, 0),
     shortage,
     requested,
@@ -130,15 +189,47 @@ const results = [];
 for (const seed of [42, 7, 2026]) {
   const initial = world("戦略比較", seed, "fixed", { companies: 20 });
   assert.equal(initial.cash, 1000);
-  for (const volume of [2, 7])
-    for (const mode of ["専業メーカー", "商社・卸売", "小売専業", "垂直統合"]) {
-      const row = { seed, volume, ...simulate(initial, mode, volume) };
-      results.push(row);
-      console.log(JSON.stringify(row));
-    }
+  for (const market of [5, 6])
+    for (const scale of [false, true])
+      for (const mode of [
+        "専業メーカー",
+        "商社・卸売",
+        "小売専業",
+        "垂直統合",
+      ]) {
+        const outlet = offers(initial, market, false, 90, 20)
+          .filter((q) => q.accepted)
+          .sort((a, b) => b.capacity - a.capacity)
+          .slice(0, 3)
+          .reduce((n, q) => n + q.capacity, 0);
+        const volume = scale
+          ? mode === "垂直統合"
+            ? 10
+            : mode === "小売専業"
+              ? 16
+              : Math.max(7, Math.min(16, outlet))
+          : 7;
+        const row = {
+          seed,
+          scale,
+          volume,
+          ...simulate(initial, mode, volume, market),
+        };
+        results.push(row);
+        console.log(JSON.stringify(row));
+      }
 }
 for (const mode of new Set(results.map((r) => r.mode)))
   assert.ok(
     results.some((r) => r.mode === mode && r.survived && r.net > 0),
     mode,
   );
+
+// Exercise an actual multi-store customer and a single sales team in the large economy.
+const large = world("実需", 42, "fixed", { companies: 500 });
+for (const market of [18, 128]) {
+  const row = simulate(large, "専業メーカー", 16, market);
+  console.log(JSON.stringify({ seed: 42, companies: 500, volume: 16, ...row }));
+  assert.ok(row.contracts.some((d) => d.count === 16 && d.delivered > 0));
+  assert.ok(row.survived && row.net > 0);
+}

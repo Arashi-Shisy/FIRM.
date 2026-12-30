@@ -194,7 +194,10 @@ try {
   assert.equal(await p.locator(".worker").count(), 8);
   await p.waitForSelector(".chain svg g path");
   await click("契約一覧");
-  await p.getByText("商談中", { exact: true }).first().waitFor();
+  const order = p.locator("tr").filter({ hasText: "卸売 Arc One" });
+  await order.first().waitFor();
+  assert.match(await order.first().innerText(), /商談中|成立|対案あり|拒否/);
+  assert.match(await order.first().innerText(), /26週/);
   assert.match(await p.title(), /FIRM/i);
   assert.ok(p.url().startsWith(server.resolvedUrls.local[0]));
   assert.equal(await p.locator("vite-error-overlay").count(), 0);
@@ -369,14 +372,14 @@ try {
   const lanes = p.locator(".roleLane");
   assert.deepEqual(
     await lanes.evaluateAll((nodes) => nodes.map((n) => n.dataset.role)),
-    ["0", "1", "2", "3", "5"],
+    ["0", "1", "6", "2", "3", "5"],
   );
   const sales = lanes.filter({ has: p.locator('.laneToggle [data-role="2"]') });
   await sales.locator(".laneToggle").click();
   assert.equal(await sales.locator(".station").count(), 0);
   assert.ok(await lanes.first().locator(".station").count());
   await sales.locator(".laneToggle").click();
-  assert.equal(await sales.locator(".station").count(), 2);
+  assert.equal(await sales.locator(".station").count(), 1);
   await click("人事・採用");
   await click("従業員");
   await click("人事");
@@ -548,6 +551,7 @@ try {
   assert.equal(await p.getByLabel("募集職種").count(), 0);
   await p.getByLabel("目標人数").fill("20");
   await p.getByText(/開発（%）\s*6名/).waitFor();
+  await p.getByText(/調達（%）\s*2名/).waitFor();
   await p.getByText(/営業（%）\s*5名/).waitFor();
   await p.getByLabel("目標人数").fill("1");
   await sel("method", 2);

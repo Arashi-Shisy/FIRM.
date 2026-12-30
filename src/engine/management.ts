@@ -13,6 +13,7 @@ import {
 } from "./facilities";
 import { join, minimum } from "./careers";
 import { field, materials, roles, skill } from "./catalog";
+import { canTrade } from "./partners";
 import { assign } from "./commands";
 import { expertise, forecast } from "./design";
 import { indexFor } from "./indexes";
@@ -60,9 +61,10 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
   for (const u of g.units)
     free.push(
       ...u.ids.slice(
-        u.task &&
-          !(u.task.role === 0 && u.task.done) &&
-          !(u.task.role === 5 && finished(u.task))
+        u.inbound != null ||
+          (u.task &&
+            !(u.task.role === 0 && u.task.done) &&
+            !(u.task.role === 5 && finished(u.task)))
           ? 1
           : 0,
       ),
@@ -90,7 +92,12 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
         if (!u.ids.length) u.task = null;
       }
     let team = g.units.find(
-      (u) => !u.ids.length && !u.task && !u.vacancy && u.role === role,
+      (u) =>
+        !u.ids.length &&
+        !u.task &&
+        !u.vacancy &&
+        u.inbound == null &&
+        u.role === role,
     );
     if (!team) {
       let n = g.units.length + 1;
@@ -112,11 +119,13 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
     if (
       c.output.has(id) ||
       g.units.some(
-        (u) => u.task?.role === 2 && u.task.buy && u.task.item === id,
+        (u) => u.task?.role === 6 && u.task.buy && u.task.item === id,
       )
     )
       continue;
-    const company = indexFor(g).sellers[id]?.find((i) => i !== c.id);
+    const company = indexFor(g).sellers[id]?.find(
+      (i) => i !== c.id && canTrade(g, id, i, true),
+    );
     const raw = g.items[id],
       f = g.economy.firms[c.id];
     const saving =
@@ -139,7 +148,7 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
     }
     if (company == null) return false;
     tasks.push({
-      role: 2,
+      role: 6,
       item: id,
       company,
       buy: true,
@@ -159,6 +168,24 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       rate: 115,
       label: p.name + " 販売",
     });
+  // An earlier company can withdraw from a market after the weekly index was built.
+  const customer = indexFor(g).buyers[market]?.find(
+    (i) => i !== c.id && canTrade(g, sku, i, false),
+  );
+  if (
+    customer != null &&
+    !g.units.some((u) => u.role === 2 && u.inbound === market)
+  ) {
+    tasks.push({
+      role: 2,
+      item: sku,
+      buy: false,
+      company: customer,
+      count: 10,
+      credit: true,
+      label: p.name + " 卸売",
+    });
+  }
   tasks.push({ role: 1, item: sku, label: p.name + " 生産" });
   const owned = holdings(g.book);
   const additions = [
@@ -246,8 +273,9 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     for (const u of g.units) {
       const task = u.task ?? u.vacancy;
       if (
-        task?.role === 2 &&
+        task?.role === 6 &&
         task.buy &&
+        !task.contractId &&
         g.items[task.item].mat &&
         !required.has(task.item)
       ) {

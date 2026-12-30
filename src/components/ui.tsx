@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   roles,
+  roleOrder,
   type Game,
   type Command,
   type Role,
@@ -319,11 +320,11 @@ export function Select({
         value={value}
         onChange={(e) => onChange?.(+e.target.value)}
       >
-        {options.map(
-          (x, i) =>
-            x != null && (
+        {(options === roles ? roleOrder : options.map((_, i) => i)).map(
+          (i) =>
+            options[i] != null && (
               <option value={i} key={i}>
-                {x}
+                {options[i]}
               </option>
             ),
         )}

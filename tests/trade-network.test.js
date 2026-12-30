@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, advance, apply, restore, skill } from "../src/engine/index.ts";
+import { world, advance, apply, restore } from "../src/engine/index.ts";
 import { encode, decode } from "../src/storage/cloud.ts";
 import { offers } from "../src/engine/partners.ts";
 import { cashPlan, playerPost, A, carrying } from "../src/engine/accounting.ts";
@@ -12,15 +12,16 @@ const initial = start();
 const sellers = offers(initial, 0, true, 100).map((q) => q.company);
 const [primary, second, third] = sellers;
 function desk(g, options = {}, contract = false) {
-  const i = g.units.length;
-  g = apply(g, { type: "hire", id: i, job: 2, salary: 9 });
-  g.people[i].skills[2] = 60;
-  g = apply(g, { type: "team", role: 2, name: "営業" + i, ids: [i] });
+  const i = g.units.length,
+    role = options.buy === false ? 2 : 6;
+  g = apply(g, { type: "hire", id: i, job: role, salary: 9 });
+  g.people[i].skills[role] = 60;
+  g = apply(g, { type: "team", role, name: "営業" + i, ids: [i] });
   return apply(g, {
     type: "assign",
     index: i,
     task: {
-      role: 2,
+      role,
       label: "部品",
       item: 0,
       company: primary,
@@ -50,7 +51,7 @@ function pending(g) {
 test("主力欠品時は優先順で補完し、3社で能力と数量を共有。上下限を厳守", () => {
   const g = desk(restore(initial));
   stop(g, primary);
-  const cap = 3 + Math.floor(skill(g, g.units[0]) / 12);
+  const cap = 10;
   advance(g);
   assert.deepEqual(
     g.units[0].trades.map((r) => [r.company, r.count]),
@@ -246,4 +247,272 @@ test("契約販売分を在庫目標・材料需要へ反映し、翌週入金�
   d.credit = true;
   assert.equal(cashPlan(g).creditIn, 100);
   assert.equal(cashPlan(g).forecast, f.fixedForecast);
+});
+
+import {
+  companiesForWeek,
+  transfer,
+  firmState,
+} from "../src/engine/business.ts";
+import { contractRound } from "../src/engine/contracts.ts";
+import { retail } from "../src/engine/facilities.ts";
+import { invalidateIndex } from "../src/engine/indexes.ts";
+
+function round(g) {
+  const all = companiesForWeek(g, g.week),
+    r = contractRound(g, all, g.week);
+  for (const c of all)
+    c.plan = productionPlan(c.state, r.byCompany[c.id], c.id);
+  r.review();
+  return { ...r, all };
+}
+
+test("10店舗の需要80個を営業1組で受注し、双方とも商談3pt・履行1pt。再処理しない", () => {
+  const company = offers(initial, 5, false)[0].company;
+  const g = desk(
+    restore(initial),
+    { buy: false, company, item: 5, count: 80, backups: [] },
+    true,
+  );
+  const d = g.economy.contracts.at(-1);
+  d.price = 15;
+  const u = g.units[0];
+  g.people[u.ids[0]].skills[2] = 95;
+  playerPost(g, A.Inventory, A.Cash, 400);
+  Object.assign(g.items[5], { qty: 80, book: 400, cost: 5, value: 5 });
+  const b = g.economy.firms[company].business;
+  const ids = b.units.flatMap((t) => t.ids);
+  assert.ok(ids.length >= 11);
+  const purchasing = {
+    role: 6,
+    ids: [ids.pop()],
+    task: { role: 6, item: 5, buy: true, company: g.controlledId, count: 80 },
+  };
+  b.units = [
+    purchasing,
+    ...ids.slice(0, 10).map((id) => {
+      g.people[id].skills[3] = 60;
+      g.economy.profiles[id].experience = 0;
+      return { role: 3, ids: [id], task: { role: 3, list: [5], rate: 120 } };
+    }),
+  ];
+  const buyer = firmState(g, company);
+  for (let i = 0; i < 8; i++) install(buyer, retail);
+  assert.equal(
+    offers(g, 5, false, 100).find((q) => q.company === company).capacity,
+    80,
+  );
+  g.week++;
+  round(g);
+  assert.equal(d.status, "pending");
+  assert.deepEqual([u.managed, purchasing.managed], [3, 3]);
+  g.week++;
+  const r = round(g),
+    n = g.economy.trades.length;
+  const cash = g.cash;
+  r.fulfill(d);
+  r.fulfill(d);
+  assert.equal(d.due, 80);
+  assert.equal(d.last, 80);
+  assert.deepEqual([u.managed, purchasing.managed], [1, 1]);
+  assert.equal(g.cash, cash + 1200);
+  assert.equal(g.items[5].qty, 0);
+  assert.equal(r.all[company].state.items[5].book, 1200);
+  assert.equal(r.budgets.get(purchasing).remaining, 0);
+  assert.equal(g.economy.trades.length, n + 1);
+  assert.ok(
+    g.economy.profiles[purchasing.ids[0]].career.at(-1).includes("契約"),
+  );
+});
+
+test("管理能力4ptは2社まで。未使用の補完先には負荷なし", () => {
+  const g = desk(restore(initial), { priceLimit: 1 });
+  g.people[0].skills[6] = 0;
+  advance(g);
+  assert.equal(g.units[0].managed, 4);
+  assert.equal(g.units[0].trades[2].reason, "取引管理能力不足");
+  const h = desk(restore(initial), { count: 1 });
+  advance(h);
+  assert.equal(h.units[0].managed, 2);
+  assert.equal(h.units[0].trades.length, 1);
+  assert.equal(h.economy.profiles[0].tradeWeeks[1], 1);
+});
+
+test("旧営業の仕入、空席、他社、旧募集を乱数消費なしで移行し契約・履歴を保持", async () => {
+  const old = desk(restore(initial), {}, true),
+    t = old.units[0].task;
+  for (const p of old.people) p.skills.length = 6;
+  old.units[0].role = t.role = 2;
+  old.units.push(
+    { role: 2, ids: [], vacancy: { ...t, contractId: undefined } },
+    { role: 2, ids: [], vacancy: { ...t, buy: false, contractId: undefined } },
+    {
+      role: 4,
+      ids: [],
+      vacancy: {
+        role: 4,
+        campaign: {
+          mode: 1,
+          shares: [15, 20, 25, 20, 10, 10],
+          placements: [0, 0, 0, 0, 0, 0],
+        },
+      },
+    },
+  );
+  const npc = old.economy.firms.findIndex((f) =>
+    f.business.units.some((u) => u.task?.role === 6),
+  );
+  const idx = old.economy.firms[npc].business.units.findIndex(
+    (u) => u.task?.role === 6,
+  );
+  const unit = old.economy.firms[npc].business.units[idx];
+  unit.role = unit.task.role = 2;
+  const g = restore(old);
+  assert.equal(g.seed, old.seed);
+  assert.deepEqual(
+    g.units.map((u) => u.role),
+    [6, 6, 2, 4],
+  );
+  assert.equal(g.units[1].vacancy.role, 6);
+  assert.equal(g.units[0].task.contractId, t.contractId);
+  assert.deepEqual(
+    g.units[3].vacancy.campaign.shares,
+    [15, 20, 25, 20, 10, 10, 0],
+  );
+  assert.equal(g.economy.firms[npc].business.units[idx].task.role, 6);
+  assert.ok(g.people.every((p) => p.skills[6] === p.skills[2]));
+  assert.deepEqual(g.economy.contracts, old.economy.contracts);
+  assert.deepEqual(g.economy.trades, old.economy.trades);
+  const copy = await decode({ state: await encode(g), revision: 1 });
+  assert.equal(copy.seed, g.seed);
+  assert.deepEqual(
+    copy.economy.contracts,
+    JSON.parse(JSON.stringify(g.economy.contracts)),
+  );
+  assert.ok(initial.people.some((p) => p.skills[2] !== p.skills[6]));
+  assert.ok(initial.economy.profiles.some((p) => p.preference === 6));
+});
+
+test("メーカー→商社→小売。仕入候補・相互割当の重複防止・開発元・品質・簿価", () => {
+  const g = restore(initial),
+    item = 5;
+  const maker = offers(g, item, true)[0].company;
+  const middle = offers(g, item, false).find(
+    (q) => q.company !== maker,
+  ).company;
+  const b = g.economy.firms[middle].business;
+  const ids = b.units.flatMap((u) => u.ids);
+  const buy = { role: 6, buy: true, item, count: 20, company: maker };
+  const sell = {
+    role: 2,
+    buy: false,
+    item,
+    count: 20,
+    company: g.controlledId,
+  };
+  b.units = [
+    { role: 6, ids: [ids[0]], task: buy },
+    { role: 2, ids: [ids[1]], task: sell },
+  ];
+  g.companies[middle].channel = "卸売";
+  invalidateIndex(g);
+  assert.ok(offers(g, item, true).some((q) => q.company === middle));
+  const task = { ...buy, company: middle };
+  g.units = [{ role: 6, ids: [0], task }];
+  const r = round(g),
+    a = r.all[maker],
+    w = r.all[middle],
+    shop = r.all.at(-1);
+  const sku = a.output.get(item),
+    x = a.state.items[sku];
+  assert.equal(w.output.get(item), item);
+  assert.equal(transfer(w, shop, item, 20, 15, false), false);
+  if (x.qty < 20 || !x.qty) {
+    const amount = 5 * (20 - (x.qty ?? 0));
+    playerPost(a.state, A.Inventory, A.Cash, amount);
+    x.book = (x.book ?? 0) + amount;
+    x.qty = 20;
+  }
+  const before = g.economy.trades.length;
+  assert.ok(transfer(a, w, sku, 20, 10, false));
+  const match = r.spot(shop, task, r.budgets.get(g.units[0]), middle, item, 15);
+  assert.equal(match.room, 20);
+  assert.ok(transfer(w, shop, item, 20, 15, false));
+  assert.equal(r.spot(w, sell, match.other, shop.id, item, 15).room, 0);
+  assert.equal(g.economy.trades.length, before + 2);
+  assert.equal(w.state.items[item].qty, 0);
+  assert.equal(w.state.items[item].book, 0);
+  assert.equal(g.items[item].book, 300);
+  assert.equal(g.items[item].quality, x.quality ?? x.q);
+  assert.deepEqual(g.items[item].origins, [{ company: maker, sku, qty: 20 }]);
+  for (const c of [a, w, shop])
+    assert.equal(
+      c.state.book.balance.reduce((n, v) => n + v, 0),
+      0,
+    );
+});
+
+test("週次処理は契約の登録順にかかわらず商社の入荷後に転売し、未入荷分は未履行", () => {
+  const item = 5;
+  const maker = offers(initial, item, true)[0].company;
+  const middle = offers(initial, item, false).find(
+    (q) => q.company !== maker,
+  ).company;
+  let g = restore(initial);
+  const b = g.economy.firms[middle].business,
+    ids = b.units.flatMap((u) => u.ids);
+  b.units = [
+    {
+      role: 6,
+      name: "仕入",
+      ids: [ids[0]],
+      task: { role: 6, item, buy: true, count: 3, company: maker },
+    },
+    {
+      role: 2,
+      name: "卸",
+      ids: [ids[1]],
+      task: { role: 2, item, buy: false, count: 5, company: g.controlledId },
+    },
+  ];
+  g.companies[middle].channel = "卸売";
+  g = desk(g, { company: middle, item, count: 5, backups: [] }, true);
+  const outgoing = pending(g);
+  const sku = companiesForWeek(g, g.week)[maker].output.get(item);
+  const f = g.economy.firms[maker],
+    stock = f.business.inventory[sku];
+  if (!(stock.qty >= 3)) {
+    const cost = 5 * (3 - (stock.qty ?? 0));
+    stock.qty = 3;
+    stock.book = (stock.book ?? 0) + cost;
+    stock.cost = stock.value = stock.book / 3;
+    f.book.balance[A.Inventory] += cost;
+    f.book.balance[A.Cash] -= cost;
+  }
+  const incoming = {
+    ...outgoing,
+    id: ++g.economy.sequence,
+    owner: middle,
+    buyer: middle,
+    seller: maker,
+    sku,
+    count: 3,
+    misses: {},
+  };
+  g.economy.firms[middle].business.units[0].task.contractId = incoming.id;
+  g.economy.contracts.push(incoming);
+  advance(g);
+  assert.equal(incoming.last, 3);
+  assert.equal(outgoing.last, 3);
+  assert.equal(outgoing.history[0].missing, 2);
+  assert.equal(g.items[item].qty, 3);
+  assert.deepEqual(g.items[item].origins, [{ company: maker, sku, qty: 3 }]);
+  assert.equal(g.economy.firms[middle].business.inventory[item]?.qty ?? 0, 0);
+  const orders = g.economy.trades.filter((t) =>
+    [incoming.id, outgoing.id].includes(t.contractId),
+  );
+  assert.deepEqual(
+    orders.map((t) => t.contractId),
+    [incoming.id, outgoing.id],
+  );
 });

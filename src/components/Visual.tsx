@@ -15,9 +15,15 @@ import {
 } from "lucide-react";
 import { groups, type Item, type Person } from "../engine";
 export function RoleIcon({ role }: { role: number }) {
-  const Icon = [FlaskConical, Factory, Handshake, Store, Users, Megaphone][
-    role
-  ];
+  const Icon = [
+    FlaskConical,
+    Factory,
+    Handshake,
+    Store,
+    Users,
+    Megaphone,
+    Package,
+  ][role];
   return <Icon className="glyph" aria-hidden />;
 }
 export function ProductIcon({ p }: { p: Item }) {

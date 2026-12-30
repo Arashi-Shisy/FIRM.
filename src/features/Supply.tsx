@@ -1,3 +1,4 @@
+import { tradePoints, isTrade } from "../engine/types";
 import { ChainAssets } from "./TradeAssets";
 import { useView } from "../components/navigation";
 import { UnitLink, CompanyLink } from "./Connections";
@@ -13,7 +14,7 @@ import {
   ChevronRight,
   Plus,
 } from "lucide-react";
-import { inputQty, materials, capacity, type Task } from "../engine";
+import { skill, inputQty, materials, capacity, type Task } from "../engine";
 import { useGame, Modal, Select, type Step } from "../components/ui";
 
 function Links() {
@@ -159,7 +160,7 @@ export function Supply({
           >
             <UnitLink index={g.units.indexOf(u)} />
             <span>
-              {u.task?.role === 2 ? (
+              {isTrade(u.task) ? (
                 <>
                   主力 <CompanyLink id={u.task.company} />
                   {u.task.backups?.map((id, i) => (
@@ -175,11 +176,13 @@ export function Supply({
             </span>
             <small style={{ gridColumn: "1/-1" }}>
               {u.task?.label}　{u.ids.length}名
+              {isTrade(u.task) &&
+                ` ・ 目標${u.task.count}個/週 ・ 管理 前週${u.managed ?? 0}pt / 週${tradePoints(skill(g, u))}pt`}
             </small>
             <small>
               {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
               {u.status}
-              {u.task?.role === 2 &&
+              {isTrade(u.task) &&
                 u.trades?.map((r) => (
                   <span key={r.company}>
                     　{g.companies[r.company]?.name}（
@@ -227,9 +230,9 @@ export function Supply({
                   { target: m.id },
                 )}
                 {crew(
-                  "仕入 / 営業",
-                  2,
-                  (t) => t.role === 2 && t.buy && t.item === m.id,
+                  "仕入 / 調達",
+                  6,
+                  (t) => isTrade(t) && t.buy && t.item === m.id,
                   { target: m.id, buy: true },
                 )}
               </div>
@@ -246,7 +249,7 @@ export function Supply({
             target: id,
           })
         )}
-        {crew("仕入 / 営業", 2, (t) => t.role === 2 && t.item === id && t.buy, {
+        {crew("仕入 / 調達", 6, (t) => isTrade(t) && t.item === id && t.buy, {
           target: id,
           buy: true,
         })}
@@ -286,9 +289,9 @@ export function Supply({
       )}
       {!specific &&
         crew(
-          "完成品仕入 / 営業",
-          2,
-          (t) => t.role === 2 && t.buy && t.item === category,
+          "完成品仕入 / 調達",
+          6,
+          (t) => isTrade(t) && t.buy && t.item === category,
           { buy: true },
         )}
     </section>
@@ -303,7 +306,7 @@ export function Supply({
         {crew(
           "法人向け卸売 / 営業",
           2,
-          (t) => t.role === 2 && !t.buy && matches(t.item),
+          (t) => isTrade(t) && !t.buy && matches(t.item),
           { buy: false },
         )}
       </section>
@@ -403,10 +406,10 @@ export function Supply({
                     target: m.id,
                     category,
                     specific: false,
-                    role: 2,
+                    role: 6,
                     buy: true,
                     label: "仕入先",
-                    test: (t) => t.role === 2 && t.buy && t.item === m.id,
+                    test: (t) => isTrade(t) && t.buy && t.item === m.id,
                   },
                 })
               }

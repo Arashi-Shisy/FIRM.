@@ -1,3 +1,4 @@
+import { isTrade } from "../engine/types";
 import { activityText } from "./display";
 import { useView } from "../components/navigation";
 import { UnitLink } from "./Connections";
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 import { Crest, Gauge } from "../components/Visual";
 import { Modal, RoleBadge, Rating, useGame } from "../components/ui";
-import { roles, skill } from "../engine";
+import { roles, skill, roleOrder, tradePoints } from "../engine";
 import { multiplier, limit } from "../engine/economy";
 import { Organization } from "./Personnel";
 import { state } from "./Overview";
@@ -120,13 +121,19 @@ export function Units() {
           </small>
         </div>
         <div className="mission">
-          {t?.role === 2 && !t.buy
+          {isTrade(t) && !t.buy
             ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
             : (t?.label ?? "未割当")}
-          {t?.role === 2 &&
+          {isTrade(t) &&
             (t.contractId
               ? "　週" + t.count + "個"
               : "　スポット上限 週" + t.count + "個まで")}
+          {(u.role === 2 || u.role === 6) && (
+            <small>
+              　管理 {u.managed ?? 0}pt使用（前週） / 能力
+              {u.ids.length ? tradePoints(skill(g, u)) : 0}pt/週
+            </small>
+          )}
           {t?.role === 0 && t.project && " ・ 累計" + t.project.cost + "万円"}
         </div>
         <div className="signal" data-mode={mode}>
@@ -136,7 +143,7 @@ export function Units() {
           {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
         </div>
         <div className="stationOps">
-          {t?.role === 2 && t.contractId ? (
+          {isTrade(t) && t.contractId ? (
             <button onClick={() => go("contracts")}>契約一覧</button>
           ) : (
             <>
@@ -211,7 +218,8 @@ export function Units() {
     }
     return (
       <>
-        {buckets.map((ids, role) => {
+        {roleOrder.map((role) => {
+          const ids = buckets[role];
           if (!ids.length) return null;
           const key = id + ":" + role;
           const expanded = !closed[key];

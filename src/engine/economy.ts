@@ -11,7 +11,7 @@ import { openBook, A, assets } from "./accounting";
 import { indexFor } from "./indexes";
 import { type Market } from "./exchange";
 import type { Game, Unit } from "./types";
-import { random, roles } from "./catalog";
+import { random, roles, newSkills } from "./catalog";
 import { handles } from "./partners";
 export interface Group {
   name: string;
@@ -72,7 +72,7 @@ function profile(g: Game, employer: number | null) {
     aptitude: talent(),
     personality: ["指導型", "協調型", "独立型"][random(g, 3)],
     diligence: talent(),
-    preference: random(g, 6),
+    preference: random(g, roles.length),
     sense: talent(),
     growth: talent(),
     motivation: 75,
@@ -80,8 +80,9 @@ function profile(g: Game, employer: number | null) {
     satisfaction: 75,
     knowledge: talent(),
     experience: 0,
+    tradeWeeks: [0, 0],
     employer,
-    job: random(g, 6),
+    job: random(g, roles.length),
     assignments: [] as import("./careers").Assignment[],
     career: [
       employer == null ? "求職中" : g.companies[employer].name + " 入社",
@@ -172,7 +173,7 @@ export function entrant(g: Game, employer: number | null) {
   g.people.push({
     gender: genderFor(id),
     name,
-    skills: roles.map(() => 30 + random(g, 70)),
+    skills: newSkills(g),
     salary: 3 + random(g, 4),
   });
   g.economy.profiles.push(profile(g, employer));

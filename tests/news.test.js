@@ -56,7 +56,7 @@ test("実際の開発と終売から記事を生成し、開発者、製品、�
 });
 test("他社の販売と決算は公表週まで掲載しない。配信週と発生週を区別する", () => {
   const g = world("試験", 42, undefined, { companies: 20 }),
-    ref = catalogueOf(g, 0)[1],
+    ref = catalogueOf(g, 0)[0],
     life = itemAt(g, ref).life;
   g.economy.trades.push({
     week: 1,

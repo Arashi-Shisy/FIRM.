@@ -37,13 +37,16 @@ export function allocate(goal: number, weights: number[]) {
   return counts;
 }
 export function migratePlans(units: Unit[]) {
-  for (const { task } of units) {
-    const c = task?.role === 4 ? task.campaign : undefined;
-    if (c?.mode === 1 && !c.shares) {
-      c.shares = singleRole(c.job);
-      c.placements = allocate(c.hires.length, c.shares);
+  for (const u of units)
+    for (const task of [u.task, u.vacancy]) {
+      const c = task?.role === 4 ? task.campaign : undefined;
+      if (c?.mode === 1 && c.shares?.length === 6) c.shares.push(0);
+      if (c?.placements?.length === 6) c.placements.push(0);
+      if (c?.mode === 1 && !c.shares) {
+        c.shares = singleRole(c.job);
+        c.placements = allocate(c.hires.length, c.shares);
+      }
     }
-  }
 }
 export function recruitment(
   g: Game,
@@ -64,6 +67,7 @@ export function recruitment(
     pay > 100
   )
     throw Error("職種・人数・提示年収を確認してください");
+  if (shares.length === 6) shares = [...shares, 0];
   if (
     mode === 1 &&
     (shares.length !== roles.length ||

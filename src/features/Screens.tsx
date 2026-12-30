@@ -1,3 +1,4 @@
+import { roleOrder } from "../engine";
 import { productTip } from "./advice";
 import { Hint } from "./Guide";
 import { Contracts } from "./TradeAssets";
@@ -27,7 +28,7 @@ import {
   Users,
   ArrowRight,
 } from "lucide-react";
-import { roles, materials, type Item } from "../engine";
+import { materials, type Item } from "../engine";
 import {
   useGame,
   Panel,
@@ -219,7 +220,7 @@ export function Screens({ page }: { page: number }) {
             >
               <Table
                 titles="部門 担当範囲"
-                rows={roles.map((_, i) => [
+                rows={roleOrder.map((i) => [
                   <RoleBadge role={i} />,
                   [
                     "自社製品の開発・改良",
@@ -281,11 +282,11 @@ export function Screens({ page }: { page: number }) {
                                 label: buy ? "仕入" : "売却",
                                 target: detail,
                                 category: detail,
-                                role: 2,
+                                role: buy ? 6 : 2,
                                 buy,
                                 specific: true,
                                 test: (t) =>
-                                  t.role === 2 &&
+                                  t.role === (buy ? 6 : 2) &&
                                   t.item === detail &&
                                   t.buy === buy,
                               },

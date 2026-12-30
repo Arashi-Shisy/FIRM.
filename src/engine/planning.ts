@@ -1,4 +1,4 @@
-import { materials, skill, inputQty } from "./catalog";
+import { materials, inputQty } from "./catalog";
 import { holdings, loadFor, keyFor, upkeep } from "./facilities";
 import type { Contract } from "./contracts";
 import type { Game, Unit } from "./types";
@@ -51,6 +51,7 @@ export function productionPlan(
     planned = new Map<number, number>();
   const add = (id: number, n: number) =>
     needs.set(id, (needs.get(id) ?? 0) + n);
+  const retailSlots = new Map<number, number>();
   for (const u of g.units) {
     const t = u.task;
     if (!u.ids.length || !t) continue;
@@ -61,18 +62,20 @@ export function productionPlan(
     } else if (t.role === 3) {
       const slots = allocate(u);
       shops.set(u, slots);
-      for (const id of t.list) {
+      const active = t.list.filter((id) => g.items[id].life?.salesEnd == null);
+      for (const [i, id] of active.entries()) {
         const x = g.items[id];
-        if (!x.own && x.life?.salesEnd == null)
-          add(
-            id,
-            Math.min(
-              slots,
-              Math.max(5, Math.ceil((x.weekly?.sold ?? 0) * 1.5)),
-            ),
-          );
+        if (x.own) continue;
+        const share =
+          Math.floor(slots / active.length) + Number(i < slots % active.length);
+        add(id, share);
+        retailSlots.set(id, (retailSlots.get(id) ?? 0) + slots);
       }
     }
+  }
+  for (const [id, slots] of retailSlots) {
+    const recent = Math.ceil((g.items[id].weekly?.sold ?? 0) * 1.5);
+    needs.set(id, Math.min(slots, Math.max(needs.get(id) ?? 0, recent)));
   }
   // Plan downstream lines first so contracted output pulls inputs through the chain.
   const depths = new Map<number, number>();
@@ -105,19 +108,38 @@ export function productionPlan(
     limits.set(u, n);
     for (const m of materials(x)) add(m.id, n * m.count);
   }
-  for (const [id, n] of sales) if (!capacity.has(id)) add(id, n);
+  const internal = new Map(needs);
+  const resale = new Map<number, number>();
+  const purchasing = new Set(
+    g.units.flatMap((u) =>
+      u.task?.role === 6 && u.ids.length ? [u.task.item] : [],
+    ),
+  );
+  for (const u of g.units) {
+    const t = u.task;
+    if (
+      t?.role === 2 &&
+      u.ids.length &&
+      !capacity.has(t.item) &&
+      !g.items[t.item].own &&
+      purchasing.has(t.item)
+    )
+      resale.set(t.item, (resale.get(t.item) ?? 0) + t.count);
+  }
+  for (const [id, n] of sales)
+    if (!capacity.has(id)) resale.set(id, Math.max(n, resale.get(id) ?? 0));
+  for (const [id, n] of resale) add(id, n);
   // A standalone purchase assignment can build a reserve even before a line opens.
   for (const u of g.units) {
     const t = u.task;
-    if (t?.role === 2 && t.buy && u.ids.length && !needs.has(t.item))
+    if (t?.role === 6 && t.buy && u.ids.length && !needs.has(t.item))
       add(t.item, t.count);
   }
   for (const [id, n] of buys) needs.set(id, Math.max(n, needs.get(id) ?? 0));
   const orders = new Map<number, number>();
   for (const u of g.units) {
     const t = u.task;
-    if (!u.ids.length || t?.role !== 2 || !t.buy || !g.items[t.item].mat)
-      continue;
+    if (!u.ids.length || t?.role !== 6 || !t.buy) continue;
     const id = t.item;
     const room = Math.max(
       0,
@@ -129,8 +151,7 @@ export function productionPlan(
       Math.min(
         room,
         Math.floor(Math.max(0, g.cash - reservedCash) / price),
-        (orders.get(id) ?? 0) +
-          Math.min(t.count, 3 + Math.floor(skill(g, u) / 12)),
+        (orders.get(id) ?? 0) + t.count,
       ),
     );
   }
@@ -141,6 +162,7 @@ export function productionPlan(
     pendingBuys: new Map(buys),
     pendingSales: new Map(sales),
     needs,
+    internal,
     maintenance: upkeep(g.book),
     orders,
     shops,

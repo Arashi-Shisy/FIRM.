@@ -1,3 +1,4 @@
+import { isTrade } from "./types";
 import { propose, respond, type Response, type Terms, live } from "./contracts";
 import { install, dispose, fitOpening, keyFor } from "./facilities";
 import { maxPerformance, restoreTechnology } from "./design";
@@ -64,7 +65,9 @@ export function assign(g: Game, u: Unit, t: Task) {
       (t.duration ?? 1) > 52)
   )
     throw Error("広報予算は1〜100万円、期間は1〜52週です");
-  if (t.role === 2) {
+  if (isTrade(t)) {
+    if ((t.role === 6) !== !!t.buy)
+      throw Error("仕入は調達、卸売は営業を選んでください");
     const peers = [t.company, ...(t.backups ?? [])];
     if (peers.length > 3 || new Set(peers).size !== peers.length)
       throw Error("取引先は取扱可能な別々の企業を最大3社まで指定してください");
@@ -80,10 +83,10 @@ export function assign(g: Game, u: Unit, t: Task) {
     )
       throw Error("取引価格の制限を確認してください");
   }
-  if (t.role === 2 && t.buy && g.items[t.item].own)
+  if (isTrade(t) && t.buy && g.items[t.item].own)
     throw Error("自社製品は仕入れできません");
   if (
-    t.role === 2 &&
+    isTrade(t) &&
     (!Number.isInteger(t.count) || t.count < 1 || t.count > 999)
   )
     throw Error("週次数量は1〜999個です");
@@ -114,9 +117,7 @@ export function assign(g: Game, u: Unit, t: Task) {
     u.task = recruitment(g, mode, job, goal, pay, target, t.campaign.shares);
   } else
     u.task =
-      t.role === 2 && t.backups
-        ? { ...t, backups: t.backups.slice() }
-        : { ...t };
+      isTrade(t) && t.backups ? { ...t, backups: t.backups.slice() } : { ...t };
   u.status = "次週から稼働";
 }
 type LocalCommand =
@@ -239,7 +240,7 @@ function executeCommand(state: Game, c: Command): Game {
   }));
   if (
     (c.type === "assign" || c.type === "editTask") &&
-    c.task.role === 2 &&
+    isTrade(c.task) &&
     [c.task.company, ...(c.task.backups ?? [])].includes(id)
   )
     throw Error("自社とは取引できません");
@@ -317,7 +318,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
   ) {
     const t = g.units[c.index]?.task ?? g.units[c.index]?.vacancy;
     if (
-      t?.role === 2 &&
+      isTrade(t) &&
       t.contractId &&
       g.economy.contracts.some((d) => d.id === t.contractId && live(d))
     )
@@ -438,7 +439,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
         }
       }
       if (
-        task.role === 2 &&
+        isTrade(task) &&
         (!Number.isInteger(task.count) || task.count < 1 || task.count > 999)
       )
         throw Error("週あたりの上限は1〜999個です");
@@ -512,7 +513,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
   }
   if (c.type === "assign" || c.type === "editTask") {
     const u = g.units[c.index];
-    if (c.task.role === 2 && c.task.contractId != null)
+    if (isTrade(c.task) && c.task.contractId != null)
       throw Error("契約一覧から操作してください");
     if (c.terms) propose(g, u, c.terms);
     const key = keyFor(g, u.task);
@@ -530,6 +531,32 @@ export function restore(value: unknown): Game {
   )
     throw Error("セーブデータを読み込めません");
   g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;
+  const sixRoles = g.people.some((p) => p.skills.length === 6);
+  for (const person of g.people) {
+    if (person.skills.length === 6) person.skills.push(person.skills[2]);
+    if (person.previousSkills?.length === 6)
+      person.previousSkills.push(person.previousSkills[2]);
+  }
+  function migrateTrade(units: Unit[]) {
+    for (const u of units) {
+      for (const t of [u.task, u.vacancy]) {
+        if (!t) continue;
+        t.role ??= u.role;
+        if (!isTrade(t) || !t.buy || t.role !== 2) continue;
+        u.role = t.role = 6;
+        if (!u.ids.length && t === u.task) u.vacancy = t;
+        for (const id of u.ids) {
+          const profile = g.economy?.profiles[id];
+          if (!profile) continue;
+          profile.job = 6;
+          if (profile.preference === 2) profile.preference = 6;
+          if (profile.revealed.includes(2) && !profile.revealed.includes(6))
+            profile.revealed.push(6);
+        }
+      }
+    }
+  }
+  migrateTrade(g.units);
   for (const u of g.units) {
     syncStaff(u);
     if (u.task) u.task.role = u.role;
@@ -543,7 +570,36 @@ export function restore(value: unknown): Game {
   }
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
   upgradeMarkets(g);
-  for (const profile of g.economy.profiles) profile.assignments ??= [];
+  for (const [i, f] of g.economy.firms.entries())
+    if (f.business) {
+      const units = f.business.units;
+      migrateTrade(units);
+      if (!sixRoles || i === g.controlledId) continue;
+      // Existing staff or regular recruitment fill these openings. Never create employees during restore.
+      for (const role of [2, 6] as const)
+        for (const id of role === 2
+          ? f.products
+          : (g.companies[i].buys ?? [])) {
+          if (
+            units.some(
+              (u) =>
+                u.role === role &&
+                (u.inbound === id || (u.task ?? u.vacancy)?.item === id),
+            )
+          )
+            continue;
+          units.push({
+            role,
+            inbound: id,
+            ids: [],
+            name: (role === 2 ? "法人営業 " : "調達 ") + g.items[id].name,
+          });
+        }
+    }
+  for (const profile of g.economy.profiles) {
+    profile.assignments ??= [];
+    profile.tradeWeeks ??= [0, 0];
+  }
   for (const f of g.economy.firms) {
     const plant = Math.min(Math.floor(f.assets / 2), f.plants * 1040);
     if (!f.book) {

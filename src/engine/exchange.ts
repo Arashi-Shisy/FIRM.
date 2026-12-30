@@ -4,7 +4,14 @@ import { relationKey } from "./indexes";
 import { productionPlan, purchaseRoom } from "./planning";
 import { firmState } from "./business";
 import type { Company } from "./business";
-import { A, carrying, liabilities, sell, playerPost } from "./accounting";
+import {
+  A,
+  assets,
+  carrying,
+  liabilities,
+  sell,
+  playerPost,
+} from "./accounting";
 import { indexFor } from "./indexes";
 import {
   materials,
@@ -189,10 +196,29 @@ function supplier(
       ),
     );
   }
-  const internal = product.mat ? (plan.needs.get(item) ?? 0) : 0;
+  const internal = plan.internal.get(item) ?? 0;
+  let arrivals = 0;
+  if (
+    !peer &&
+    sku === item &&
+    state.units.some((u) => u.task?.role === 2 && u.task.item === item)
+  ) {
+    const receipts = lookup.volumes.get("b/" + company + "/" + item);
+    const typical = receipts
+      ? Math.floor([...receipts.values()].reduce((a, b) => a + b, 0) / 13)
+      : 0;
+    const contracted = plan.buys.get(item) ?? 0;
+    arrivals =
+      contracted +
+      Math.min(plan.orders.get(item) ?? 0, Math.max(0, typical - contracted));
+  }
   const available = Math.max(
     0,
-    stock + (peer ? 0 : made) - internal - (plan.pendingSales.get(sku) ?? 0),
+    stock +
+      arrivals +
+      (peer ? 0 : made) -
+      internal -
+      (plan.pendingSales.get(sku) ?? 0),
   );
   const capacity = Math.max(1, stock + made);
   const inventory = Math.max(0, stock - internal);
@@ -215,7 +241,10 @@ function supplier(
     : undefined;
   const credit = bound(
     Math.round(
-      100 * (1 - liabilities(f.book.balance) / Math.max(1, f.assets)) -
+      100 *
+        (1 -
+          liabilities(state.book!.balance) /
+            Math.max(1, f?.assets ?? assets(state.book!.balance))) -
         0.25 * (100 - (fulfillment ?? 100)),
     ),
     10,
@@ -238,7 +267,7 @@ function supplier(
       reference * 0.32 +
       competing * 0.14 +
       p.price * 0.14) *
-    (g.companies[company].rate / 100) *
+    ((g.companies[company]?.rate ?? 100) / 100) *
     (1 +
       0.23 * pressure(market) -
       (0.05 * inventory) / capacity +
@@ -273,7 +302,11 @@ export function negotiate(
 
   const relation =
     indexFor(g, week).relations.get(
-      relationKey(g.name, g.companies[t.company].name, t.item),
+      relationKey(
+        g.name,
+        g.companies[t.company]?.name ?? peer!.state.name,
+        t.item,
+      ),
     ) ?? 0;
   const leverage = bound((ability - 60) / 550 + relation * 0.003, -0.1, 0.16);
   const average = m?.average ?? p.price;
@@ -283,7 +316,7 @@ export function negotiate(
     (average * 0.55 + p.price * 0.45) *
     (1 + (quality - 60) / 350 + fame(g) / 1000) *
     demand *
-    (g.companies[t.company].rate / 100);
+    ((g.companies[t.company]?.rate ?? 100) / 100);
   const inventory = (p.qty ?? 0) / Math.max(1, volume);
   const cost = p.cost ?? baseCost(g, id);
   const ask =
@@ -435,7 +468,8 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
   for (const c of all) {
     const a = c.state;
     if (a.book?.failed != null) continue;
-    for (const [id, n] of c.plan?.orders ?? []) materialDemand[id] += n;
+    for (const [id, n] of c.plan?.orders ?? [])
+      if (g.items[id].mat) materialDemand[id] += n;
     const remaining = a.items.map((x) => x.qty ?? 0);
     for (const x of a.items)
       if (x.category && x.launched === week)

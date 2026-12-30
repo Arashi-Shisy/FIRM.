@@ -1,3 +1,4 @@
+import { isTrade } from "../engine/types";
 import { gameDate } from "./display";
 import { sharePrice } from "../engine/stocks";
 import { RelatedNews } from "./News";
@@ -197,13 +198,13 @@ export function UnitLink({
                   {roles[u.role]}　{t?.label ?? "未割当"}
                 </strong>
                 <div>
-                  {u.status}　{t?.role === 2 && <CompanyLink id={t.company} />}
+                  {u.status}　{isTrade(t) && <CompanyLink id={t.company} />}
                 </div>
               </div>
             </div>
             <div className="tabs">
               {action("team", "編成")}
-              {t?.role === 2 && t.contractId ? (
+              {isTrade(t) && t.contractId ? (
                 <button
                   type="button"
                   onClick={() => {
