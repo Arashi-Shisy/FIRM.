@@ -50,7 +50,7 @@ export function Overview() {
             {g.name}　業績推移
           </>
         }
-        action={<button onClick={() => go(5)}>財務諸表</button>}
+        action={<button onClick={() => go("finance")}>財務諸表</button>}
       >
         <div className="tabs">
           {[
@@ -117,19 +117,19 @@ export function Overview() {
           ]}
         />
         <div className="directory">
-          <button onClick={() => go(2)}>
+          <button onClick={() => go("units")}>
             ユニット {g.units.length}
             <Delta now={g.units.length} prev={g.history.at(-2)?.units} />
           </button>
-          <button onClick={() => go(1)}>ユニット外 {free} 名</button>
-          <button onClick={() => go(3)}>
+          <button onClick={() => go("free")}>ユニット外 {free} 名</button>
+          <button onClick={() => go("products")}>
             自社製品 {g.items.filter((x) => x.own).length}
           </button>
         </div>
         <h3>
           前週の重要事項　{changes.length}
           <aside />
-          <button onClick={() => go(6)}>週次報告</button>
+          <button onClick={() => go("latest")}>週次報告</button>
         </h3>
         <article>
           {changes.slice(0, 4).map((s, i) => (

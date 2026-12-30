@@ -49,6 +49,13 @@ try {
       (n) => +n <= 35,
     ),
   );
+  await click("組織");
+  await click("人事・採用");
+  assert.ok(
+    (await p.locator("tbody tr td:nth-child(2)").allTextContents()).every(
+      (n) => +n <= 35,
+    ),
+  );
   await click("列条件を解除");
   const salary = p.locator("tbody .salary").first();
   const [annual, weekly] = (await salary.innerText())
@@ -57,6 +64,13 @@ try {
     .map(Number);
   assert.equal(annual, weekly * 52);
   for (let i = 0; i < 11; i++) await click("雇用");
+  await click("社長室");
+  await click("ユニット外 11 名");
+  assert.ok(await p.getByLabel("ユニット未所属のみ").isChecked());
+  await click("組織");
+  await click("業務一覧");
+  await click("従業員を雇う");
+  await p.getByRole("button", { name: "雇用", exact: true }).first().waitFor();
   await click("サプライチェーン");
   async function create(text, n = 0) {
     await p.locator(".pick").filter({ hasText: text }).nth(n).click();
@@ -145,6 +159,12 @@ try {
   await p.getByLabel("集計単位").selectOption("52");
   await p.getByText("ROIC (%)", { exact: true }).first().waitFor();
   await click("銀行・設備");
+  await click("資本政策へ");
+  await p.getByText("上場条件").first().waitFor();
+  await click("財務・銀行");
+  await click("株式投資へ");
+  await p.getByRole("button", { name: "上場銘柄" }).first().waitFor();
+  await click("財務・銀行");
   await click("借り入れる");
   await p.fill("[name=amount]", "100");
   await click("確定");
@@ -268,6 +288,7 @@ try {
   await sales.locator(".laneToggle").click();
   assert.equal(await sales.locator(".station").count(), 2);
   await click("人事・採用");
+  await click("従業員");
   await click("人事");
   await click("評価");
   await click("昇給");
@@ -324,6 +345,8 @@ try {
     .first()
     .waitFor();
   await click("販売・取引");
+  await click("社長室");
+  await click("企業・IPO");
   await p.getByText(name + "　取引履歴", { exact: false }).waitFor();
   assert.equal(
     await p.evaluate(() =>
@@ -335,6 +358,8 @@ try {
   await p.setViewportSize({ width: 390, height: 844 });
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("財務・銀行");
+  await p.getByRole("button", { name: "借り入れる" }).waitFor();
+  await click("財務分析");
   await click("キャッシュフロー");
   await p.getByLabel("比較企業を検索").fill(name);
   await p.getByLabel("比較企業", { exact: true }).selectOption({ label: name });

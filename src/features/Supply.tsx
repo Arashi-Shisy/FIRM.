@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { UnitLink, CompanyLink } from "./Connections";
 import { PersonLink } from "./Personnel";
 import { ProductDetails } from "./ProductDetails";
@@ -94,7 +95,7 @@ export function Supply({
   selection: [number, number];
   set: (s: [number, number]) => void;
 }) {
-  const [stage, selectStage] = useState(0);
+  const [stage, selectStage] = useView("stage", 0);
   const [detail, show] = useState<number>();
   const { g, go, open } = useGame();
   const [category, product] = selection,
@@ -353,7 +354,7 @@ export function Supply({
             )}
           </select>
         </label>
-        <button onClick={() => go(2)}>
+        <button onClick={() => go("units")}>
           <Boxes />
           組織へ
         </button>

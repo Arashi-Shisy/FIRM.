@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { UnitLink } from "./Connections";
 import { PersonLink } from "./Personnel";
 import { useState, type DragEvent } from "react";
@@ -23,9 +24,9 @@ export function Units() {
   const [moving, select] = useState<Source>();
   const [drag, setDrag] = useState<Source>();
   const [hover, highlight] = useState<number>();
-  const [query, search] = useState("");
-  const [pages, page] = useState<Record<string, number>>({});
-  const [closed, fold] = useState<Record<string, boolean>>({});
+  const [query, search] = useView("unitsQuery", "");
+  const [pages, page] = useView<Record<string, number>>("pages", {});
+  const [closed, fold] = useView<Record<string, boolean>>("closed", {});
   const [notice, announce] = useState("");
   const assigned = new Set(
     groups.filter((a) => !a.division).flatMap((a) => a.children),

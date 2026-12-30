@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { scale } from "../engine/management";
 import { RelatedNews } from "./News";
 import { CompanyPeople, Executive, CompanyHistory } from "./Connections";
@@ -30,8 +31,8 @@ export function World() {
     stocks = e.exchange!,
     home = g.companies.length,
     own = stocks[home];
-  const [id, set] = useState(0),
-    [tab, switchTab] = useState(0),
+  const [id, set] = useView("company", 0),
+    [tab, switchTab] = useView("marketTab", 0),
     [action, show] = useState<Action>();
   const conditions = listing(g);
   const f = e.firms[id],
@@ -66,8 +67,8 @@ export function World() {
         .slice(0, full ? undefined : 8)
         .reverse()
     : [];
-  const [pane, view] = useState(0);
-  const [part, detail] = useState(0);
+  const [pane, view] = useView("pane", 0);
+  const [part, detail] = useView("part", 0);
   const through = cutoff(g.week);
   const choose = (i: number) => (
     <button
@@ -227,6 +228,7 @@ export function World() {
           </div>
           {tab === 0 && (
             <Directory
+              memoryKey="stocks"
               data={stocks}
               include={(x) => x.listed}
               search={(_, i) => g.companies[i]?.name ?? g.name}
@@ -278,6 +280,7 @@ export function World() {
                 {money(positions.reduce((n, p) => n + p.h.income, 0))}
               </article>
               <Directory
+                memoryKey="positions"
                 data={positions}
                 search={(p) => g.companies[p.i].name}
                 values={({ x, h, i }) => [
@@ -308,6 +311,7 @@ export function World() {
           )}
           {tab === 2 && (
             <Directory
+              memoryKey="e.firms"
               data={e.firms}
               search={(c, i) =>
                 [

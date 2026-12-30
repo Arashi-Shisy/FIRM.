@@ -1,3 +1,4 @@
+import { Page, useNavigation } from "./components/navigation";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/noto-sans-jp/index.css";
 import { News } from "./features/News";
@@ -171,7 +172,7 @@ function Home({ open }: { open: (p: Popup) => void }) {
 }
 function App() {
   const [g, setGame] = useState<Game>(),
-    [page, go] = useState(0),
+    { page, go, home, memory, revision } = useNavigation(),
     [popup, open] = useState<Popup | null>(null);
   const [selection, setSelection] = useState<[number, number]>([5, -1]);
   const [busy, setBusy] = useState(false),
@@ -229,7 +230,7 @@ function App() {
           : "未同期・端末バックアップ",
     );
     setGame(state);
-    go(0);
+    home(true);
     setSelection([5, -1]);
     close();
   }
@@ -239,7 +240,7 @@ function App() {
     try {
       const { state, json } = await run({ kind: "next", state: g });
       setGame(state);
-      go(0);
+      home();
       change(false);
       void store(state, json);
     } catch (e) {
@@ -328,7 +329,7 @@ function App() {
                   タイトルへ
                 </button>
               </nav>
-              <div className="content" key={page} data-page={page}>
+              <Page key={page + ":" + revision} page={page} memory={memory}>
                 <h1>
                   <Icon />
                   {titles[page]}
@@ -347,7 +348,7 @@ function App() {
                 {!g.book?.failed && cashPlan(g).forecast < 0 && (
                   <p className="warn">
                     今週の決済・給与・利息・設備維持費を差し引くと資金不足です。週末に現金が不足すると倒産します。
-                    <button onClick={() => go(5)}>資金計画を確認</button>
+                    <button onClick={() => go("bank")}>資金計画を確認</button>
                   </p>
                 )}
                 {page === 9 ? (
@@ -359,7 +360,7 @@ function App() {
                 ) : (
                   <Screens page={page} />
                 )}
-              </div>
+              </Page>
             </div>
           </div>
           {popup && popup.kind !== "cloud" && (

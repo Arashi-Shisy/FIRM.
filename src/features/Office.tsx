@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useView } from "../components/navigation";
 import { useGame } from "../components/ui";
 import { ArticleLinks } from "./News";
 import { briefing } from "./briefing";
@@ -12,7 +12,7 @@ const expressions = {
 export function Office() {
   const { g, go, open } = useGame();
   const reports = briefing(g);
-  const [chosen, set] = useState(0);
+  const [chosen, set] = useView("brief", 0);
   const index = Math.min(chosen, reports.length - 1);
   const r = reports[index];
   const action = r.action;
@@ -50,7 +50,7 @@ export function Office() {
             <button
               className="entity"
               onClick={() =>
-                action[1] < 0 ? open({ kind: "team" }) : go(action[1])
+                action[1] === -1 ? open({ kind: "team" }) : go(action[1])
               }
             >
               {action[0]}

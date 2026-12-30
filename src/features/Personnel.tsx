@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { RelatedNews } from "./News";
 import { CompanyLink } from "./Connections";
 import { createPortal } from "react-dom";
@@ -21,7 +22,7 @@ import {
 
 export function Personnel() {
   const { g, dispatch, open } = useGame();
-  const [tab, setTab] = useState(0),
+  const [tab, setTab] = useView("peopleTab", 0),
     [person, inspect] = useState<number>(),
     [edit, setEdit] = useState<number>();
   const e = g.economy;
@@ -34,7 +35,11 @@ export function Personnel() {
       : p.founder ||
           (p.employer == null ? "求職中" : g.companies[p.employer].name);
   }
-  const [view, change] = useState(g.people.some((p) => p.hired) ? 0 : 1);
+  const [free, setFree] = useView("free", false);
+  const [view, change] = useView(
+    "peopleView",
+    g.people.some((p) => p.hired) ? 0 : 1,
+  );
   const [setting, configure] = useState(false);
   const storage = "firm-person-columns-v1";
   const traits = [
@@ -95,7 +100,8 @@ export function Personnel() {
   function rows(mode: number) {
     return (
       <Directory
-        key={mode}
+        key={mode === 3 && free ? "free" : mode}
+        memoryKey={mode === 3 && free ? "free" : "people" + mode}
         data={g.people}
         titles={headings}
         hidden={hidden}
@@ -125,7 +131,7 @@ export function Personnel() {
             active && a.employer == null,
             active && a.employer != null,
             a.former,
-            !!p.hired,
+            !!p.hired && (!free || !p.unit),
             a.retired || !!a.founder,
           ][mode];
         }}
@@ -242,6 +248,14 @@ export function Personnel() {
               ],
             ]}
           />
+          <label>
+            <input
+              type="checkbox"
+              checked={free}
+              onChange={(e) => setFree(e.target.checked)}
+            />
+            ユニット未所属のみ
+          </label>
           {rows(3)}
         </Panel>
       )}

@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal, Panel, useGame } from "../components/ui";
@@ -106,12 +107,12 @@ function Story({ a, archive = false }: { a: Article; archive?: boolean }) {
 }
 export function News({ target }: { target?: Target }) {
   const { g } = useGame();
-  const [query, search] = useState(""),
-    [category, filter] = useState(""),
-    [relation, relate] = useState(""),
-    [page, move] = useState(0),
-    [important, focus] = useState(false);
-  const [chosen, pick] = useState("");
+  const [query, search] = useView(target ? undefined : "newsquery", ""),
+    [category, filter] = useView(target ? undefined : "newscategory", ""),
+    [relation, relate] = useView(target ? undefined : "newsrelation", ""),
+    [page, move] = useView(target ? undefined : "newspage", 0),
+    [important, focus] = useView(target ? undefined : "newsimportant", false);
+  const [chosen, pick] = useView(target ? undefined : "newschosen", "");
   const term = query.trim().toLowerCase();
   const articles = visibleNews(g).filter((a) => {
     if (

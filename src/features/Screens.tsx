@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { sharePrice } from "../engine/stocks";
 import { Office } from "./Office";
 import { Units } from "./Units";
@@ -66,10 +67,10 @@ export const bill = (p: Item) =>
 export function Screens({ page }: { page: number }) {
   const { g, open, go, dispatch } = useGame();
   const [detail, show] = useState<number>();
-  const [range, scope] = useState(0);
+  const [range, scope] = useView("range", 0);
   const selected = detail == null ? undefined : g.items[detail];
-  const [pane, switchPane] = useState(0);
-  const [week, setWeek] = useState<number>();
+  const [pane, switchPane] = useView("pane", 0);
+  const [week, setWeek] = useView<number | undefined>("week", undefined);
   const sections = (...names: string[]) => (
     <div className="tabs workspaceTabs">
       {names.map((name, i) => (
@@ -206,7 +207,7 @@ export function Screens({ page }: { page: number }) {
           ) : (
             <Panel
               title="仕事の種類"
-              action={<button onClick={() => go(1)}>従業員を雇う</button>}
+              action={<button onClick={() => go("hire")}>従業員を雇う</button>}
             >
               <Table
                 titles="部門 担当範囲"
@@ -308,6 +309,7 @@ export function Screens({ page }: { page: number }) {
           </div>
           <Directory
             key={range}
+            memoryKey={"products" + range}
             include={(p) =>
               range === 0 ||
               (!!p.own &&
@@ -397,6 +399,7 @@ export function Screens({ page }: { page: number }) {
             <Panel title="品目別の取引先　｜　今週の単価（万円 / 個）">
               <div className="partner-list">
                 <Directory
+                  memoryKey="items"
                   data={g.items}
                   include={(p) => p.life?.salesEnd == null}
                   limit={6}
@@ -423,6 +426,7 @@ export function Screens({ page }: { page: number }) {
             <>
               <Panel title="取引先　｜　基準価格に対する今週の相場">
                 <Directory
+                  memoryKey="partners"
                   data={g.companies}
                   search={(c) => c.name}
                   titles="企業名 価格倍率"
@@ -443,7 +447,9 @@ export function Screens({ page }: { page: number }) {
                       sharePrice(g.economy.exchange!.at(-1)!, g.stock)
                     : "未上場")
                 }
-                action={<button onClick={() => go(8)}>銘柄分析・売買</button>}
+                action={
+                  <button onClick={() => go("market")}>銘柄分析・売買</button>
+                }
               >
                 <article>
                   保有株式の時価　
@@ -679,7 +685,7 @@ function Portfolio({ show }: { show: (id: number) => void }) {
           <div>
             <small>製品開発</small>
             <strong>{dev[0]?.task?.label ?? "販売中の自社製品なし"}</strong>
-            <button onClick={() => go(2)}>ユニット編成へ</button>
+            <button onClick={() => go("units")}>ユニット編成へ</button>
           </div>
         )}
       </div>

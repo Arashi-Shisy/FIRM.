@@ -1,3 +1,4 @@
+import { useView } from "./navigation";
 import { createPortal } from "react-dom";
 import { Modal } from "./ui";
 type Value = string | number | null | undefined;
@@ -24,6 +25,7 @@ export function Directory<T>({
   row,
   order = {},
   include,
+  memoryKey,
   limit = 15,
 }: {
   data: T[];
@@ -34,17 +36,23 @@ export function Directory<T>({
   row: (item: T, i: number) => ReactNode[];
   order?: Record<string, (item: T, i: number) => number>;
   include?: (item: T, i: number) => boolean;
+  memoryKey?: string;
   limit?: number;
 }) {
-  const [query, filter] = useState(""),
-    [sort, select] = useState(""),
-    [offset, move] = useState(0);
+  const key = (suffix: string) =>
+    memoryKey && "list:" + memoryKey + ":" + suffix;
+  const [query, filter] = useView(key("query"), ""),
+    [sort, select] = useView(key("sort"), ""),
+    [offset, move] = useView(key("offset"), 0);
   const names = titles.split(" ");
   const columns = names
     .map((_, i) => i)
     .filter((i) => !hidden.includes(names[i]));
-  const [rules, setRules] = useState<Record<string, Rule>>({});
-  const [field, orderBy] = useState<{ col: number; dir: number }>();
+  const [rules, setRules] = useView<Record<string, Rule>>(key("rules"), {});
+  const [field, orderBy] = useView<{ col: number; dir: number } | undefined>(
+    key("field"),
+    undefined,
+  );
   const [col, edit] = useState<number>();
   const [draft, update] = useState(blank);
   const [find, seek] = useState("");
@@ -284,6 +292,7 @@ export function Directory<T>({
           document.body,
         )}
       <Table
+        scrollKey={key("scroll")}
         titles={columns.map((i) => names[i]).join(" ")}
         headers={
           values

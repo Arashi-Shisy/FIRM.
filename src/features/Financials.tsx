@@ -1,3 +1,4 @@
+import { useView } from "../components/navigation";
 import { cutoff } from "../engine/stocks";
 import { Delta } from "../components/Visual";
 import { useState } from "react";
@@ -102,8 +103,11 @@ const format = (n?: number | null) =>
 export function Financials({ company = -1 }: { company?: number }) {
   const { g } = useGame();
   const [full, expand] = useState(false);
-  const [span, setSpan] = useState<Period>(company < 0 ? 1 : 13),
-    [tab, select] = useState(0),
+  const [span, setSpan] = useView<Period>(
+      company < 0 ? "span" : undefined,
+      company < 0 ? 1 : 13,
+    ),
+    [tab, select] = useView(company < 0 ? "statement" : undefined, 0),
     [week, pick] = useState<number>(),
     [peer, compare] = useState(company < 0 ? 0 : -1),
     [query, search] = useState(""),
@@ -316,7 +320,8 @@ export function Capital() {
         >
           設備投資（260万円）
         </button>
-        <button onClick={() => go(8)}>株式投資・資本政策へ</button>
+        <button onClick={() => go("market")}>株式投資へ</button>
+        <button onClick={() => go("capital")}>資本政策へ</button>
       </article>
     </Panel>
   );

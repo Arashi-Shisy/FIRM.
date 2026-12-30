@@ -1,3 +1,4 @@
+import { useListScroll, type Destination } from "./navigation";
 import { RoleIcon } from "./Visual";
 import {
   useRef,
@@ -80,7 +81,7 @@ export type Popup = {
 };
 type Session = {
   g: Game;
-  go: (n: number) => void;
+  go: (n: number | Destination) => void;
   open: (p: Popup | null) => void;
   dispatch: (c: Command) => void;
 };
@@ -88,16 +89,18 @@ export const SessionContext = createContext<Session | null>(null);
 export const useGame = () => useContext(SessionContext)!;
 export const money = (n: number) => n.toLocaleString() + " 万円";
 export function Table({
+  scrollKey,
   headers,
   titles,
   rows,
 }: {
   titles: string;
+  scrollKey?: string;
   headers?: ReactNode[];
   rows: ReactNode[][];
 }) {
   return (
-    <div className="scroll">
+    <div className="scroll" ref={useListScroll(scrollKey)}>
       <table>
         <thead>
           <tr>

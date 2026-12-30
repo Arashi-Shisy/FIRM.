@@ -1,6 +1,8 @@
+import type { Destination } from "../components/navigation";
 import type { Game } from "../engine/types";
 import { visibleNews, type Article } from "../engine/news";
 import { cashPlan } from "../engine/accounting";
+type BriefAction = [string, number | Destination];
 type Mood = "normal" | "happy" | "serious" | "worried";
 type Brief = {
   label: string;
@@ -8,7 +10,7 @@ type Brief = {
   mood: Mood;
   score: number;
   article?: Article;
-  action?: [string, number];
+  action?: BriefAction;
 };
 const yen = (n: number) => n.toLocaleString("ja-JP") + "万円";
 function story(a: Article): Brief {
@@ -63,7 +65,7 @@ function story(a: Article): Brief {
       a.importance * 5 +
       (bad ? 16 : good ? 10 : 0),
     ...(["決算", "経営"].includes(a.section) && own
-      ? { action: ["財務諸表", 5] as [string, number] }
+      ? { action: ["財務諸表", "finance"] as BriefAction }
       : {}),
   };
 }
@@ -83,7 +85,7 @@ export function briefing(g: Game): Brief[] {
           "社長、第" +
           failed +
           "週の決済で資金が不足し、当社は倒産しました。最終決算をご確認ください。",
-        action: ["最終決算", 5],
+        action: ["最終決算", "finance"],
       },
     ];
   if (forecast < 0)
@@ -95,7 +97,7 @@ export function briefing(g: Game): Brief[] {
         "社長、今週の支払いをご確認ください。売掛金の回収と買掛金・給与・利息・設備維持費の支払いを反映すると、" +
         yen(-forecast) +
         "不足する見込みです。新規取引と税金は含んでいません。",
-      action: ["資金計画", 5],
+      action: ["資金計画", "bank"],
     });
   const staff = g.people.some((p) => p.hired);
   if (
@@ -120,10 +122,10 @@ export function briefing(g: Game): Brief[] {
               g.units.filter((u) => !u.task).length +
               "組あります。編成と担当業務をご確認ください。",
       action: [
-        ["採用へ", 1],
+        ["採用へ", "hire"],
         ["新設へ", -1],
-        ["組織へ", 2],
-      ][step] as [string, number],
+        ["組織へ", "units"],
+      ][step] as BriefAction,
     });
   }
   for (const a of visibleNews(g)) {
@@ -153,7 +155,7 @@ export function briefing(g: Game): Brief[] {
       text:
         limited.name +
         "の売却先に購入余力がありません。先方の在庫や資金に応じて、売却先か週産目標を見直せます。",
-      action: ["組織へ", 2],
+      action: ["組織へ", "units"],
     });
   if (last?.brand != null && prior?.brand != null && last.brand < prior.brand)
     list.push({
@@ -187,7 +189,7 @@ export function briefing(g: Game): Brief[] {
         "」との報告です。担当は「" +
         blocked.task!.label +
         "」です。",
-      action: ["組織へ", 2],
+      action: ["組織へ", "units"],
     });
   if (last && !list.some((b) => b.article?.key.startsWith("loss:"))) {
     const changed =
@@ -212,7 +214,7 @@ export function briefing(g: Game): Brief[] {
         "は" +
         yen(last.net) +
         "です。",
-      action: ["週次報告", 6],
+      action: ["週次報告", "latest"],
     });
   }
   if (!list.length)
@@ -221,7 +223,7 @@ export function briefing(g: Game): Brief[] {
       mood: "normal",
       score: 1,
       text: "社長、ユニットの割当が整いました。次週に進めると業務の結果をご報告します。",
-      action: ["組織へ", 2],
+      action: ["組織へ", "units"],
     });
   return list.sort((a, b) => b.score - a.score).slice(0, 4);
 }

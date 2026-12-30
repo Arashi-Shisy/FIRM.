@@ -16,7 +16,8 @@ test("凪の報告は発令・週次損益・支払見通しに追随し、旧�
   assert.equal(briefing(g)[0].mood, "worried");
   delete g.news;
   const loaded = restore(g);
-  assert.equal(briefing(loaded)[0].action[1], 5);
+  assert.deepEqual(briefing(loaded)[0].action, ["資金計画", "bank"]);
   advance(loaded);
   assert.match(briefing(loaded)[0].text, /倒産/);
+  assert.deepEqual(briefing(loaded)[0].action, ["最終決算", "finance"]);
 });
