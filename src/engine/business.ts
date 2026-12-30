@@ -466,7 +466,9 @@ export function transfer(
 }
 function plan(c: Company) {
   const g = c.state;
-  const available = new Set(c.employees);
+  const available = new Set(
+    c.employees.filter((id) => g.economy.profiles[id].executive == null),
+  );
   for (const a of g.economy.groups)
     if (a.manager != null) available.delete(a.manager);
   for (const u of g.units) u.ids = u.ids.filter((id) => available.delete(id));
@@ -721,7 +723,11 @@ export function operate(g: Game, week: number) {
   const pool =
     week > 0
       ? g.economy.profiles.flatMap((p, i) =>
-          p.employer == null && !g.people[i].hired && !p.retired && !p.founder
+          p.employer == null &&
+          !g.people[i].hired &&
+          !p.retired &&
+          !p.founder &&
+          p.executive == null
             ? [i]
             : [],
         )
@@ -929,7 +935,6 @@ export function operate(g: Game, week: number) {
     f.assets = assets(b.balance);
     f.price = a.stock;
     f.debt = a.debt;
-    if (week > 0 && week % 52 === 0) f.ceo.age++;
     f.history.push({
       week,
       sales: result.sales,

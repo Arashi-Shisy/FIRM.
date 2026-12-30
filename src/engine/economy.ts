@@ -13,6 +13,7 @@ import { type Market } from "./exchange";
 import type { Game, Unit } from "./types";
 import { random, roles, newSkills } from "./catalog";
 import { handles } from "./partners";
+import type { Executive, FormerExecutive } from "./executives";
 export interface Group {
   name: string;
   division: boolean;
@@ -28,6 +29,7 @@ export interface Economy {
   profiles: (ReturnType<typeof profile> & {
     genius?: boolean;
     graduation?: number;
+    executive?: number;
   })[];
   firms: ReturnType<typeof firm>[];
   demand: number;
@@ -200,8 +202,9 @@ export function firm(g: Game, i: number) {
     book.equipment = Array.from({ length: machines }, () => [260, 260]);
   return {
     business: undefined as Business | undefined,
+    formerExecutives: [] as FormerExecutive[],
     ceo: {
-      tenure: null as { from: number; to: number; peak: number } | null,
+      tenure: null,
       age: 35 + random(g, 25),
       strategy: ["技術重視", "販路重視", "堅実経営", "価格競争", "成長投資"][
         random(g, 5)
@@ -211,7 +214,7 @@ export function firm(g: Game, i: number) {
           " " +
           ["直人", "瞳", "晶", "航", "薫", "亮"][random(g, 6)]
         : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],
-    },
+    } as Executive,
     founded: 2026 - plants * 2,
     book,
     assets: assets(book.balance),

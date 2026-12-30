@@ -373,10 +373,11 @@ export function weeklyNews(g: Game, staff: Int32Array) {
         title: name + "、" + event.text.split("。")[0],
         body: name + "が第" + week + "週に発表。" + event.text + "。",
         market: event.market,
+        ...(event.people ? { people: event.people } : {}),
         ...(event.sku == null
           ? {}
           : { product: { company: id, sku: event.sku } }),
-        ...(/創業|撤退|方針を|へ成長/.test(event.text)
+        ...(/創業|撤退|方針を|へ成長|代表交代/.test(event.text)
           ? { importance: 2 as const }
           : {}),
       });

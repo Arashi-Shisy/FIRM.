@@ -5,6 +5,7 @@ import { markets } from "./economy";
 import { careers } from "./careers";
 import type { Game } from "./types";
 import { incorporate } from "./startups";
+import { reviewExecutives } from "./executives";
 export function advance(g: Game) {
   if (g.book?.failed) throw Error("倒産した会社です");
   incorporate(g);
@@ -18,6 +19,7 @@ export function advance(g: Game) {
     else if (p.previousSkills) delete p.previousSkills;
   const staff = staffSnapshot(g);
   const events = careers(g);
+  reviewExecutives(g);
   if (g.history.length >= 104) g.history.splice(0, g.history.length - 103);
   g.history.push({
     week: g.week++,

@@ -1,6 +1,7 @@
 import { isTrade } from "./types";
 import { propose, respond, type Response, type Terms, live } from "./contracts";
 import { install, dispose, fitOpening, keyFor } from "./facilities";
+import { restoreExecutives } from "./executives";
 import { maxPerformance, restoreTechnology } from "./design";
 import { migratePlans, recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
@@ -637,5 +638,6 @@ export function restore(value: unknown): Game {
   for (const f of g.economy.firms)
     if (f.business && !f.business.technology)
       restoreTechnology(f.business, Object.values(f.business.inventory));
+  restoreExecutives(g);
   return g;
 }

@@ -191,7 +191,8 @@ function recruit(g: Game, t: Extract<Task, { role: 4 }>, s: number) {
         !x.hired &&
         !x.known &&
         !g.economy.profiles[i].retired &&
-        !g.economy.profiles[i].founder,
+        !g.economy.profiles[i].founder &&
+        g.economy.profiles[i].executive == null,
     )
     .slice(0, 1 + Math.floor(s / 30));
   a.forEach((x) => (x.known = true));

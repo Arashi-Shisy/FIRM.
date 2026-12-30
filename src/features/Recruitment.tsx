@@ -57,6 +57,7 @@ export function Recruitment({
           p.employer != null &&
           !p.retired &&
           !p.founder &&
+          p.executive == null &&
           (g.people[i].name + g.companies[p.employer].name).includes(
             query.trim(),
           )

@@ -81,6 +81,7 @@ export function recruitment(
     (!p ||
       p.retired ||
       p.founder ||
+      p.executive != null ||
       (!g.people[target!].hired && p.employer == null))
   )
     throw Error("在籍中の人材を指名してください");
@@ -138,7 +139,12 @@ export function summary(c: Campaign) {
 export function seeking(g: Game, i: number) {
   const p = g.economy.profiles[i];
   return (
-    !!p && !p.retired && !p.founder && !g.people[i].hired && p.employer == null
+    !!p &&
+    !p.retired &&
+    !p.founder &&
+    p.executive == null &&
+    !g.people[i].hired &&
+    p.employer == null
   );
 }
 type Bid = { c: Campaign; id: number | null; score: number; u: Unit };
@@ -156,6 +162,7 @@ function resolve(
       moved.has(i) ||
       p.retired ||
       p.founder ||
+      p.executive != null ||
       (c.source == null ? !g.people[i].hired : p.employer !== c.source)
     )
       c.result = "交渉終了・所属変更";
@@ -326,7 +333,7 @@ export function recruitingRound(g: Game) {
   for (const [i, p] of e.profiles.entries()) {
     if (seeking(g, i)) pool.push(i);
     else if (p.employer != null || g.people[i].hired) {
-      workers.push(i);
+      if (p.executive == null) workers.push(i);
       if (p.employer != null) staff[p.employer].push(i);
     }
   }
@@ -420,7 +427,10 @@ export function recruitingRound(g: Game) {
     const busy = new Set(units.flatMap((u) => u.ids));
     for (const a of b.groups) if (a.manager != null) busy.add(a.manager);
     const free = staff[i].filter(
-      (j) => !busy.has(j) && e.profiles[j].employer === i,
+      (j) =>
+        !busy.has(j) &&
+        e.profiles[j].employer === i &&
+        e.profiles[j].executive == null,
     );
     if (
       !shortage &&

@@ -25,7 +25,13 @@ export interface Management {
   specialty: string;
   founder?: number;
   project?: { market: number; name: string };
-  events: { week: number; text: string; market?: number; sku?: number }[];
+  events: {
+    week: number;
+    text: string;
+    market?: number;
+    sku?: number;
+    people?: number[];
+  }[];
 }
 export const scale = (plants: number) =>
   plants >= 12
@@ -57,7 +63,9 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
   const g = c.state,
     busy = new Set(g.units.flatMap((u) => u.ids));
   for (const a of g.economy.groups) if (a.manager != null) busy.add(a.manager);
-  const free = c.employees.filter((i) => !busy.has(i));
+  const free = c.employees.filter(
+    (i) => !busy.has(i) && g.economy.profiles[i].executive == null,
+  );
   for (const u of g.units)
     free.push(
       ...u.ids.slice(

@@ -89,7 +89,9 @@ export function incorporate(g: Game) {
       age: p.age,
       name: g.people[id].name,
       strategy: "成長投資",
+      person: id,
     });
+    p.executive = i;
     f.book = openBook(1000, 0);
     f.assets = 1000;
     f.debt = 0;

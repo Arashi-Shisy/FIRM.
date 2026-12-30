@@ -45,6 +45,9 @@ export function recordAssignments(g: Game, company: number) {
         ...(size != null ? { size } : {}),
       });
   }
+  const ceo = g.economy.firms[company]?.ceo.person;
+  if (ceo != null && g.economy.profiles[ceo]?.executive === company)
+    record(ceo, "経営", "代表取締役", true);
   const places = new Map<number, string>();
   for (const [i, a] of groups.entries()) {
     const parent =
@@ -102,7 +105,7 @@ function detach(g: Game, id: number) {
   }
   g.people[id].unit = null;
 }
-function leaveFirm(g: Game, id: number, employer: number) {
+export function leaveFirm(g: Game, id: number, employer: number) {
   const b = g.economy.firms[employer].business!;
   for (const u of b.units)
     if (u.ids.includes(id)) {
@@ -158,7 +161,8 @@ export function join(
   if (
     (destination == null ? person.hired : p.employer === destination) ||
     p.retired ||
-    p.founder
+    p.founder ||
+    p.executive != null
   )
     throw Error("採用対象外です");
   if (!Number.isInteger(salary) || salary < minimum(g, id, job, destination))
@@ -261,7 +265,11 @@ export function careers(g: Game) {
     events: string[] = [];
   const vacancy = random(g, e.firms.length);
   const available = e.profiles.flatMap((p, id) =>
-    !p.retired && !p.founder && !g.people[id].hired && p.employer == null
+    !p.retired &&
+    !p.founder &&
+    p.executive == null &&
+    !g.people[id].hired &&
+    p.employer == null
       ? [id]
       : [],
   );
@@ -360,7 +368,7 @@ export function careers(g: Game) {
       leaveFirm(g, id, p.employer);
       p.employer = null;
     }
-    if (p.retired || p.founder) continue;
+    if (p.retired || p.founder || p.executive != null) continue;
     if (g.week % 52 === 0) {
       p.age++;
       person.skills = person.skills.map((v) =>

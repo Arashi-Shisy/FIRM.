@@ -32,6 +32,7 @@ export function Personnel() {
     const p = e.profiles[id];
     if (g.people[id].hired)
       return managerOf(g, id)?.name || g.people[id].unit || "未配属";
+    if (p.executive != null) return g.companies[p.executive].name + " 代表";
     return p.retired
       ? "引退"
       : p.founder ||
@@ -100,7 +101,7 @@ export function Personnel() {
     "労働市場",
     "他社人材",
     "自社退職歴あり（再入社含む）",
-    "引退・独立",
+    "経営者・引退・独立",
   ];
   function rows(mode: number) {
     return (
@@ -131,13 +132,14 @@ export function Personnel() {
         }}
         include={(p, id) => {
           const a = e.profiles[id];
-          const active = !a.retired && !a.founder && !p.hired;
+          const active =
+            !a.retired && !a.founder && a.executive == null && !p.hired;
           return [
             active && a.employer == null,
             active && a.employer != null,
             a.former,
             !!p.hired && (!free || (!p.unit && !managerOf(g, id))),
-            a.retired || !!a.founder,
+            a.retired || !!a.founder || a.executive != null,
           ][mode];
         }}
         row={(p, id) => [
@@ -467,24 +469,34 @@ function Profile({ id, close }: { id: number; close: () => void }) {
     team &&
     groups.find((o) => !o.division && o.children.includes(units.indexOf(team)));
   const office = groups.find((o) => o.manager === id);
-  const employer = p.hired
-    ? g.name
-    : a.employer != null
-      ? g.companies[a.employer].name
-      : a.retired
-        ? "引退"
-        : a.founder || "求職中";
-  const [section, select] = useState(a.retired || a.founder ? 2 : 0);
+  const employer =
+    a.executive != null
+      ? g.companies[a.executive].name + " 代表"
+      : p.hired
+        ? g.name
+        : a.employer != null
+          ? g.companies[a.employer].name
+          : a.retired
+            ? "引退"
+            : a.founder || "求職中";
+  const [section, select] = useState(
+    a.retired || a.founder || a.executive != null ? 2 : 0,
+  );
   return (
     <Modal title={"人物プロフィール　" + a.age + "歳"} close={close}>
       <Hint
         text={
-          p.hired || a.retired || a.founder
+          a.executive != null
             ? p.name +
-              "さんの実務経験は" +
-              a.experience +
-              "週です。志向と評価済みの技能を分けて確認しましょう。"
-            : hiring(g, required, 1, id, job, required)
+              "さんは" +
+              g.companies[a.executive].name +
+              "の経営者です。"
+            : p.hired || a.retired || a.founder
+              ? p.name +
+                "さんの実務経験は" +
+                a.experience +
+                "週です。志向と評価済みの技能を分けて確認しましょう。"
+              : hiring(g, required, 1, id, job, required)
         }
       />
       <div className="identity personnel">
@@ -493,20 +505,28 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           <strong>{p.name}</strong>
           {a.genius && p.known && " ・ 天才"}
           {a.graduation && " ・ " + a.graduation + "年度新卒"}
-          {a.employer != null ? <CompanyLink id={a.employer} /> : employer}　
-          {department?.name}
+          {a.executive != null ? (
+            <CompanyLink id={a.executive} />
+          ) : a.employer != null ? (
+            <CompanyLink id={a.employer} />
+          ) : (
+            employer
+          )}
+          　{department?.name}
           <div>
-            {office
-              ? office.name + " 管理職"
-              : team
-                ? roles[team.role] +
-                  "　" +
-                  team.name +
-                  "　" +
-                  (team.task?.label ?? "待機")
-                : p.hired || firm
-                  ? "未配属"
-                  : roles[a.job] + "職"}
+            {a.executive != null
+              ? "代表取締役"
+              : office
+                ? office.name + " 管理職"
+                : team
+                  ? roles[team.role] +
+                    "　" +
+                    team.name +
+                    "　" +
+                    (team.task?.label ?? "待機")
+                  : p.hired || firm
+                    ? "未配属"
+                    : roles[a.job] + "職"}
           </div>
           <small>
             {a.retired || a.founder ? "最終年俸" : "年俸"}{" "}
@@ -617,6 +637,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           ) : (
             !a.retired &&
             !a.founder &&
+            a.executive == null &&
             (a.employer != null ? (
               <>
                 {recruiters.length ? (
