@@ -162,9 +162,7 @@ export function skill(g: Game, u: Unit) {
       ? (p.diligence + p.motivation + p.sense + p.knowledge - 240) / 1500 +
         (p.preference === u.role ? 0.05 : 0)
       : 0;
-    return (
-      sum + g.people[id].skills[u.role] * (1 + bonus + 0.03 * (p.rank - 1))
-    );
+    return sum + g.people[id].skills[u.role] * (1 + bonus);
   }, 0);
   return Math.round((score * leadership(g, u)) / Math.sqrt(u.ids.length));
 }

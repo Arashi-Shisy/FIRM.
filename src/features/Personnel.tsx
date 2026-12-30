@@ -56,14 +56,13 @@ export function Personnel() {
     "忠誠度",
     "満足度",
     "志向",
-    "等級",
     "実務経験(週)",
   ];
   const [hidden, hide] = useState<string[]>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(storage) ?? "null");
       if (Array.isArray(v))
-        return v.filter((x) => x !== "氏名" && x !== "操作");
+        return v.filter((x) => x !== "氏名" && x !== "操作" && x !== "等級");
     } catch {}
     return traits;
   });
@@ -92,7 +91,6 @@ export function Personnel() {
       a.loyalty,
       a.satisfaction,
       roles[a.preference],
-      a.rank,
       a.experience,
     ].map((v, j) =>
       p.known || j >= 10 || (p.hired && j >= 7) ? v : undefined,
@@ -241,7 +239,7 @@ export function Personnel() {
           }
         >
           <small>
-            職種能力は0〜100点、—は未評価。志向は本人の希望職種で、実務・満足度・採用条件に影響。実務経験は勤続期間とは別。人事等級（1〜5）は能力を補正し、管理職任命とは別です。
+            職種能力は0〜100点、—は未評価。志向は本人の希望職種で、実務・満足度・採用条件に影響。実務経験は勤続期間とは別。部署・事業部の管理職は組織画面で任命します。
           </small>
           <Mix
             parts={[
@@ -476,10 +474,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         : a.founder || "求職中";
   const [section, select] = useState(a.retired || a.founder ? 2 : 0);
   return (
-    <Modal
-      title={"人物プロフィール　" + a.age + "歳　等級 " + a.rank}
-      close={close}
-    >
+    <Modal title={"人物プロフィール　" + a.age + "歳"} close={close}>
       <Hint
         text={
           p.hired || a.retired || a.founder
@@ -583,15 +578,11 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           {p.hired ? (
             <>
               <div className="tabs">
-                {(["評価", "昇進", "昇給", "降格"] as const).map((action) => (
+                {(["評価", "昇給"] as const).map((action) => (
                   <button
                     type="button"
                     key={action}
-                    disabled={
-                      (action === "昇進" && a.rank === 5) ||
-                      (action === "降格" && a.rank === 1) ||
-                      (action === "評価" && p.known)
-                    }
+                    disabled={action === "評価" && p.known}
                     onClick={() => dispatch({ type: "person", id, action })}
                   >
                     {action}

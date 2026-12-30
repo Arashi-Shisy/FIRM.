@@ -186,7 +186,7 @@ export function join(
       roles[job],
   );
 }
-export type Action = "評価" | "昇給" | "昇進" | "降格" | "異動";
+export type Action = "評価" | "昇給" | "異動";
 export function personnel(g: Game, id: number, action: Action, value: number) {
   const p = g.economy.profiles[id],
     person = g.people[id];
@@ -199,13 +199,6 @@ export function personnel(g: Game, id: number, action: Action, value: number) {
       person.salary++;
       p.satisfaction = clamp(p.satisfaction + 10);
       break;
-    case "昇進":
-      p.rank = Math.min(5, p.rank + 1);
-      break;
-    case "降格":
-      p.rank = Math.max(1, p.rank - 1);
-      p.satisfaction = clamp(p.satisfaction - 10);
-      break;
     case "異動":
       if (g.units[value]?.ids.includes(id)) return;
       detach(g, id);
@@ -217,8 +210,10 @@ export function personnel(g: Game, id: number, action: Action, value: number) {
         p.job = u.role;
       }
       break;
+    default:
+      throw Error("人事操作を確認してください");
   }
-  log(g, id, action + " " + (person.unit || "") + " 等級" + p.rank);
+  log(g, id, [action, person.unit].filter(Boolean).join(" "));
 }
 export function organize(g: Game, index: number, group: Group) {
   const { name, division, children, manager } = group;
@@ -386,11 +381,7 @@ export function careers(g: Game) {
       person.skills[p.job]--;
     const fit = p.preference === p.job;
     const environment =
-      person.salary -
-      e.wage +
-      (fit ? 2 : 0) +
-      (working ? 0 : -2) +
-      Number(p.rank >= 3);
+      person.salary - e.wage + (fit ? 2 : 0) + (working ? 0 : -2);
     p.satisfaction = clamp(p.satisfaction + Math.sign(environment));
     p.loyalty = clamp(p.loyalty + Math.sign(p.satisfaction - 55));
     p.motivation = Math.round((p.satisfaction + p.diligence) / 2);

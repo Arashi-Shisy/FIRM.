@@ -6,12 +6,16 @@ test("凪の報告は発令・週次損益・支払見通しに追随し、旧�
   let g = world("社長室", 42, undefined, { companies: 20 });
   assert.equal(briefing(g)[0].mood, "normal");
   g = apply(g, { type: "hire", id: 0, salary: 400 });
-  g = apply(g, { type: "person", id: 0, action: "昇進" });
+  g = apply(g, {
+    type: "group",
+    index: 0,
+    group: { name: "経営企画部", division: false, children: [], manager: 0 },
+  });
   assert.equal(briefing(g)[0].mood, "happy");
   assert.deepEqual(briefing(g)[0].article.people, [0]);
   advance(g);
   assert.equal(briefing(g)[0].mood, "serious");
-  assert.ok(!briefing(g).some((r) => r.article?.key.startsWith("promotion:")));
+  assert.ok(!briefing(g).some((r) => r.article?.key.startsWith("manager:")));
   advance(g);
   assert.equal(briefing(g)[0].mood, "worried");
   delete g.news;

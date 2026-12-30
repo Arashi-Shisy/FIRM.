@@ -9,9 +9,13 @@ test("人事発令は本人と自社に紐づき、他社視点では非公開�
   const hired = apply(initial, { type: "hire", id: 48, salary: 20, job: 2 });
   assert.equal(initial.news.length, 1);
   assert.equal(hired.news[0].companies.length, 2);
-  const promoted = apply(hired, { type: "person", id: 48, action: "昇進" });
+  const promoted = apply(hired, {
+    type: "group",
+    index: 0,
+    group: { name: "営業部", division: false, children: [], manager: 48 },
+  });
   const article = promoted.news[0];
-  assert.match(article.title, /昇進/);
+  assert.match(article.title, /営業部の管理職に就任/);
   assert.deepEqual(article.people, [48]);
   assert.equal(article.internal, promoted.companies.length);
   assert.equal(

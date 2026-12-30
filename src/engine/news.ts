@@ -249,21 +249,6 @@ export function commandNews(prev: Game, g: Game, c: Command) {
       : prev.economy.profiles[c.id].employer;
     if (former != null) personnel(g, add, c.id, former, me, "転職");
   }
-  if (c.type === "person" && c.action === "昇進") {
-    const rank = g.economy.profiles[c.id].rank,
-      old = prev.economy.profiles[c.id].rank;
-    if (rank > old)
-      add({
-        key: "promotion:" + c.id + ":" + rank,
-        section: "人事",
-        companies,
-        internal,
-        people: [c.id],
-        title: g.people[c.id].name + "、等級" + rank + "に昇進",
-        body:
-          name + "の人事発令。等級が" + old + "から" + rank + "に上がった。",
-      });
-  }
   if (c.type === "group" && c.group.manager != null) {
     const id = c.group.manager,
       old = (prev.economy.firms[me]?.business?.groups ?? prev.economy.groups)[

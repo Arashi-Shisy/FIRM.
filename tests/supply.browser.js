@@ -41,6 +41,7 @@ try {
   await click("確定");
   await click("人事・採用");
   await click("表示列");
+  assert.equal(await p.getByLabel("等級", { exact: true }).count(), 0);
   await p.getByLabel("管理能力", { exact: true }).check();
   await p.keyboard.press("Escape");
   await click("組織");
@@ -368,6 +369,18 @@ try {
   await click("人事・採用");
   await click("従業員");
   await click("人事");
+  assert.equal(
+    await p.getByRole("button", { name: "昇進", exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await p.getByRole("button", { name: "降格", exact: true }).count(),
+    0,
+  );
+  assert.doesNotMatch(
+    await p.innerText("dialog"),
+    /人物プロフィール[^\n]*等級/,
+  );
   await click("評価");
   await click("昇給");
   await click("×");

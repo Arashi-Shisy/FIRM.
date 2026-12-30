@@ -23,17 +23,17 @@ function story(a: Article): Brief {
     ["failed", "loss"].includes(kind) || (own && a.title.endsWith("赤字転落"));
   const good =
     own &&
-    (["ipo", "launch", "sales", "rank", "promotion", "improve"].includes(
-      kind,
-    ) ||
+    ([
+      "ipo",
+      "launch",
+      "sales",
+      "rank",
+      "promotion",
+      "manager",
+      "improve",
+    ].includes(kind) ||
       a.title.endsWith("黒字転換"));
-  const mood = bad
-    ? "worried"
-    : good
-      ? "happy"
-      : own && kind === "manager"
-        ? "normal"
-        : "serious";
+  const mood = bad ? "worried" : good ? "happy" : "serious";
   const label = own
     ? a.section
     : partner

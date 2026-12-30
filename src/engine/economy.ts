@@ -79,7 +79,6 @@ function profile(g: Game, employer: number | null) {
     loyalty: 55,
     satisfaction: 75,
     knowledge: talent(),
-    rank: 1,
     experience: 0,
     employer,
     job: random(g, 6),
