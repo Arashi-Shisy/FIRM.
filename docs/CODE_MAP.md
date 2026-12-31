@@ -6,6 +6,7 @@
 |---|---|---|---|---|
 | 世界生成・規模・命名 | `catalog.ts` world、`generation.ts`、`industries.ts`、`economy.ts` initialize、`naming.ts`、`namingDictionary.ts`、`personNaming.ts`、`personNameDictionary.ts` | `World.tsx` | `game.test.js`、`naming.test.js`、`person-naming.test.js`、`world.sim.js` | [自律経済](WORLD_SIMULATION.md) |
 | 週送り・NPC経営 | `week.ts` advance、`business.ts` operate、`management.ts` decide、`workforce.ts` quarterly、`startups.ts` | `World.tsx`、`CompanyLink`（Connections.tsx） | `management.test.js`、`workforce.test.js`、`world.sim.js` | [会社モデル](COMPANY_MODEL.md)、[自律経済](WORLD_SIMULATION.md) |
+| 実績に基づく企業規模・沿革 | `companySize.ts`（測定・四半期判定）、`business.ts` 決算 | `World.tsx`、`Connections.tsx` | `company-size.test.js`、`stocks.browser.js` | [企業規模](GAME_GUIDE.md#世界の規模と市場) |
 | ユニット・組織・人事 | `commands.ts` apply/assign、`careers.ts`、`economy.ts` leadership、`executives.ts` | `Management.tsx`、`Units.tsx`、`Personnel.tsx` | `enterprise.test.js`、`executives.test.js`、`personnel-grade.test.js` | [人事・組織](GAME_GUIDE.md#人事組織) |
 | 採用（中途・新卒・引き抜き） | `recruitment.ts` recruitingRound、`careers.ts`、`workforce.ts` | `Recruitment.tsx`、`Personnel.tsx` | `recruitment.test.js`、`workforce.test.js`、`labor.sim.js` | [採用活動](GAME_GUIDE.md#採用活動) |
 | 開発・技術・製品沿革 | `design.ts`、`operations.ts` execute、`commands.ts`、`lifecycle.ts` | `Management.tsx`、`ProductDetails.tsx`、`ProductLife.tsx` | `development-scale.test.js`、`lifecycle.test.js`、`investment.test.js` | [製品ライフサイクル](PRODUCT_LIFECYCLE.md) |

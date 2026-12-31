@@ -1,3 +1,4 @@
+import { reviewSize, type SizeReview } from "./companySize";
 import { allocateOrders, customer, type Bid } from "./allocation";
 import { tradeViews } from "./portfolio";
 import {
@@ -40,6 +41,7 @@ import { materialFlows, clearMarkets, negotiate, receive } from "./exchange";
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
 export interface Business {
+  sizeReview?: SizeReview;
   direct?: boolean;
   reserve?: number;
   absorbed?: { by: number; week: number };
@@ -1129,5 +1131,16 @@ export function operate(g: Game, week: number) {
       price: f.price,
     });
     if (f.history.length > 52) f.history.shift();
+    if (week >= 0 && week % 13 === 0 && b.failed == null && !business.absorbed)
+      reviewSize(
+        business,
+        week,
+        c.employees.filter(
+          (id) =>
+            !g.economy.profiles[id].retired &&
+            g.economy.profiles[id].executive == null,
+        ).length,
+        f.history,
+      );
   }
 }

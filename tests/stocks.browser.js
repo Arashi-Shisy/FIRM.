@@ -1,4 +1,5 @@
 import { ipoReference } from "../src/engine/stocks.ts";
+import { sizeLabels } from "../src/engine/companySize.ts";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { preview, createServer } from "vite";
@@ -64,9 +65,19 @@ try {
     .first()
     .waitFor();
   await click("企業情報");
+  await p.getByRole("button", { name: "規模▾", exact: true }).waitFor();
   await p
     .getByRole("searchbox", { name: "企業を検索" })
     .fill(g.companies[privateId].name);
+  const companySize =
+    sizeLabels[g.economy.firms[privateId].business.sizeReview.tier];
+  await p.getByText(companySize, { exact: true }).first().waitFor();
+  await click("規模▾");
+  await p.getByLabel("含む文字").fill(companySize);
+  await click("適用");
+  await p.getByRole("button", { name: "規模◆", exact: true }).waitFor();
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: "/tmp/firm-company-size-desktop.png" });
   await click(g.companies[privateId].name);
   await p
     .locator("#security")
@@ -94,6 +105,11 @@ try {
     .waitFor();
   await click("企業実績");
   await p.getByText("公表済みの決算がありません。", { exact: true }).waitFor();
+  await click("企業沿革");
+  await p
+    .getByText(new RegExp("年創業.*" + companySize))
+    .first()
+    .waitFor();
   await click("株式市場");
   await click("上場銘柄");
   await click(g.companies[0].name);

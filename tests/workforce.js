@@ -1,14 +1,20 @@
-﻿import { scale } from "../src/engine/management.ts";
+﻿import { observedSize, sizeLabels } from "../src/engine/companySize.ts";
+import { staffCount } from "../src/engine/economy.ts";
 
 export function workforce(g) {
-  const alive = g.economy.firms.filter((f) => f.book.failed == null);
+  const alive = g.economy.firms
+    .map((f, id) => ({ f, id }))
+    .filter(({ f }) => f.book.failed == null);
   const sizes = {},
     mix = {};
   let vacancies = 0,
     profit = 0;
-  for (const f of alive) {
+  for (const { f, id } of alive) {
     const units = f.business.units;
-    const size = scale(f.plants);
+    const size =
+      sizeLabels[
+        observedSize(g.week - 1, staffCount(g, id), f.business, f.history).tier
+      ];
     sizes[size] = (sizes[size] ?? 0) + 1;
     const kind =
       [1, 2, 3].filter((r) => units.some((u) => u.task?.role === r)).join("") ||

@@ -11,7 +11,8 @@ import { Modal, useGame } from "../components/ui";
 import { roles } from "../engine/catalog";
 import { PersonLink } from "./Personnel";
 
-import { scale } from "../engine/management";
+import { observedSize, sizeLabels } from "../engine/companySize";
+import { staffCount } from "../engine/economy";
 import { ProductDetails, ProductLinks } from "./ProductDetails";
 
 export function CompanyPeople({ id }: { id: number }) {
@@ -80,8 +81,13 @@ export function CompanyHistory({
   return (
     <>
       <p>
-        {f.founded}年創業　{scale(f.plants)}　{operations}　
-        {b.management?.specialty}
+        {f.founded}年創業　
+        {f.book.failed != null || b.absorbed
+          ? "事業停止"
+          : sizeLabels[
+              observedSize(g.week - 1, staffCount(g, id), b, f.history).tier
+            ]}
+        　{operations}　{b.management?.specialty}
       </p>
       <p>
         {b.absorbed

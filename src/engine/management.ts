@@ -42,6 +42,7 @@ export interface Management extends Workforce {
     people?: number[];
   }[];
 }
+// Initial-world legacy allocation bands (not the current company classification).
 export const scale = (plants: number) =>
   plants >= 12
     ? "大企業"
@@ -784,7 +785,8 @@ function reviewYear(
 
   const prior = f.ceo.strategy,
     profit = f.history.reduce((v, h) => v + h.profit, 0);
-  // Scale follows sustained performance, never adds cash, people or machines.
+  // Preserve the legacy operating size parameter for contract limits and
+  // pay calibration. The displayed size and its history use companySize.ts.
   const next = f.plants === 1 ? 2 : f.plants < 6 ? 6 : f.plants < 12 ? 12 : 0;
   if (
     g.worldSize &&
@@ -795,13 +797,6 @@ function reviewYear(
     f.history.length === 52
   ) {
     f.plants = info.plants = next;
-    record(
-      "事業拡大により" +
-        scale(next) +
-        "へ成長。従業員" +
-        c.employees.length +
-        "名",
-    );
   }
   const best = f.products.slice().sort((a, b) => f.sold[b] - f.sold[a])[0];
   if (best != null && f.sold[best]) m.specialty = field(g.items[best]);

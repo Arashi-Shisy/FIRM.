@@ -14,7 +14,7 @@ import {
 import { gameDate } from "./display";
 import { Assets } from "./Investments";
 import { useView } from "../components/navigation";
-import { scale } from "../engine/management";
+import { observedSize, sizeLabels } from "../engine/companySize";
 import { RelatedNews } from "./News";
 import { CompanyPeople, Executive, CompanyHistory } from "./Connections";
 import { ProductLinks } from "./ProductDetails";
@@ -56,6 +56,14 @@ export function World() {
     v,
     min,
   ]);
+  const size = (i: number) => {
+    const firm = e.firms[i];
+    if (firm.business?.absorbed || firm.book.failed != null) return "事業停止";
+    return sizeLabels[
+      observedSize(g.week - 1, staffCount(g, i), firm.business, firm.history)
+        .tier
+    ];
+  };
   const f = e.firms[id],
     name = g.companies[id]?.name ?? g.name;
   const active = stocks.filter(
@@ -388,7 +396,7 @@ export function World() {
                     g.companies[i].name,
                     c.ceo.name,
                     c.ceo.strategy,
-                    scale(c.plants),
+                    size(i),
                     e.firms[i]?.business?.absorbed
                       ? "吸収合併済"
                       : stocks[i].listed
@@ -413,6 +421,7 @@ export function World() {
                       : "未上場",
                   c.ceo.name,
                   c.founded,
+                  size(i),
                   staffCount(g, i),
                   c.tech,
                   c.book.equipment.length,
@@ -420,7 +429,7 @@ export function World() {
                   stocks[i].listed ? stocks[i].report?.equity : undefined,
                   stocks[i].listed ? stocks[i].report?.week : undefined,
                 ]}
-                titles="企業 上場区分 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
+                titles="企業 上場区分 経営者 創業年 規模 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
                 row={(c, i) => {
                   const r = stocks[i].listed ? stocks[i].report : undefined;
                   return [
@@ -432,6 +441,9 @@ export function World() {
                         : "未上場",
                     c.ceo.name,
                     c.founded,
+                    <span title="直近の四半期末評価（在籍従業員・稼働ユニット・実績売上）。初回評価前は現況。">
+                      {size(i)}
+                    </span>,
                     staffCount(g, i),
                     <span title="企業固有の指標。実績による技術蓄積は企業名→人材・製品">
                       {c.tech}
@@ -455,7 +467,7 @@ export function World() {
         <>
           <p>
             経営者 <Executive id={id} />（{f.ceo.age}歳）　{f.ceo.strategy}　
-            {scale(f.plants)}　{g.companies[id].channel}{" "}
+            {size(id)}　{g.companies[id].channel}{" "}
             {distributionFormat(g.items, g.companies[id])}　
             {f.business?.management?.specialty}
           </p>
