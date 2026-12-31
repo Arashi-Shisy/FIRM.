@@ -45,6 +45,7 @@ export interface Book {
   running?: number;
   stock: Record<number, [number, number]>;
   failed?: number;
+  closed?: boolean;
 }
 const zeros = (): number[] => Array(A.Count).fill(0);
 export function openBook(
@@ -268,12 +269,12 @@ export function closeBook(b: Book, week: number, weeklyLimit = 104) {
   post(b, A.Tax, A.Cash, tax);
   return finish(b, week, weeklyLimit);
 }
-// A failed company still clears the final week's credit trades. No new operating expenses.
+// Settle final credit trades and later receipts (e.g. dividends) without restarting operations.
 export function windDown(b: Book, week: number, weeklyLimit = 104) {
   if (
     b.failed == null ||
     b.failed >= week ||
-    !(b.balance[A.Receivable] || b.balance[A.Payable])
+    !(b.balance[A.Receivable] || b.balance[A.Payable] || b.delta.some(Boolean))
   )
     return;
   settle(b);

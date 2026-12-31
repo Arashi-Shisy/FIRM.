@@ -1,3 +1,4 @@
+import { closeVoluntarily } from "./closure";
 import { recruitingRound } from "./recruitment";
 import { staffSnapshot, weeklyNews } from "./news";
 import { cashPlan, earnings } from "./accounting";
@@ -8,6 +9,8 @@ import { incorporate } from "./startups";
 import { reviewExecutives } from "./executives";
 export function advance(g: Game) {
   if (g.book?.failed) throw Error("倒産した会社です");
+  for (const [id, f] of g.economy.firms.entries())
+    if (f.business?.management?.entry?.closing) closeVoluntarily(g, id);
   incorporate(g);
   const { wages, interest } = cashPlan(g);
   const active = g.units.filter((u) => u.task && u.ids.length);

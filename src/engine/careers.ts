@@ -337,6 +337,8 @@ export function careers(g: Game) {
     )
       continue;
     const job = opening.role;
+    const premium =
+      f.business!.management?.entry?.reason === "人材不足" ? 1 : 0;
     const score = (id: number) =>
       g.people[id].skills[job] +
       (e.profiles[id].preference === job ? 20 : 0) -
@@ -350,6 +352,7 @@ export function careers(g: Game) {
         minimum(g, j, job, company) >
         e.wage +
           Number((f.history.at(-1)?.profit ?? 0) > 0) +
+          premium +
           Number(job === e.profiles[j].preference)
       )
         continue;
@@ -359,6 +362,7 @@ export function careers(g: Game) {
     const offer =
       e.wage +
       Number((f.history.at(-1)?.profit ?? 0) > 0) +
+      premium +
       Number(job === e.profiles[id].preference);
     if (offer >= minimum(g, id, job, company)) {
       join(g, id, offer, job, company);
@@ -389,7 +393,14 @@ export function careers(g: Game) {
   for (const [id, p] of e.profiles.entries()) {
     const person = g.people[id];
     if (p.employer != null && e.firms[p.employer].book.failed != null) {
-      log(g, id, g.companies[p.employer].name + " 倒産に伴い離職");
+      log(
+        g,
+        id,
+        g.companies[p.employer].name +
+          (e.firms[p.employer].book.closed
+            ? " 自主廃業に伴い離職"
+            : " 倒産に伴い離職"),
+      );
       leaveFirm(g, id, p.employer);
       p.employer = null;
     }

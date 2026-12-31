@@ -272,7 +272,7 @@ export function redeploy(c: Company, free = unassigned(c)) {
   }
 }
 
-export function staffPlan(c: Company, tight: boolean) {
+export function staffPlan(c: Company, tight: boolean, suspend = false) {
   const g = c.state,
     m = g.economy.firms[c.id].business!.management!;
   for (const u of g.units) {
@@ -315,7 +315,7 @@ export function staffPlan(c: Company, tight: boolean) {
   const idle: Record<number, number> = {};
   for (const i of unassigned(c)) {
     const since = m.idleSince?.[i] ?? g.week;
-    if (g.week - since < (tight ? 13 : 26)) {
+    if (!suspend && g.week - since < (tight ? 13 : 26)) {
       idle[i] = since;
       continue;
     }

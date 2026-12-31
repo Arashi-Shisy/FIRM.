@@ -447,12 +447,12 @@ export function weeklyNews(g: Game, staff: Int32Array) {
         key: "failed:" + id,
         section: "企業",
         companies,
-        title: name + "、資金不足で倒産",
+        title: name + (book.closed ? "、自主廃業" : "、資金不足で倒産"),
         body:
           name +
           "は第" +
           week +
-          "週に倒産した。" +
+          (book.closed ? "週に再建を断念し自主廃業した。" : "週に倒産した。") +
           (x.listed ? "株式の売買は停止された。" : ""),
         importance: 3,
       });

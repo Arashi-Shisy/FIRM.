@@ -76,25 +76,35 @@ export function CompanyHistory({
   const events = [...(b.management?.events ?? [])];
   events.push(...(g.economy.exchange![id].capitalHistory ?? []));
   events.sort((a, b) => a.week - b.week);
-  if (f.book.failed != null && !b.absorbed)
+  if (f.book.failed != null && !b.absorbed && !f.book.closed)
     events.push({ week: f.book.failed, text: "資金不足で倒産" });
   return (
     <>
       <p>
         {f.founded}年創業　
         {f.book.failed != null || b.absorbed
-          ? "事業停止"
+          ? f.book.closed
+            ? "自主廃業"
+            : "事業停止"
           : sizeLabels[
               observedSize(g.week - 1, staffCount(g, id), b, f.history).tier
             ]}
         　{operations}　{b.management?.specialty}
+        {f.book.failed == null && b.management?.entry && (
+          <>
+            　{b.management.entry.rebuilding ? "再建中・" : ""}
+            {b.management.entry.stage} {b.management.entry.reason}
+          </>
+        )}
       </p>
       <p>
         {b.absorbed
           ? "吸収合併済み"
           : f.book.failed == null
             ? "現在の取扱品目"
-            : "倒産時の取扱品目"}
+            : f.book.closed
+              ? "廃業時の取扱品目"
+              : "倒産時の取扱品目"}
         　{goods.map((i) => g.items[i].name).join("・") || "なし"}
       </p>
       {showExecutives && <ExecutiveHistory id={id} />}

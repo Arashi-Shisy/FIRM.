@@ -1,7 +1,9 @@
 import { lines } from "./portfolio";
 import { openBook } from "./accounting";
-import { materials, field } from "./catalog";
+import { candidates, choosePlan } from "./entryPlan";
+import { field } from "./catalog";
 import { invalidateIndex } from "./indexes";
+import { catalogue } from "./business";
 import { firm } from "./economy";
 import type { Game, Item } from "./types";
 
@@ -17,41 +19,62 @@ export function incorporate(g: Game) {
     p.founder &&
     p.management + p.knowledge + p.sense >= 205 &&
     !incorporated.has(id) &&
+    p.executive == null &&
     !p.retired &&
     p.employer == null &&
     !g.people[id].hired
       ? [id]
       : [],
   );
-  // A founder needs a viable margin and unmet orders. Evaluate demand over the quarter.
-  const opportunities = e.markets
-    .flatMap((m) => {
-      if (!m || g.items[m.id].mat) return [];
-      const rows = m.quantities?.slice(-13) ?? [];
-      const gap = rows.reduce((n, [, d, s]) => n + d - s, 0) / 13;
-      const cost = materials(g.items[m.id]).reduce(
-        (v, a) => v + a.count * e.markets[a.id].average,
-        0,
-      );
-      return gap >= 5 && (m.average - cost) * Math.min(8, gap) > 4 * e.wage
-        ? [{ id: m.id, gap }]
-        : [];
-    })
-    .sort((a, b) => b.gap - a.gap);
-  const count = Math.min(
-    founders.length,
-    Math.ceil(opportunities.length / 12),
+  if (!founders.length) return;
+  const capital = 1000;
+  const options = candidates(
+    {
+      ...g,
+      items: catalogue(g),
+      technology: undefined,
+      publicity: undefined,
+      brand: 0,
+      cash: capital,
+      name: "",
+    },
+    capital,
+  );
+  const selected = [];
+  let available = e.profiles.filter(
+    (p, i) =>
+      !p.retired &&
+      !p.founder &&
+      p.executive == null &&
+      p.employer == null &&
+      !g.people[i].hired,
+  ).length;
+  const limit = Math.min(
+    Math.ceil(options.length / 12),
     Math.max(1, Math.floor(home / 60)),
   );
-  if (!count) return;
-  shiftHome(g, count);
-  for (const id of founders.slice(0, count)) {
+  const taken = new Set<number>();
+  for (const id of founders) {
+    if (selected.length >= limit) break;
+    const plan = choosePlan(
+      g,
+      options.filter((o) => !taken.has(o.item) && o.roles.length <= available),
+      id,
+    );
+    if (!plan) break;
+    selected.push({ id, plan });
+    available -= plan.roles.length;
+    taken.add(plan.item);
+  }
+  if (!selected.length) return;
+  shiftHome(g, selected.length);
+  for (const { id, plan } of selected) {
     const p = e.profiles[id],
       i = g.companies.length;
     let name = p.founder;
     while (name === g.name || g.companies.some((c) => c.name === name))
       name += "新社";
-    const specialty = field(g.items[opportunities[i - home].id]);
+    const specialty = field(g.items[plan.item]);
     p.career.push("第" + g.week + "週 " + name + " 創業");
     g.companies.push({ name, plants: 1, rate: 100, makes: [], buys: [] });
     const f = firm(g, i);
@@ -64,8 +87,8 @@ export function incorporate(g: Game) {
       person: id,
     });
     p.executive = i;
-    f.book = openBook(1000, 0);
-    f.assets = 1000;
+    f.book = openBook(capital, 0);
+    f.assets = capital;
     f.debt = 0;
     f.business = {
       units: [],
@@ -76,7 +99,20 @@ export function incorporate(g: Game) {
       management: {
         specialty,
         founder: id,
-        events: [{ week: g.week, text: "創業。代表は" + f.ceo.name }],
+        entry: { plan, stage: "準備", since: g.week, stalled: 0, attempts: 0 },
+        events: [
+          {
+            week: g.week,
+            text:
+              "創業。代表は" +
+              f.ceo.name +
+              "。" +
+              g.items[plan.item].name +
+              "の" +
+              plan.mode +
+              "を計画",
+          },
+        ],
       },
     };
     e.firms.push(f);

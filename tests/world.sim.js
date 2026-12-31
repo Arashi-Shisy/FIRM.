@@ -1,3 +1,4 @@
+import { cohort } from "./cohort.js";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import { workforce } from "./workforce.js";
 import assert from "node:assert/strict";
@@ -143,11 +144,15 @@ try {
         blocked: 0,
         lines: 0,
       };
+      const first = new Map();
       const started = performance.now();
       for (let i = 0; i < weeks; i++) {
         Object.assign(context, { phase: "weekly audit", week: g.week });
         advance(g);
         audit(g, context);
+        for (const f of g.economy.firms.slice(companies))
+          if (!first.has(f) && f.history.at(-1)?.sales > 0)
+            first.set(f, g.week - f.foundedWeek);
         const now = new Set();
         for (const t of g.economy.trades)
           if (t.week === g.week - 1 && t.qty && !t.contractId)
@@ -206,7 +211,12 @@ try {
         generated,
         average,
         founded: firms.length - companies,
-        failed: firms.filter((f) => f.book.failed != null).length,
+        cohort: cohort(g, companies, first),
+        closed: firms.filter((f) => f.book.closed).length,
+        failed: firms.filter(
+          (f) =>
+            f.book.failed != null && !f.book.closed && !f.business.absorbed,
+        ).length,
         entries: count("市場に参入"),
         exits: count("市場から撤退"),
         policy: count("経営方針"),

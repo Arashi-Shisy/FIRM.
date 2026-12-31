@@ -1,3 +1,4 @@
+import { recordEntry } from "./entry";
 import { reviewSize, type SizeReview } from "./companySize";
 import { allocateOrders, customer, type Bid } from "./allocation";
 import { tradeViews } from "./portfolio";
@@ -72,7 +73,7 @@ export function categoryOf(c: Company, id: number) {
   const x = c.state.items[id];
   return x.own ? indexFor(c.state).categories.get(x.category!)! : id;
 }
-function catalogue(g: Game) {
+export function catalogue(g: Game) {
   return g.items
     .filter((p) => !p.own)
     .map(
@@ -1096,6 +1097,7 @@ export function operate(g: Game, week: number) {
     if (a === g) continue;
     const f = g.economy.firms[c.id],
       business = f.business!;
+    if (week > 0) recordEntry(business.management, week, result.sales);
     if (week > 0 && c.controller === "policy")
       observe(c, contracts.budgets, contracts.byCompany[c.id]);
     if (week > 0) {

@@ -156,15 +156,22 @@ export function internalDeal(
     )
   )
     throw Error("契約の重複・調達担当・数量を確認してください");
-  const row = units
+  const rows = units
     .flatMap((u) => (u.ids.length ? lines(u.task) : []))
-    .find(
+    .filter(
       (r) =>
         r.item === item &&
         r.buy &&
         r.count >= count &&
         !g.economy.contracts.some((d) => d.id === r.contractId && live(d)),
     );
+  // The group proposal may already have a route on another desk for this item.
+  const row =
+    rows.find((r) => [r.company, ...(r.backups ?? [])].includes(seller)) ??
+    rows.find(
+      (r) => [r.company, ...(r.backups ?? [])].filter((i) => i >= 0).length < 3,
+    ) ??
+    rows[0];
   if (row && ![row.company, ...(row.backups ?? [])].includes(seller)) {
     const peers = [row.company, ...(row.backups ?? [])].filter((i) => i >= 0);
     if (peers.length >= 3) throw Error("調達の取引先枠が不足しています");

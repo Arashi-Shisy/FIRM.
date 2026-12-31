@@ -1,3 +1,4 @@
+import { enter, type Entry } from "./entry";
 import { lines, pack } from "./portfolio";
 import { tradePoints, isTrade } from "./types";
 import {
@@ -34,6 +35,7 @@ import type { Task } from "./types";
 export interface Management extends Workforce {
   specialty: string;
   founder?: number;
+  entry?: Entry;
   project?: { market: number; name: string };
   events: {
     week: number;
@@ -549,6 +551,7 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     specialty: first == null ? "新興" : field(g.items[first]),
     events: [],
   });
+  if (enter(c, m)) return;
   function record(text: string, market?: number, sku?: number) {
     m.events.push({
       week,

@@ -1,0 +1,238 @@
+import { internalDeal } from "../src/engine/contracts.ts";
+import { statements, windDown } from "../src/engine/accounting.ts";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { world, advance, restore } from "../src/engine/index.ts";
+import { A, openBook, post } from "../src/engine/accounting.ts";
+import { join } from "../src/engine/careers.ts";
+import { closeVoluntarily } from "../src/engine/closure.ts";
+import { candidates } from "../src/engine/entryPlan.ts";
+import { finance } from "../src/engine/groupControl.ts";
+import { incorporate } from "../src/engine/startups.ts";
+import { firmState } from "../src/engine/business.ts";
+import { install, retail } from "../src/engine/facilities.ts";
+
+function startup() {
+  const g = world("本社", 42, "test", { companies: 20 });
+  g.week = 65;
+  Object.assign(g.economy.profiles[0], {
+    founder: "独立社",
+    management: 80,
+    knowledge: 75,
+    sense: 72,
+  });
+  incorporate(g);
+  const f = g.economy.firms[20];
+  assert.ok(f);
+  return { g, f, m: f.business.management, x: g.economy.exchange[20] };
+}
+
+test("創業予算の範囲で調達・設備・人員・開発期間を確保し、実在の従業員と初売上を保存再現", () => {
+  const { g, f, m } = startup();
+  const p = m.entry.plan,
+    b = p.budget;
+  assert.equal(
+    b.total,
+    b.plant + b.hiring + b.development + b.purchases + b.wages + b.reserve,
+  );
+  assert.ok(b.total <= 1000 && p.profit > 0 && p.volume > 0);
+  assert.ok(p.sources.every((s) => g.economy.firms[s.company]));
+  assert.equal(candidates(g, 1).length, 0);
+  assert.ok(
+    candidates(g, 1000).some(
+      (o) => o.mode === "製品製造" && o.budget.development > 0,
+    ),
+  );
+  advance(g);
+  assert.ok(f.business.units.some((u) => u.vacancy));
+  assert.equal(f.history[0].sales, 0);
+  const loaded = restore(JSON.parse(JSON.stringify(g)));
+  for (let n = 0; n < 30 && !m.entry.firstSale; n++) {
+    advance(g);
+    advance(loaded);
+  }
+  assert.ok(m.entry.firstSale);
+  assert.ok(f.history.some((h) => h.week === m.entry.firstSale && h.sales > 0));
+  assert.equal(m.events.filter((r) => r.text.includes("初売上")).length, 1);
+  assert.ok(
+    f.business.units.some((u) =>
+      u.ids.some((i) => g.economy.profiles[i].employer === 20),
+    ),
+  );
+  assert.deepEqual(loaded.economy.firms[20].book, f.book);
+  assert.deepEqual(loaded.economy.firms[20].business.management.entry, m.entry);
+  assert.equal(loaded.seed, g.seed);
+});
+
+test("旧セーブの無人企業は現在の条件で再建し、過去の初売上を作らない", () => {
+  const { g, m } = startup();
+  delete m.entry;
+  g.week = 130;
+  const saved = restore(JSON.parse(JSON.stringify(g)));
+  const f = saved.economy.firms[20];
+  assert.equal(f.business.management.entry, undefined);
+  advance(saved);
+  const a = f.business.management.entry;
+  assert.ok(a.rebuilding && a.plan);
+  assert.equal(a.firstSale, undefined);
+  assert.ok(
+    f.business.management.events.some(
+      (r) => r.week === 130 && r.text.includes("事業転換"),
+    ),
+  );
+});
+
+test("再建を重ねてから自主廃業。社歴とIDを残し創業者は退任、再雇用・再稼働なし", () => {
+  const { g, f, m, x } = startup();
+  f.book = openBook(40, 0);
+  delete m.entry;
+  g.week = 130;
+  while (g.week <= 169) advance(g);
+  assert.equal(f.book.failed, undefined);
+  assert.ok(m.entry.attempts >= 3);
+  while (g.week <= 184) advance(g);
+  assert.ok(f.book.closed);
+  assert.equal(f.book.failed, 183);
+  assert.equal(x.founderCash, 40);
+  assert.equal(g.economy.profiles[0].executive, undefined);
+  assert.match(g.economy.profiles[0].career.at(-1), /自主廃業/);
+  assert.equal(f.business.units.length, 0);
+  assert.equal(f.book.weeks.at(-1)[A.Count], 183);
+  assert.equal(m.entry.stage, "自主廃業");
+  assert.equal(g.book.failed, undefined);
+});
+
+test("存続契約・返済不能・操作対象は清算しない。債務を完済し株主別に現金と投資簿価を精算", () => {
+  const { g, f, m, x } = startup();
+  const id = 20,
+    home = g.companies.length;
+  m.entry.closing = true;
+  assert.equal(closeVoluntarily(g, home), false);
+  g.controlledId = id;
+  assert.equal(closeVoluntarily(g, id), false);
+  g.controlledId = home;
+  const b = f.book;
+  g.economy.contracts.push({ buyer: id, seller: 1, status: "active" });
+  assert.equal(closeVoluntarily(g, id), false);
+  g.economy.contracts.pop();
+  post(b, A.Admin, A.Loan, 1100);
+  assert.equal(closeVoluntarily(g, id), false);
+  assert.equal(b.balance[A.Loan], -1100);
+  post(b, A.Loan, A.Admin, 1100);
+  finance(g, home, id, "loan", 100);
+  post(b, A.Cash, A.Loan, 60);
+  post(b, A.Receivable, A.Cash, 40);
+  post(b, A.Inventory, A.Payable, 20);
+  f.business.inventory[0] = { ...g.items[0], qty: 1, book: 20 };
+  install(firmState(g, id), retail);
+  x.founder = 5;
+  x.holders[home] = { qty: 3, cost: 200, income: 0, realized: 0 };
+  post(g.book, A.Securities, A.Cash, 200);
+  x.funds[0] = 2;
+  const fund = g.economy.investors[0],
+    cash = fund.budget;
+  const person = g.economy.profiles.findIndex(
+    (p, i) =>
+      !p.founder &&
+      p.executive == null &&
+      p.employer == null &&
+      !p.retired &&
+      !g.people[i].hired,
+  );
+  join(g, person, 30, 1, id);
+  assert.ok(closeVoluntarily(g, id));
+  assert.equal(fund.budget - cash, 192);
+  advance(g);
+  assert.ok(b.closed);
+  assert.ok(b.balance.every((v) => v === 0));
+  assert.equal(g.group.loans[0].amount, 0);
+  assert.equal(g.economy.profiles[person].employer, null);
+  assert.equal(x.holders[home].qty, 0);
+  assert.equal(x.holders[home].realized, 89);
+  assert.equal(x.founderCash, 483);
+  assert.equal(f.business.inventory[0].qty, 0);
+  assert.equal(b.equipment.length, 0);
+});
+
+test("製造は先に開発担当を募集し、実費で完成してから設備と仕入を用意する", () => {
+  const { g, f, m } = startup();
+  const p = candidates(g, 1000).find((o) => o.mode === "製品製造");
+  m.entry.plan = p;
+  advance(g);
+  assert.equal(m.entry.stage, "開発");
+  assert.equal(f.book.equipment.length, 0);
+  assert.ok(f.business.units.some((u) => u.vacancy?.role === 0));
+  for (let n = 0; n < 24 && m.entry.stage === "開発"; n++) advance(g);
+  assert.ok(f.book.weeks.some((r) => r[A.Research] > 0));
+  assert.ok(
+    Object.values(f.business.inventory).some(
+      (x) => x.own && x.category === g.items[p.item].name,
+    ),
+  );
+  assert.equal(f.book.equipment.length, p.equipment.length);
+  assert.deepEqual(
+    g.companies[20].buys,
+    p.sources.map((s) => s.item),
+  );
+  assert.ok(!m.entry.attempts);
+});
+
+test("赤字と13週分の給与不足が重なると縮小するが、単発の赤字で廃業しない", () => {
+  const { g, f, m } = startup();
+  g.week = 78;
+  m.entry.stage = "営業中";
+  f.history = [{ week: 77, sales: 1, profit: -12, price: f.price }];
+  f.book = openBook(100, 0);
+  const person = g.economy.profiles.findIndex(
+    (p, i) =>
+      !p.founder &&
+      p.executive == null &&
+      p.employer == null &&
+      !p.retired &&
+      !g.people[i].hired,
+  );
+  join(g, person, 30, 1, 20);
+  advance(g);
+  assert.equal(m.entry.stage, "休眠");
+  assert.equal(m.entry.reason, "資金不足");
+  assert.equal(m.entry.attempts, 1);
+  assert.equal(f.book.balance[A.Cash], 100);
+  assert.equal(f.book.failed, undefined);
+  assert.equal(g.economy.profiles[person].employer, null);
+});
+
+test("内部契約は同じ品目の先頭が3社で満杯でも、既に相手を担当する別の調達枠を使う", () => {
+  const { g, f } = startup();
+  const purchase = (company, backups, person) => ({
+    role: 6,
+    ids: [person],
+    task: { role: 6, buy: true, item: 5, count: 4, company, backups },
+  });
+  f.business.units = [purchase(1, [2, 3], 1), purchase(4, [5, 6], 2)];
+  const before = structuredClone(f.business.units);
+  const sale = { role: 2, buy: false, item: 5, count: 4, company: 20 };
+  const d = internalDeal(g, 4, 20, sale, 5, 30, 3, 13);
+  assert.equal(d.seller, 4);
+  assert.equal(d.buyer, 20);
+  assert.equal(sale.contractId, d.id);
+  assert.deepEqual(f.business.units, before);
+  assert.throws(
+    () =>
+      internalDeal(g, 7, 20, { ...sale, contractId: undefined }, 5, 30, 3, 13),
+    /取引先枠/,
+  );
+  assert.deepEqual(f.business.units, before);
+});
+
+test("倒産後に株主として受け取った入金を決算し、休止中の費用や重複計上は発生しない", () => {
+  const b = openBook(0, 20);
+  b.failed = 32;
+  post(b, A.Cash, A.Income, 7);
+  windDown(b, 35);
+  windDown(b, 36);
+  assert.equal(b.weeks.length, 1);
+  assert.equal(b.balance[A.Cash], 7);
+  assert.equal(b.balance[A.Loan], -20);
+  assert.equal(b.failed, 32);
+  assert.doesNotThrow(() => statements(b, 13));
+});

@@ -2,6 +2,7 @@
 
 ここは計測履歴。現行仕様・合格条件は [実装索引](../CODE_MAP.md) と [テストガイド](../TESTING.md) を参照する。異なる環境やコミットの処理時間は直接比較しない。
 
+- [NPC創業・初売上・再建と自主廃業](npc-lifecycle.md)
 - [グループ経営と再編](group-execution.md)
 - [企業規模の実績判定](company-size.md)
 - [成長投資と画面操作性](growth-policy.md)

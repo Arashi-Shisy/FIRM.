@@ -104,7 +104,11 @@ export function reviewExecutives(g: Game) {
       e.retirees = (e.retirees ?? 0) + 1;
     }
     p.career.push(
-      "第" + week + "週 " + g.companies[i].name + " 倒産により代表退任",
+      "第" +
+        week +
+        "週 " +
+        g.companies[i].name +
+        (f.book.closed ? " 自主廃業により代表退任" : " 倒産により代表退任"),
     );
   }
   if (week < 1 || week % 52) return;

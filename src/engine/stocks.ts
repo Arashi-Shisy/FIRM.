@@ -357,7 +357,7 @@ export function distribute(g: Game, id: number, amount: number) {
   milestone(x, g.week, "配当 " + amount + "万円");
   sync(g, id);
 }
-function sellHolding(b: Book, h: Holding, qty: number, amount: number) {
+export function sellHolding(b: Book, h: Holding, qty: number, amount: number) {
   const basis = Math.round((h.cost * qty) / h.qty);
   post(b, A.Cash, A.Securities, basis);
   if (amount >= basis) post(b, A.Cash, A.Gain, amount - basis);

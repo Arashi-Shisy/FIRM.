@@ -58,6 +58,7 @@ export function World() {
   ]);
   const size = (i: number) => {
     const firm = e.firms[i];
+    if (firm.book.closed) return "自主廃業";
     if (firm.business?.absorbed || firm.book.failed != null) return "事業停止";
     return sizeLabels[
       observedSize(g.week - 1, staffCount(g, i), firm.business, firm.history)
