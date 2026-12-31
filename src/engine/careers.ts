@@ -1,3 +1,4 @@
+import { lines } from "./portfolio";
 import { openingsByLoss, recruiting } from "./workforce";
 import { isTrade } from "./types";
 import { fame } from "./publicity";
@@ -84,7 +85,11 @@ function log(g: Game, id: number, event: string) {
 }
 export function syncStaff(u: Unit) {
   if (!u.ids.length) {
-    if (isTrade(u.task) && u.task.contractId) u.vacancy = u.task;
+    if (
+      isTrade(u.task) &&
+      (u.task.more?.length || lines(u.task).some((t) => t.contractId))
+    )
+      u.vacancy = u.task;
     u.task = null;
     u.status = "人員不足";
   } else if (isTrade(u.vacancy) && u.vacancy.role === u.role) {

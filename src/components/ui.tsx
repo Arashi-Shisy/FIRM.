@@ -78,6 +78,7 @@ export type Popup = {
     | "load"
     | "cloud";
   index?: number;
+  line?: number;
   parent?: number;
   step?: Step;
   recruitTarget?: number;

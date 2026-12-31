@@ -1,3 +1,4 @@
+import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { gameDate } from "./display";
 import { sharePrice } from "../engine/stocks";
@@ -215,6 +216,17 @@ export function UnitLink({
             </div>
             <div className="tabs">
               {action("team", "編成")}
+              {isTrade(t) && t.contractId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    show(false);
+                    open({ kind: "task", index, line: lines(t).length });
+                  }}
+                >
+                  品目管理
+                </button>
+              )}
               {isTrade(t) && t.contractId ? (
                 <button
                   type="button"

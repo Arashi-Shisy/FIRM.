@@ -19,6 +19,9 @@ function simulate(
   const bulk = g.companies.length === 500;
   const start = g.cash,
     lines = Math.ceil(volume / 8);
+  let inventorySum = 0,
+    weeksRun = 0,
+    costOfSales = 0;
   let quantity = 0,
     peak = 0;
   function stores(item) {
@@ -138,6 +141,9 @@ function simulate(
     low = Math.min(low, g.cash);
     advance(g);
     const b = g.book.balance;
+    inventorySum += b[A.Inventory];
+    weeksRun++;
+    costOfSales += g.book.weeks.at(-1)[A.Cost];
     capital = Math.max(
       capital,
       -b[A.Capital] - b[A.Retained] - b[A.Loan] - b[A.Cash],
@@ -183,6 +189,7 @@ function simulate(
     quantity,
     peak,
     inventory: g.book.balance[A.Inventory],
+    turnover: inventorySum ? (costOfSales * weeksRun) / inventorySum : null,
     salesTotal,
     wages: g.history.reduce((n, r) => n + r.wages, 0),
     shortage,

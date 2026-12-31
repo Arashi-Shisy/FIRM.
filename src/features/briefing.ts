@@ -1,3 +1,4 @@
+import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import type { Destination } from "../components/navigation";
 import type { Game } from "../engine/types";
@@ -176,8 +177,8 @@ export function briefing(g: Game): Brief[] {
     if (d.owner !== g.companies.length) return false;
     if (d.status === "expired") return d.end === g.week - 1;
     if (d.status !== "counter" && d.status !== "rejected") return false;
-    const u = g.units.find(
-      (u) => isTrade(u.task) && u.task.contractId === d.id,
+    const u = g.units.find((u) =>
+      lines(u.task).some((r) => r.contractId === d.id),
     );
     const status = d.status === "counter" ? "対案あり" : d.reason;
     return (

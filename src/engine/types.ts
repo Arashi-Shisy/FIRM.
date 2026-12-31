@@ -50,6 +50,8 @@ export type Task = { label: string; item?: number } & (
       buy: boolean;
       count: number;
       contractId?: number;
+      safety?: number | "auto";
+      more?: Trade[];
       backups?: number[];
       priceLimit?: number;
       review?: number;
@@ -77,8 +79,10 @@ export interface Unit {
   ids: number[];
   status?: string;
   managed?: number;
+  usage?: Record<number, number>;
   inbound?: number; // NPC counterparty desk, assigned to one category
   trades?: {
+    item?: number;
     company: number;
     count: number;
     amount: number;

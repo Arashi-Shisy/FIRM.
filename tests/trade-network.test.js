@@ -133,8 +133,13 @@ test("複数契約で資金と需要を予約し、先着スポットと重複�
   assert.equal(p.reservedCash, 24);
   const forecast = cashPlan(g);
   assert.equal(forecast.contractForecast, -6);
-  assert.equal(forecast.spotOut, 4); // only the two non-contracted units
-  assert.equal(forecast.forecast, -10);
+  const price = negotiate(
+    g,
+    { ...g.units[0].task, count: 2 },
+    skill(g, g.units[0]),
+  ).price;
+  assert.equal(forecast.spotOut, 2 * price); // only the two non-contracted units
+  assert.equal(forecast.forecast, -6 - 2 * price);
   assert.equal(purchaseRoom(g, p, 0, 2), 2);
   advance(g);
   const contracts = g.economy.contracts.filter(
@@ -341,8 +346,19 @@ test("管理能力4ptは2社まで。未使用の補完先には負荷なし", (
   const g = desk(restore(initial), { priceLimit: 1 });
   g.people[0].skills[6] = 0;
   advance(g);
-  assert.equal(g.units[0].managed, 4);
-  assert.equal(g.units[0].trades[2].reason, "取引管理能力不足");
+  assert.equal(g.units[0].managed, 0);
+  assert.ok(g.units[0].trades.every((r) => r.reason === "価格条件外"));
+  let mixed = desk(restore(initial), { count: 1, backups: [] });
+  mixed = append(append(mixed, 1), 2);
+  mixed.people[0].skills[6] = 0;
+  advance(mixed);
+  assert.equal(mixed.units[0].managed, 4);
+  assert.equal(
+    Object.values(mixed.units[0].usage).reduce((a, b) => a + b, 0),
+    4,
+  );
+  assert.equal(mixed.units[0].trades.filter((r) => r.count > 0).length, 2);
+  assert.ok(mixed.units[0].trades.some((r) => r.reason === "取引管理能力不足"));
   const h = desk(restore(initial), { count: 1 });
   advance(h);
   assert.equal(h.units[0].managed, 2);
@@ -580,7 +596,12 @@ test("取引先の配置と数量推計を分離し、欠員・契約専任・�
   assert.match(staffingRecord(buyer.staffing), /先方調達/);
 });
 
-import { clearMarkets, materialFlows } from "../src/engine/exchange.ts";
+import { skill } from "../src/engine/catalog.ts";
+import {
+  negotiate,
+  clearMarkets,
+  materialFlows,
+} from "../src/engine/exchange.ts";
 import { indexFor } from "../src/engine/indexes.ts";
 test("総目標100を維持し、約定60と残り40または未達込み50を同じ枠で調達", () => {
   for (const delivered of [60, 50]) {
@@ -777,4 +798,146 @@ test("NPCが自発的に販路を開拓し、実績を基に売り手から商�
       f.business.units.some((u) => u.inbound != null && u.task?.role === 2),
     ),
   );
+});
+
+import { lines } from "../src/engine/portfolio.ts";
+function append(g, item, extra = {}, terms) {
+  const company = offers(g, item, true, 60).find((q) => q.accepted)?.company;
+  return apply(g, {
+    type: "editTask",
+    index: 0,
+    line: lines(g.units[0].task).length,
+    task: {
+      label: "追加",
+      role: 6,
+      item,
+      buy: true,
+      company,
+      count: 2,
+      ...extra,
+    },
+    terms,
+  });
+}
+test("単品の旧割当を残して追加し、品目別に契約・解除・クラウド復元", async () => {
+  const single = desk(restore(initial), {}, true);
+  const g = append(single, 1, { safety: 30 }, { price: 5, term: 13 });
+  assert.equal(lines(single.units[0].task).length, 1);
+  assert.equal(g.units.length, 1);
+  assert.equal(lines(g.units[0].task).length, 2);
+  assert.throws(() => append(g, 1));
+  assert.throws(() => append(g, 2, { safety: -1 }));
+  assert.throws(() => apply(g, { type: "release", index: 0 }));
+  const back = await decode({ state: await encode(g), revision: 1 });
+  assert.deepEqual(back.units[0].task, g.units[0].task);
+  assert.equal(back.seed, g.seed);
+  const id = g.units[0].task.more[0].contractId;
+  const closed = apply(back, { type: "respond", id, action: "close" });
+  assert.deepEqual(closed.units[0].task, single.units[0].task);
+  assert.equal(lines(back.units[0].task).length, 2);
+});
+
+import { allocateOrders, customer } from "../src/engine/allocation.ts";
+test("既存顧客と新規顧客に配分し、同一注文を反転しても既存枠は変わらない", () => {
+  const run = (week, reverse) => {
+    const out = [];
+    function* order(buyer, regular) {
+      const cap = yield {
+        seller: 0,
+        buyer,
+        item: 0,
+        regular,
+        stock: 12,
+        want: 12,
+        score: 10,
+      };
+      out.push([buyer, cap]);
+    }
+    const jobs = [order(1, false), order(2, true)];
+    allocateOrders(reverse ? jobs.reverse() : jobs, week);
+    return out;
+  };
+  assert.deepEqual(run(1, false), [
+    [2, 8],
+    [1, 4],
+  ]);
+  assert.deepEqual(run(1, true), run(1, false));
+  assert.deepEqual(run(5, true), [
+    [1, 4],
+    [2, 8],
+  ]);
+});
+test("安全在庫と週次仕入上限を分離して、余剰・確保済み分を控除", () => {
+  const g = desk(restore(initial), { count: 20, safety: 30 }, 10);
+  pending(g);
+  g.items[0].qty = 30;
+  g.units.push({
+    role: 2,
+    ids: [1],
+    task: { role: 2, buy: false, item: 0, count: 20 },
+  });
+  let p = productionPlan(g);
+  assert.equal(p.needs.get(0), 50);
+  assert.equal(p.orders.get(0), 10);
+  assert.equal(purchaseRoom(g, p, 0, 2), 10);
+  g.items[0].qty = 55;
+  assert.equal(productionPlan(g).orders.get(0), 0);
+  g.units[0].task.safety = "auto";
+  assert.equal(productionPlan(g).safety.get(0), 10);
+});
+
+test("2品目の契約を優先し、残った管理枠で1品目だけをスポット補充する", async () => {
+  let g = desk(restore(initial), { count: 2, backups: [] }, true);
+  pending(g);
+  g = append(g, 1, {}, { price: 5, term: 13 });
+  pending(g);
+  g = append(append(g, 2), 3);
+  g.people[0].skills[6] = 0;
+  const replay = await decode({ state: await encode(g), revision: 1 });
+  for (const state of [g, replay]) {
+    advance(state);
+    const u = state.units[0];
+    assert.equal(u.managed, 4);
+    assert.equal(u.usage[0], 1);
+    assert.equal(u.usage[1], 1);
+    assert.deepEqual(
+      u.trades.filter((r) => r.contract).map((r) => r.item),
+      [0, 1],
+    );
+    assert.equal(u.trades.filter((r) => !r.contract && r.count > 0).length, 1);
+    assert.equal(
+      state.book.balance.reduce((a, b) => a + b, 0),
+      0,
+    );
+  }
+  assert.deepEqual(g.economy.trades, replay.economy.trades);
+  assert.equal(g.seed, replay.seed);
+});
+test("単発・期限外の成約は継続枠にならず、赤字条件では優先を解除", () => {
+  const g = restore(initial);
+  const buyer = 0,
+    seller = 1;
+  const check = (weeks, price = 10) => {
+    g.economy.trades = weeks.map((w) => ({
+      week: g.week - w,
+      item: 0,
+      from: g.companies[seller].name,
+      to: g.companies[buyer].name,
+      qty: 3,
+      amount: 30,
+    }));
+    invalidateIndex(g);
+    g.items[0].cost = 6;
+    return customer(
+      { state: g, id: seller },
+      { state: { book: g.economy.firms[buyer].book }, id: buyer },
+      0,
+      0,
+      price,
+    ).regular;
+  };
+  assert.equal(check([1]), false);
+  assert.equal(check([1, 2, 14]), false);
+  assert.equal(check([1, 2, 13]), true);
+  assert.equal(check([1, 2, 3], 3), false);
 });

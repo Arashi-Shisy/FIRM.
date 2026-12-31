@@ -1,3 +1,4 @@
+import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
 import { MARKET_WEEKS, historyGroups, type HistorySpan } from "./history";
 import { operatingCost, recordUse, retail } from "./facilities";
@@ -172,7 +173,7 @@ function supplier(
     peer?.output.get(item) ??
     (peer
       ? item
-      : (state.units.findLast((u) => {
+      : (tradeViews(state.units).findLast((u) => {
           const t = u.task;
           return (
             t?.role === 1 &&
@@ -213,7 +214,9 @@ function supplier(
   if (
     !peer &&
     sku === item &&
-    state.units.some((u) => u.task?.role === 2 && u.task.item === item)
+    tradeViews(state.units).some(
+      (u) => u.task?.role === 2 && u.task.item === item,
+    )
   ) {
     const receipts = lookup.volumes.get("b/" + company + "/" + item);
     const typical = receipts
@@ -486,7 +489,7 @@ export function materialFlows(
     if (!plan) continue;
     const a = c.state;
     const sales = new Map<number, number>();
-    for (const u of a.units) {
+    for (const u of c.views ?? a.units) {
       if (!u.ids.length || u.role !== 2) continue;
       const id = u.task?.role === 2 ? u.task.item : u.inbound;
       if (id != null && a.items[id]?.mat)

@@ -182,6 +182,83 @@ export function extendIndustry(
     }
 }
 
+// At opening, distribution is an assortment of related categories, not a
+// randomly repeated wholesale SKU. These are starting portfolios, not restrictions
+// on subsequent business decisions. The assignment also determines the required staffing and shop capacity.
+function distribution(
+  items: Item[],
+  firms: Game["companies"],
+  ids: number[],
+  open: number[],
+  preferences: number[],
+) {
+  const retailers = ids.slice(preferences.length);
+  const wholesalers = ids.slice(0, preferences.length);
+  const shops = items.map(() => 0);
+  const wholesale = items.map(() => 0);
+  const makers = items.map(() => 0);
+  for (const c of firms) for (const id of c.makes ?? []) makers[id]++;
+  // Existing mature categories deserve deeper distribution. Use the same
+  // price tiers as consumer demand, without inventing future sales.
+  const target = (id: number) =>
+    Math.max(
+      1,
+      Math.round(
+        (id < 25 ? 4 : 2) *
+          (items[id].price < 25 ? 1.25 : items[id].price >= 60 ? 0.8 : 1),
+      ),
+    );
+  const sector = (id: number) => {
+    const group = field(items[id]);
+    return group === "情報機器" || group === "家電" ? "電器" : group;
+  };
+  function assign(company: number, resale: boolean, preferred?: number) {
+    const c = firms[company];
+    const size = c.plants ?? 1;
+    const assortment = resale
+      ? size >= 6
+        ? Math.min(40, 2 * size + 8)
+        : size >= 2
+          ? 3
+          : 2
+      : size >= 6
+        ? 7
+        : size >= 2
+          ? 4
+          : 3;
+    c.channel = resale ? "卸売" : "小売";
+    const counts = resale ? wholesale : shops;
+    const eligible = resale
+      ? open.filter((id) => shops[id] > 0 && makers[id] > 1)
+      : open;
+    for (let slot = 0; slot < assortment; slot++) {
+      const anchor = c.buys![0];
+      const remaining = eligible.filter((id) => !c.buys!.includes(id));
+      // Specialists keep related goods; larger firms can diversify if the
+      // related category pool is exhausted. Anchor selection is gap-driven.
+      const related =
+        anchor == null
+          ? remaining
+          : remaining.filter((id) => sector(id) === sector(anchor));
+      const pool = related.length ? related : size >= 6 ? remaining : [];
+      if (!pool.length) break;
+      const score = (id: number) =>
+        resale
+          ? Math.min(shops[id], target(id)) / (1 + counts[id]) +
+            (id === preferred ? 0.01 : 0)
+          : target(id) / (1 + counts[id]) + (counts[id] ? 0 : 6);
+      const item = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+      c.buys!.push(item);
+      counts[item]++;
+    }
+  }
+  // Allocate consumer channels first; wholesalers need actual retailers and
+  // multiple potential suppliers at opening. A sole producer can sell directly.
+  // The existing shuffled company order provides variation between seeds.
+  for (const id of retailers) assign(id, false);
+  for (const [i, id] of wholesalers.entries()) assign(id, true, preferences[i]);
+}
+
 export function allocateIndustries(
   items: Item[],
   firms: Game["companies"],
@@ -201,7 +278,6 @@ export function allocateIndustries(
   const wholesale = Math.floor(count * 0.05);
   const channels = open.filter((i) => i !== 24);
   const goods = Array.from({ length: wholesale }, () => pick(channels));
-  const retail = open.filter((id) => !goods.includes(id));
   const load = items.map(() => 0);
   for (const [i, c] of firms.entries()) {
     c.plants =
@@ -268,16 +344,24 @@ export function allocateIndustries(
     c.makes!.push(id);
     c.buys = materials(items[id]).map((m) => m.id);
   }
-  for (let j = makers + suppliers; j < count; j++) {
-    const c = firms[order[j]],
-      k = j - makers - suppliers;
-    c.channel = k < wholesale ? "卸売" : "小売";
-    const id = goods[k % wholesale] ?? pick(weights);
-    c.buys = [id];
-    if (c.channel === "小売") {
-      const second = retail.shift() ?? pick(weights);
-      if (second !== id) c.buys.push(second);
-      if (retail.length > count - j - 1) c.buys.push(retail.shift()!);
-    }
-  }
+  distribution(items, firms, order.slice(makers + suppliers), open, goods);
+}
+
+export function distributionFormat(
+  items: Item[],
+  c: Game["companies"][number],
+) {
+  if (!c.channel) return "";
+  const ids = (c.buys ?? []).filter((id) => items[id] && !items[id].mat);
+  const fields = new Set(ids.map((id) => field(items[id])));
+  if (c.channel === "卸売")
+    return fields.size > 2 || ids.length >= 12 ? "総合商社" : "専門商社";
+  if (
+    ids.length >= 3 &&
+    [...fields].every((k) => ["情報機器", "家電"].includes(k))
+  )
+    return "家電量販店";
+  if (ids.length >= 2 && fields.size === 1 && fields.has("化学"))
+    return "ドラッグストア";
+  return fields.size > 1 ? "総合小売" : "専門店";
 }

@@ -189,15 +189,30 @@ try {
   await sel("term", 13);
   assert.ok(+(await p.inputValue("[name=price]")) > 0);
   await sel("term", 0);
+  await sel("safetyMode", "manual");
+  await p.fill("[name=safety]", "30");
   await p.fill("[name=count]", "3");
   await click("変更を保存");
   await editPurchase();
   assert.equal(await p.inputValue("[name=count]"), "3");
+  assert.equal(await p.inputValue("[name=safety]"), "30");
   assert.equal(await p.inputValue("[name=company]"), supplier);
   assert.equal(await p.inputValue("[name=backup0]"), backup);
   assert.equal(await p.inputValue("[name=priceLimit]"), "100");
   assert.equal(await p.inputValue("[name=item]"), "4");
   assert.equal(await p.inputValue("[name=buy]"), "1");
+  await click("品目追加");
+  const extra = await p.inputValue("[name=item]");
+  assert.notEqual(extra, "4");
+  await click("割り当てる");
+  await editPurchase();
+  assert.match(await p.innerText("dialog"), /全品目共有/);
+  await p.locator("dialog .tabs button[aria-pressed=false]").first().click();
+  assert.equal(await p.inputValue("[name=item]"), extra);
+  await click("この品目を解除");
+  await click("解除する");
+  await editPurchase();
+  assert.equal(await p.inputValue("[name=item]"), "4");
   await click("×");
   for (let text of [
     "製品生産",

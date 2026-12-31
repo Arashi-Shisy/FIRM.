@@ -1,3 +1,4 @@
+import { lines } from "../engine/portfolio";
 import { ItemSelect } from "../components/ItemSelect";
 import { field } from "../engine/catalog";
 import { isTrade, tradePoints } from "../engine/types";
@@ -130,49 +131,75 @@ function Pick({ step }: { step: Step }) {
             ユニット新設
           </button>
           {busy.length > 0 && <p>割当中</p>}
-          {busy.map(({ u, i }) => (
-            <div className="busy" key={i}>
-              <div>
-                <b>{u.name}</b>
-                <small>{u.task?.label}</small>
-              </div>
-              {isTrade(u.task) && u.task.contractId ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    open(null);
-                    go("contracts");
-                  }}
-                >
-                  契約一覧
-                </button>
-              ) : (
-                <>
-                  {step.test(u.task!) &&
-                    u.task &&
-                    u.task.role !== 4 &&
-                    !(u.task.role === 0 && u.task.done) && (
+          {busy.map(({ u, i }) => {
+            const rows = lines(u.task);
+            const pos = rows.findIndex((t) => step.test(t));
+            const target = pos < 0 ? u.task : rows[pos];
+            return (
+              <div className="busy" key={i}>
+                <div>
+                  <b>{u.name}</b>
+                  <small>{target?.label}</small>
+                </div>
+                {rows.length > 0 && pos < 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      open({ kind: "task", index: i, line: rows.length, step })
+                    }
+                  >
+                    品目追加
+                  </button>
+                ) : isTrade(target) && target.contractId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      open(null);
+                      go("contracts");
+                    }}
+                  >
+                    契約一覧
+                  </button>
+                ) : (
+                  <>
+                    {step.test(target!) &&
+                      u.task &&
+                      u.task.role !== 4 &&
+                      !(u.task.role === 0 && u.task.done) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            open({
+                              kind: "task",
+                              index: i,
+                              line: pos < 0 ? undefined : pos,
+                            })
+                          }
+                        >
+                          割当編集
+                        </button>
+                      )}
+                    {step.test(target!) ? (
                       <button
                         type="button"
-                        onClick={() => open({ kind: "task", index: i })}
+                        onClick={() =>
+                          open({
+                            kind: "release",
+                            index: i,
+                            line: pos < 0 ? undefined : pos,
+                          })
+                        }
                       >
-                        割当編集
+                        解除
                       </button>
+                    ) : (
+                      <small>他の工程</small>
                     )}
-                  {step.test(u.task!) ? (
-                    <button
-                      type="button"
-                      onClick={() => open({ kind: "release", index: i })}
-                    >
-                      解除
-                    </button>
-                  ) : (
-                    <small>他の工程</small>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </>
       )}
     </Modal>
@@ -185,7 +212,15 @@ export function Management({ popup }: { popup: Popup }) {
   if (kind === "pick") return <Pick step={step!} />;
   if (kind === "task" && g.units[index!].role === 4)
     return <Recruitment index={index!} target={popup.recruitTarget} />;
-  if (kind === "task") return <Assignment index={index!} step={step} />;
+  if (kind === "task")
+    return (
+      <Assignment
+        key={index + "/" + popup.line}
+        index={index!}
+        step={step}
+        line={popup.line ?? 0}
+      />
+    );
   if (kind === "deleteTeam") {
     const u = g.units[index!];
     return (
@@ -216,11 +251,16 @@ export function Management({ popup }: { popup: Popup }) {
         close={close}
         ok="解除する"
         submit={() => {
-          dispatch({ type: "release", index: index! });
+          dispatch({ type: "release", index: index!, line: popup.line });
           close();
         }}
       >
-        {u.name} ／ {u.task?.label}
+        {u.name} ／{" "}
+        {popup.line == null
+          ? lines(u.task).length > 1
+            ? "全担当品目"
+            : u.task?.label
+          : lines(u.task)[popup.line]?.label}
         <p>
           {u.task?.role === 4
             ? "募集を終了し、応募・交渉の進捗を破棄します。採用済みの社員は残ります。"
@@ -358,12 +398,25 @@ function storePrices(
   );
   return [Math.min(...applied), Math.max(...applied)];
 }
-function Assignment({ index, step }: { index: number; step?: Step }) {
+function Assignment({
+  index,
+  step,
+  line,
+}: {
+  index: number;
+  step?: Step;
+  line: number;
+}) {
   const { g, open, dispatch } = useGame();
   const { items, companies } = g,
     unit = g.units[index],
     role = unit.role;
-  const current = unit.task;
+  const rows = lines(unit.task);
+  const current = rows.length ? rows[line] : unit.task;
+  const [reserve, setReserve] = useState<number | "auto" | undefined>(
+    rows[line]?.safety ?? (rows[line] ? undefined : "auto"),
+  );
+  const { go } = useGame();
   const [agreed, setAgreed] = useState<number>();
   const [term, changeTerm] = useState(0);
   const [limit, cap] = useState(
@@ -429,7 +482,9 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             (p.mat && !p.component ? money(operatingCost(p)) : bill(p))
         : null;
     if (role === 2 || role === 6)
-      return (step && buy ? i === step.target : matches(i)) && !(buy && p.own)
+      return !rows.some((t, j) => j !== line && t.item === i) &&
+        (step && buy ? i === step.target : matches(i)) &&
+        !(buy && p.own)
         ? label
         : null;
     return !p.mat && matches(i) ? label : null;
@@ -533,6 +588,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           company,
           backups: secondary,
           priceLimit,
+          safety: buy ? reserve : undefined,
           buy: !!buy,
           count,
           margin,
@@ -616,7 +672,8 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         if (step && !step.test(task)) throw Error("工程と割当が一致しません");
         const size = f.get("install");
         dispatch({
-          type: current ? "editTask" : "assign",
+          type: unit.task ? "editTask" : "assign",
+          ...(rows.length ? { line } : {}),
           task,
           index,
           ...(size === "small" || size === "large" ? { install: size } : {}),
@@ -633,6 +690,51 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
         open(null);
       }}
     >
+      {rows.length > 0 && (
+        <>
+          <p>
+            全品目共有　週{tradePoints(skill(g, unit))}pt ・ 前週使用
+            {unit.managed ?? 0}pt ・ 残り
+            {Math.max(0, tradePoints(skill(g, unit)) - (unit.managed ?? 0))}pt
+          </p>
+          <div className="tabs">
+            {rows.map((r, j) => (
+              <button
+                key={r.item}
+                type="button"
+                aria-pressed={line === j}
+                onClick={() => {
+                  if (r.contractId) {
+                    open(null);
+                    go("contracts");
+                  } else open({ kind: "task", index, line: j });
+                }}
+              >
+                {items[r.item].name}{" "}
+                {unit.usage?.[r.item] ??
+                  (rows.length === 1 ? (unit.managed ?? 0) : 0)}
+                pt{r.contractId ? " 契約" : ""}
+              </button>
+            ))}
+            {line < rows.length && (
+              <button
+                type="button"
+                onClick={() => open({ kind: "task", index, line: rows.length })}
+              >
+                品目追加
+              </button>
+            )}
+            {current && rows.length > 1 && (
+              <button
+                type="button"
+                onClick={() => open({ kind: "release", index, line })}
+              >
+                この品目を解除
+              </button>
+            )}
+          </div>
+        </>
+      )}
       {desk && (
         <Hint
           text={assignmentTip(
@@ -668,6 +770,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                 : (role === 2 || role === 6) && deal
                   ? {
                       index,
+                      line,
                       contractCount: term ? (agreed ?? count) : 0,
                       task: {
                         role,
@@ -675,6 +778,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                         item,
                         company,
                         buy: !!buy,
+                        safety: buy ? reserve : undefined,
                         backups: secondary,
                         priceLimit,
                         count,
@@ -974,7 +1078,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             主力の不足分を上から順に補完します。処理枠・数量は登録先で共有。契約は主力のみで、補完にはスポット条件が適用されます。
           </small>
           <label>
-            週次総取引目標（個/週）
+            {buy ? "週次仕入上限" : "週次総取引目標"}（個/週）
             <input
               name="count"
               required
@@ -985,6 +1089,51 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               onChange={(e) => setCount(+e.target.value)}
             />
           </label>
+          {!!buy && (
+            <>
+              <label>
+                安全在庫目標
+                <select
+                  name="safetyMode"
+                  value={
+                    reserve == null
+                      ? "legacy"
+                      : reserve === "auto"
+                        ? "auto"
+                        : "manual"
+                  }
+                  onChange={(e) =>
+                    setReserve(
+                      e.target.value === "legacy"
+                        ? undefined
+                        : e.target.value === "auto"
+                          ? "auto"
+                          : 0,
+                    )
+                  }
+                >
+                  <option value="auto">自動（予定使用量の半週分）</option>
+                  <option value="manual">数量指定</option>
+                  <option value="legacy">未設定（従来の補充）</option>
+                </select>
+              </label>
+              {typeof reserve === "number" && (
+                <label>
+                  安全在庫（個）
+                  <input
+                    key={line}
+                    name="safety"
+                    type="number"
+                    min={0}
+                    max={9999}
+                    required
+                    defaultValue={reserve}
+                    onChange={(e) => setReserve(+e.target.value)}
+                  />
+                </label>
+              )}
+            </>
+          )}
           {term > 0 && (
             <label>
               契約数量（個/週）

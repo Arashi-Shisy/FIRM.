@@ -1,3 +1,4 @@
+import { lines, pack } from "./portfolio";
 import { migratePublicityHistory } from "./publicity";
 import { isTrade } from "./types";
 import { propose, respond, type Response, type Terms, live } from "./contracts";
@@ -74,6 +75,14 @@ export function assign(g: Game, u: Unit, t: Task) {
   )
     throw Error("広報予算は1〜100万円、期間は1〜52週です");
   if (isTrade(t)) {
+    if (t.more != null) throw Error("品目は1件ずつ追加してください");
+    if (
+      t.safety != null &&
+      (!t.buy ||
+        (t.safety !== "auto" &&
+          (!Number.isSafeInteger(t.safety) || t.safety < 0 || t.safety > 9999)))
+    )
+      throw Error("安全在庫は自動または0〜9999個です");
     if ((t.role === 6) !== !!t.buy)
       throw Error("仕入は調達、卸売は営業を選んでください");
     const peers = [t.company, ...(t.backups ?? [])];
@@ -155,6 +164,7 @@ type LocalCommand =
     }
   | {
       type: "editTask";
+      line?: number;
       index: number;
       task: Task;
       terms?: Terms;
@@ -168,7 +178,7 @@ type LocalCommand =
       install?: "small" | "large";
     }
   | { type: "deleteTeam"; index: number }
-  | { type: "release"; index: number };
+  | { type: "release"; index: number; line?: number };
 function relocate(
   g: Game,
   department: boolean,
@@ -289,6 +299,48 @@ function executeCommand(state: Game, c: Command): Game {
   };
 }
 function applyLocal(state: Game, c: LocalCommand): Game {
+  // Reuse single-line validation and negotiation. Reassemble only after success.
+  if (c.type === "editTask" || c.type === "release") {
+    const unit = state.units[c.index];
+    const rows = lines(unit?.task);
+    const pos = c.line ?? 0;
+    if (c.line != null || (rows.length > 1 && c.type === "editTask")) {
+      if (
+        !rows.length ||
+        !Number.isInteger(pos) ||
+        pos < 0 ||
+        pos > rows.length ||
+        (pos === rows.length && c.type === "release")
+      )
+        throw Error("対象の取引品目がありません");
+      if (c.type === "editTask") {
+        const next = c.task;
+        if (
+          !isTrade(next) ||
+          rows.some((t, i) => i !== pos && t.item === next.item)
+        )
+          throw Error("同一品目は重複登録できません");
+      }
+      const units = state.units.slice();
+      units[c.index] = { ...unit, task: rows[pos] ? pack([rows[pos]]) : null };
+      const result = applyLocal(
+        { ...state, units },
+        c.type === "release"
+          ? { type: "release", index: c.index }
+          : {
+              type: pos === rows.length ? "assign" : "editTask",
+              index: c.index,
+              task: c.task,
+              terms: c.terms,
+            },
+      );
+      const changed = result.units[c.index];
+      rows.splice(pos, 1, ...lines(changed.task));
+      changed.task = pack(rows);
+      if (changed.task) changed.status = "次週から変更";
+      return result;
+    }
+  }
   const g: Game = {
     ...state,
     economy: { ...state.economy },
@@ -326,9 +378,11 @@ function applyLocal(state: Game, c: LocalCommand): Game {
   ) {
     const t = g.units[c.index]?.task ?? g.units[c.index]?.vacancy;
     if (
-      isTrade(t) &&
-      t.contractId &&
-      g.economy.contracts.some((d) => d.id === t.contractId && live(d))
+      lines(t).some(
+        (row) =>
+          row.contractId &&
+          g.economy.contracts.some((d) => d.id === row.contractId && live(d)),
+      )
     )
       throw Error("商談・履行中です。契約一覧を確認してください");
   }

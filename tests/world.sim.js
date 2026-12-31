@@ -135,11 +135,48 @@ try {
         assert.ok(g.economy.firms.every((f) => f.book.failed == null));
       }
       const weeks = options.weeks ?? (companies === 500 ? 260 : 104);
+      const recent = new Map();
+      const network = {
+        repeat: 0,
+        returning: 0,
+        fresh: 0,
+        blocked: 0,
+        lines: 0,
+      };
       const started = performance.now();
       for (let i = 0; i < weeks; i++) {
         Object.assign(context, { phase: "weekly audit", week: g.week });
         advance(g);
         audit(g, context);
+        const now = new Set();
+        for (const t of g.economy.trades)
+          if (t.week === g.week - 1 && t.qty && !t.contractId)
+            now.add(JSON.stringify([t.from, t.to, t.item]));
+        for (const [key, history] of recent) {
+          if (history.length >= 3 && history.at(-1) === i - 1) {
+            network.repeat++;
+            if (now.has(key)) network.returning++;
+          }
+          if (!now.has(key) && history[0] <= i - 13) history.shift();
+          if (!history.length) recent.delete(key);
+        }
+        for (const key of now) {
+          if (!recent.has(key)) {
+            recent.set(key, []);
+            network.fresh++;
+          }
+          const history = recent.get(key);
+          if (history[0] <= i - 13) history.shift();
+          history.push(i);
+        }
+        for (const f of g.economy.firms) {
+          const obs = f.business.management?.observations?.at(-1);
+          if (f.book.failed != null || !obs) continue;
+          for (const line of Object.values(obs.lines)) {
+            network.lines++;
+            if (line.salesBlocked || line.buyBlocked) network.blocked++;
+          }
+        }
       }
       context.phase = "summary";
       const average = Math.round((performance.now() - started) / weeks);
@@ -152,6 +189,7 @@ try {
         companies,
         seed,
         weeks,
+        network,
         ...workforce(g),
         bottlenecks: bottlenecks(g),
         sellerDeals: g.economy.contracts.filter(

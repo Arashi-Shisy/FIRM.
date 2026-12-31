@@ -1,8 +1,11 @@
-﻿import { encode, decode } from "../src/storage/cloud.ts";
+import { tradeViews } from "../src/engine/portfolio.ts";
+import { encode, decode } from "../src/storage/cloud.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, advance, restore, materials } from "../src/engine/index.ts";
-import { handles } from "../src/engine/partners.ts";
+import { handles, offers } from "../src/engine/partners.ts";
+import { generateCompanies } from "../src/engine/generation.ts";
+import { field } from "../src/engine/catalog.ts";
 import { negotiate } from "../src/engine/exchange.ts";
 
 for (const count of [20, 300, 500])
@@ -22,6 +25,72 @@ for (const count of [20, 300, 500])
       for (const id of c.makes)
         for (const input of materials(g.items[id]))
           assert.ok(c.buys.includes(input.id));
+    if (count >= 300) {
+      // Opening portfolios must correspond to real procurement / retail or sales desks.
+      for (const [i, c] of g.companies.entries()) {
+        if (!c.channel) continue;
+        assert.equal(new Set(c.buys).size, c.buys.length);
+        const units = tradeViews(g.economy.firms[i].business.units);
+        for (const id of c.buys) {
+          assert.ok(
+            units.some(
+              (u) => u.role === 6 && u.task?.item === id && u.ids.length,
+            ),
+          );
+          assert.ok(
+            units.some(
+              (u) =>
+                u.ids.length &&
+                (c.channel === "卸売"
+                  ? u.task?.role === 2 && u.task.item === id
+                  : u.task?.role === 3 && u.task.list.includes(id)),
+            ),
+          );
+        }
+      }
+      const smartphone = g.items.findIndex((p) => p.name === "スマートフォン");
+      const outlets = offers(g, smartphone, false);
+      assert.ok(outlets.length >= 5);
+      assert.ok(
+        outlets.filter(
+          (o) => o.accepted && o.capacity > 0 && o.staffing.candidates > 0,
+        ).length >= 3,
+      );
+      // Vary the generation RNG independently without another pre-game simulation.
+      for (const seed of [7, 42, 2026, 2027, 37, 919]) {
+        const companies = generateCompanies(g.items, { seed }, count, "試験");
+        const retailers = companies.filter((c) => c.channel === "小売");
+        const wholesale = companies.filter((c) => c.channel === "卸売");
+        assert.equal(retailers.length, Math.floor(count * 0.15));
+        assert.equal(wholesale.length, Math.floor(count * 0.05));
+        const sector = (id) =>
+          ["情報機器", "家電"].includes(field(g.items[id]))
+            ? "電器"
+            : field(g.items[id]);
+        for (const c of [...retailers, ...wholesale]) {
+          assert.ok(c.buys.length >= 1);
+          assert.equal(new Set(c.buys).size, c.buys.length);
+          assert.ok(c.buys.every((id) => !g.items[id].mat));
+          if (c.plants < 6) assert.equal(new Set(c.buys.map(sector)).size, 1);
+        }
+        for (const id of new Set(companies.flatMap((c) => c.makes))) {
+          if (!g.items[id].mat)
+            assert.ok(
+              retailers.some((c) => c.buys.includes(id)),
+              g.items[id].name,
+            );
+        }
+        for (const c of wholesale)
+          for (const id of c.buys)
+            assert.ok(
+              retailers.some((r) => r.buys.includes(id)),
+              g.items[id].name,
+            );
+        assert.ok(
+          retailers.filter((c) => c.buys.includes(smartphone)).length >= 3,
+        );
+      }
+    }
     for (const [id, item] of g.items.entries()) {
       const m = g.economy.markets[id];
       if (count === 20) {

@@ -1,3 +1,4 @@
+import { lines } from "../engine/portfolio";
 import { ItemOptions, ItemSelect } from "../components/ItemSelect";
 import { tradePoints, isTrade } from "../engine/types";
 import { ChainAssets } from "./TradeAssets";
@@ -126,7 +127,22 @@ export function Supply({
       specific,
       ...preset,
     };
-    const units = g.units.filter((u) => u.task && test(u.task));
+    const units = g.units.flatMap((unit, index) => {
+      if (!isTrade(unit.task))
+        return unit.task && test(unit.task) ? [{ u: unit, index }] : [];
+      return lines(unit.task)
+        .filter(test)
+        .map((task) => ({
+          index,
+          u: {
+            ...unit,
+            task,
+            trades: unit.trades?.filter(
+              (r) => (r.item ?? unit.task?.item) === task.item,
+            ),
+          },
+        }));
+    });
     return (
       <>
         <button
@@ -152,14 +168,14 @@ export function Supply({
             )}
           </span>
         </button>
-        {units.map((u) => (
+        {units.map(({ u, index }) => (
           <span
-            key={u.name}
+            key={u.name + "/" + u.task?.item}
             className={
               "worker " + (/不足|なし/.test(u.status || "") ? "blocked" : "")
             }
           >
-            <UnitLink index={g.units.indexOf(u)} />
+            <UnitLink index={index} />
             <span>
               {isTrade(u.task) ? (
                 <>
@@ -178,7 +194,7 @@ export function Supply({
             <small style={{ gridColumn: "1/-1" }}>
               {u.task?.label}　{u.ids.length}名
               {isTrade(u.task) &&
-                ` ・ 目標${u.task.count}個/週 ・ 管理 前週${u.managed ?? 0}pt / 週${tradePoints(skill(g, u))}pt`}
+                ` ・ 目標${u.task.count}個/週 ・ 品目${u.usage?.[u.task.item] ?? u.managed ?? 0}pt ・ 管理 前週${u.managed ?? 0}pt / 週${tradePoints(skill(g, g.units[index]))}pt`}
             </small>
             <small>
               {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}

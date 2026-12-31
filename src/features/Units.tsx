@@ -1,3 +1,4 @@
+import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { activityText } from "./display";
 import { useView } from "../components/navigation";
@@ -124,6 +125,12 @@ export function Units() {
           {isTrade(t) && !t.buy
             ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
             : (t?.label ?? "未割当")}
+          {isTrade(t) && t.more && (
+            <small>
+              ほか{t.more.length}品目　
+              {t.more.map((r) => g.items[r.item].name).join("・")}
+            </small>
+          )}
           {isTrade(t) &&
             (t.contractId
               ? "　週" + t.count + "個"
@@ -143,6 +150,20 @@ export function Units() {
           {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
         </div>
         <div className="stationOps">
+          {isTrade(t) && t.more && (
+            <button
+              onClick={() =>
+                open({ kind: "task", index, line: lines(t).length })
+              }
+            >
+              品目管理
+            </button>
+          )}
+          {isTrade(t) && t.contractId && !t.more && (
+            <button onClick={() => open({ kind: "task", index, line: 1 })}>
+              品目追加
+            </button>
+          )}
           {isTrade(t) && t.contractId ? (
             <button onClick={() => go("contracts")}>契約一覧</button>
           ) : (

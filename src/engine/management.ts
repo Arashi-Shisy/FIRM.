@@ -1,3 +1,5 @@
+import { lines, pack } from "./portfolio";
+import { tradePoints, isTrade } from "./types";
 import {
   quarterly,
   staffPlan,
@@ -209,7 +211,20 @@ function expandDistribution(
   const newShop = !resale && !store;
   const pkg =
     newShop && !holdings(g.book).has(retail) ? packageFor(retail) : undefined;
-  const jobs = 1 + Number(resale || newShop);
+  const available = (role: number) =>
+    g.units.find(
+      (u) =>
+        u.role === role &&
+        u.ids.length &&
+        isTrade(u.task) &&
+        !u.task.more &&
+        (u.managed ?? 0) + 2 <= tradePoints(skill(g, u)) &&
+        !g.items[u.task.item].mat &&
+        !g.items[u.task.item].own,
+    );
+  const purchasing = available(6),
+    selling = resale ? available(2) : undefined;
+  const jobs = Number(!purchasing) + Number(newShop || (resale && !selling));
   let best = 0,
     choice: Task[] = [];
   for (const [id, market] of g.economy.markets.entries()) {
@@ -224,7 +239,7 @@ function expandDistribution(
       m.targets?.[id]?.action === "撤退"
     )
       continue;
-    const supplier = lookup.sellers[id].find(
+    const suppliers = lookup.sellers[id].filter(
       (j) =>
         j !== c.id &&
         canTrade(g, id, j, true) &&
@@ -234,7 +249,32 @@ function expandDistribution(
           (r) => (r.lines[id]?.stock ?? 0) > 0,
         ),
     );
-    if (supplier == null) continue;
+    // Compare recent launches and established sources on the same terms.
+    const sources = suppliers
+      .map((j) => {
+        const b = g.economy.firms[j].business!;
+        const x = Object.values(b.inventory).find(
+          (p) =>
+            p.own &&
+            p.category === g.items[id].name &&
+            p.life?.salesEnd == null,
+        );
+        const q = negotiate(g, { item: id, company: j, buy: true, count: 8 });
+        const recent = x?.launched != null && g.week - x.launched <= 13;
+        const edge = q.quality - (market.tech ?? 60);
+        const score =
+          edge * (f.ceo.strategy === "技術重視" ? 0.25 : 0.1) +
+          (recent ? Math.max(0, edge) * 0.1 : 0) +
+          Math.min(8, q.capacity) +
+          (q.stability ?? 40) * (f.ceo.strategy === "堅実経営" ? 0.08 : 0.03) +
+          (q.fulfillment ?? 70) * 0.03 -
+          q.price;
+        return { j, score, q };
+      })
+      .filter((x) => x.q.accepted && x.q.capacity > 0)
+      .sort((a, b) => b.score - a.score);
+    if (!sources.length) continue;
+    const supplier = sources[0].j;
     const buyer = resale
       ? lookup.buyers[id].find(
           (j) =>
@@ -275,7 +315,13 @@ function expandDistribution(
       spare < cost * volume * 2 + (pkg?.cost ?? 0) + jobs * g.economy.wage * 13
     )
       continue;
-    const score = profit * (field(p) === m.specialty ? 1.2 : 1);
+    const score =
+      profit *
+      (field(p) === m.specialty ? 1.2 : 1) *
+      Math.min(
+        1.3,
+        Math.max(0.7, sources[0].q.quality / Math.max(1, market.tech)),
+      );
     if (score <= best) continue;
     best = score;
     choice = [
@@ -284,6 +330,7 @@ function expandDistribution(
         item: id,
         buy: true,
         company: supplier,
+        backups: sources.slice(1, 3).map((x) => x.j),
         count: volume,
         credit: true,
         label: p.name + " 仕入",
@@ -308,7 +355,21 @@ function expandDistribution(
         label: p.name + " 販売",
       });
   }
-  if (!choice.length || !launch(c, pool, choice)) return false;
+  const shared = (t: Task) =>
+    t.role === 6 ? purchasing : t.role === 2 ? selling : undefined;
+  if (
+    !choice.length ||
+    !launch(
+      c,
+      pool,
+      choice.filter((t) => !shared(t)),
+    )
+  )
+    return false;
+  for (const t of choice) {
+    const u = shared(t);
+    if (u && isTrade(t)) u.task = pack([...lines(u.task), t]);
+  }
   const id = choice[0].item!;
   if (pkg) install(g, retail);
   if (resale) c.output.set(id, id);

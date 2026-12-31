@@ -1,3 +1,4 @@
+import { distributionFormat } from "../engine/industries";
 import { Periods } from "../components/Periods";
 import {
   historyBounds,
@@ -402,7 +403,8 @@ export function World() {
         <>
           <p>
             経営者 <Executive id={id} />（{f.ceo.age}歳）　{f.ceo.strategy}　
-            {scale(f.plants)}　{g.companies[id].channel}　
+            {scale(f.plants)}　{g.companies[id].channel}{" "}
+            {distributionFormat(g.items, g.companies[id])}　
             {f.business?.management?.specialty}
           </p>
           <div className="tabs">

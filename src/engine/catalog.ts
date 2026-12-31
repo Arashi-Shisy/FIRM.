@@ -1,3 +1,4 @@
+import { ownerOf } from "./portfolio";
 import { extendIndustry } from "./industries";
 import { founding } from "./news";
 import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
@@ -172,7 +173,9 @@ export function skill(g: Game, u: Unit) {
       : 0;
     return sum + g.people[id].skills[u.role] * (1 + bonus);
   }, 0);
-  return Math.round((score * leadership(g, u)) / Math.sqrt(u.ids.length));
+  return Math.round(
+    (score * leadership(g, ownerOf(u))) / Math.sqrt(u.ids.length),
+  );
 }
 
 export function random(state: { seed: number }, max: number) {

@@ -1,3 +1,4 @@
+import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { ContractFocus } from "./Guide";
 import { useContext } from "react";
@@ -23,10 +24,10 @@ import {
 import { rateOf, type Contract } from "../engine/contracts";
 
 function revisionDraft(g: Game, d: Contract) {
-  const index = g.units.findIndex(
-    (u) => isTrade(u.task) && u.task.contractId === d.id,
+  const index = g.units.findIndex((u) =>
+    lines(u.task).some((r) => r.contractId === d.id),
   );
-  const task = g.units[index]?.task;
+  const task = lines(g.units[index]?.task).find((r) => r.contractId === d.id);
   if (isTrade(task)) return { index, task, contractCount: d.count };
 }
 export function InvestmentChoice({
@@ -180,11 +181,25 @@ export function ChainAssets({ id }: { id?: number }) {
           need + shipments - inputQty(g, id) - total(incoming) - made,
         );
   const [compare, setCompare] = useState(false);
-  const spot = g.units.flatMap((u) =>
-    isTrade(u.task) && u.task.item === id
-      ? (u.trades ?? []).filter((r) => !r.contract)
-      : [],
+  const purchases = g.units.flatMap((u) =>
+    u.ids.length ? lines(u.task).filter((t) => t.buy && t.item === id) : [],
   );
+  const spot = g.units.flatMap((u) =>
+    (u.trades ?? []).filter(
+      (r) => !r.contract && (r.item ?? u.task?.item) === id,
+    ),
+  );
+  const missing =
+    id == null
+      ? 0
+      : Math.max(
+          0,
+          (plan.consumption.get(id) ?? 0) -
+            inputQty(g, id) -
+            made -
+            total(incoming) -
+            (plan.orders.get(id) ?? 0),
+        );
   return (
     <article>
       <details>
@@ -195,6 +210,18 @@ export function ChainAssets({ id }: { id?: number }) {
       </details>
       {id != null && (
         <small>
+          {!!purchases.length && (
+            <>
+              実在庫 {inputQty(g, id)}個 ・ 安全在庫{" "}
+              {plan.safety.get(id) ?? "未設定"}
+              {plan.safety.has(id) ? "個" : ""} ・ 週次仕入上限{" "}
+              {purchases.reduce((s, t) => s + t.count, 0)}個/週
+              <br />
+              契約入荷予定 {total(incoming)}個 ・ 必要仕入（契約控除後）{gap}個
+              ・ スポット計画 {plan.orders.get(id) ?? 0}個 ・
+              計画通り入荷時の欠品見込み {missing}個<br />
+            </>
+          )}
           契約 仕入 {total(incoming)} ・ 卸売 {total(outgoing)}個/週　計画不足{" "}
           {gap}個 　直近スポット計 {spot.reduce((n, r) => n + r.count, 0)}個・
           {spot.reduce((n, r) => n + r.amount, 0)}万円
@@ -484,7 +511,12 @@ export function Contracts() {
                 const link = revisionDraft(g, d);
                 return link
                   ? (g.units[link.index].trades?.reduce(
-                      (n, r) => n + (r.contract ? 0 : r.count),
+                      (n, r) =>
+                        n +
+                        (r.contract ||
+                        (r.item ?? link.task.item) !== link.task.item
+                          ? 0
+                          : r.count),
                       0,
                     ) ?? 0)
                   : "—";

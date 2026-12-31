@@ -1,3 +1,4 @@
+import { tradeViews } from "./portfolio";
 import { materials } from "./catalog";
 import type { Game } from "./types";
 function build(g: Game, week: number) {
@@ -19,7 +20,7 @@ function build(g: Game, week: number) {
     const project = f.business?.management?.project;
     if (project) pipeline[project.market] += 1;
     const outputs = new Set<number>();
-    for (const u of f.business?.units ?? []) {
+    for (const u of tradeViews(f.business?.units ?? [])) {
       const task = u.task ?? u.vacancy;
       if (task?.role !== 1 && task?.role !== 2) continue;
       const product = f.business!.inventory[task.item];
@@ -79,6 +80,10 @@ function build(g: Game, week: number) {
   }
   const sales = new Map<number, { count: number; qty: number }>(),
     relations = new Map<string, number>();
+  const regulars = new Map<
+    string,
+    { last: number; weeks: number; qty: number }
+  >();
   for (const t of g.economy.trades) {
     if (t.week >= week) continue;
     const key = t.item * g.companies.length;
@@ -104,6 +109,18 @@ function build(g: Game, week: number) {
       sales.set(key + seller, v);
     }
     const pair = relationKey(t.from, t.to, t.item);
+    if (!t.contractId && t.qty > 0 && t.week >= week - 13) {
+      const key = customerKey(
+        seller ?? g.companies.length,
+        buyer ?? g.companies.length,
+        category,
+      );
+      const r = regulars.get(key) ?? { last: -Infinity, weeks: 0, qty: 0 };
+      if (r.last !== t.week) r.weeks++;
+      r.last = t.week;
+      r.qty += t.qty;
+      regulars.set(key, r);
+    }
     relations.set(pair, (relations.get(pair) ?? 0) + 1);
   }
   const plants = sellers.map((list) =>
@@ -130,6 +147,7 @@ function build(g: Game, week: number) {
     staff,
     sales,
     relations,
+    regulars,
     week,
   };
 }
@@ -149,3 +167,6 @@ export function shareIndex(g: Game, index: ReturnType<typeof build>) {
 }
 export const relationKey = (a: string, b: string, item: number) =>
   JSON.stringify(a < b ? [a, b, item] : [b, a, item]);
+
+export const customerKey = (seller: number, buyer: number, item: number) =>
+  seller + "/" + buyer + "/" + item;

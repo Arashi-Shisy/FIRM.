@@ -30,6 +30,12 @@ export function OfferDetails({ offer: c }: { offer: Offer }) {
         ["品質", <Rating value={c.quality} />],
         ["信用", <Rating value={c.credit} />],
         ["自社取引", c.history + "件"],
+        ["スポット継続", c.frequency + "週 / 13週"],
+        ["自社契約", c.contracted + "個/週"],
+        [
+          "先方の担当管理枠（全品目共有）",
+          s.points + "pt/週・前週使用" + s.used + "pt",
+        ],
         [
           s.role === 2 ? "先方営業" : "先方調達",
           s.staffed + "/" + s.assigned + "組（" + s.people + "人）",
@@ -136,6 +142,10 @@ export function OfferComparison({
       value: (c) => c.staffing.staffed,
       cell: (c) => c.staffing.staffed + "/" + c.staffing.assigned,
     },
+    { label: "自社スポット(週/13週)", value: (c) => c.frequency },
+    { label: "自社契約(個/週)", value: (c) => c.contracted },
+    { label: "先方管理枠(pt/週)", value: (c) => c.staffing.points },
+    { label: "前週使用(pt)", value: (c) => c.staffing.used },
     { label: "新規取引候補(組)", value: (c) => c.staffing.candidates },
     {
       label: "条件",

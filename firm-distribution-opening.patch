@@ -1,0 +1,275 @@
+diff --git a/docs/WORLD_SIMULATION.md b/docs/WORLD_SIMULATION.md
+index 6eedf8b940150d8644452a1447c51ed2e9becf6f..7256196f4f249f67d744b89e292f407a912e8e0e 100644
+--- a/docs/WORLD_SIMULATION.md
++++ b/docs/WORLD_SIMULATION.md
+@@ -15,10 +15,12 @@
+ | 300 | 6 | 24 | 90 | 180 | 15 | 35 | 50 |
+ | 500 | 10 | 40 | 150 | 300 | 15 | 35 | 100 |
+ 
+-プレイヤーは別に1社。創業前の13週を通常の生産・取引・決算で計算する。表の企業数は生成時の値で、ゲーム開始後は創業や倒産で変動する。旧規模の20社は従来の56品目（素材5、モーター、最終製品50）を使う。
++プレイヤーは別に1社。拡張世界では創業前52週（旧規模では13週）を通常の生産・取引・決算で計算する。表の企業数は生成時の値で、ゲーム開始後は創業や倒産で変動する。旧規模の20社は従来の56品目（素材5、モーター、最終製品50）を使う。
+ 
+ 原材料と部品は全品目に供給元を置き、最終製品から材料表をさかのぼって必要な供給能力を見積もる。各階層で生産、卸の仕入、卸から店舗への納入、その他の仕入の順で処理する。卸売には仕入の調達担当と販売の営業担当が必要で、店頭で販売した製品は製造元まで追跡する。小規模メーカーの一部は他社の販路を使い、直営店を持たない。
+ 
++新規の拡張世界では小売を先に配置し、卸売は既に小売の取扱いがあり、複数メーカーから仕入れを検討できる品目を選ぶ。単一メーカーの市場でも小売は直接仕入れできる。未参入のカテゴリを無理に開放せず、既存の成熟市場・価格帯（数量需要の目安）と買い手の不足を優先する。同じ業界の商品をまとめ、情報機器と家電は同じ電器の商圏として扱う。零細・中小・中堅以上の取扱品目数は小売3/4/7、卸売2/3/5を目安とする（関連カテゴリが少なければ減る）。小売店舗は一店で複数品目を扱う一方、世界生成時は概ね2品目につき1店舗以上とし、必要な人員・設備は従来どおり実際に計上する。全企業の業態配分と製造・素材側の品目配分は変更しない。これは初期構成のみで、既存セーブを再生成しない。取引可能数量・契約・担当能力・在庫・資金の制約は従来どおりである。
++
+ ## 判断周期
+ 
+ - 毎週、直近販売数・手持ち在庫・需給差・資金余力から生産上限と目標在庫を決める。店頭掛率や卸の提示価格、仕入先も見直す。
+diff --git a/docs/benchmarks/DISTRIBUTION_OPENING.md b/docs/benchmarks/DISTRIBUTION_OPENING.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c91c1c6fd4812eb4d2644219992af34ef6cc8c6
+--- /dev/null
++++ b/docs/benchmarks/DISTRIBUTION_OPENING.md
+@@ -0,0 +1,21 @@
++# 初期流通品揃え・販路配分の検証（2026-12-31）
++
++比較元: `14b33e2`。300・500社、各seed 42/7/2026、創業前52週終了直後。メーカー・素材企業・卸売・小売の企業数配分は同じ。生成された取扱品目と実際の購入余力は別の指標（`offers`: 能力60・目標10個・標準マージンで、受諾かつ購入可能数量>0かつ担当候補あり）。消費者に売れた市場は直前週の値。素材を除きメーカーの存在する品目の買い手数を比較した。
++
++| 社数 | seed | スマホ買い手 | スマホ購入余力・担当あり | 買い手1社の品目数 | 小売の取扱品目延べ数 | 卸売の取扱品目延べ数 | 販売市場数 | 就業者数 |
++|---:|---:|---:|---:|---:|---:|---:|---:|---:|
++| 500 | 42 | 1 → 9 | 1 → 9 | 65 → 0 | 149 → 262 | 25 → 65 | 74 → 73 | 5905 → 6077 |
++| 500 | 7 | 1 → 9 | 1 → 7 | 62 → 0 | 150 → 265 | 25 → 69 | 82 → 81 | 5872 → 6053 |
++| 500 | 2026 | 1 → 9 | 1 → 9 | 53 → 0 | 150 → 270 | 25 → 62 | 76 → 73 | 6085 → 6276 |
++| 300 | 42 | 1 → 7 | 1 → 7 | 27 → 0 | 89 → 161 | 15 → 40 | 43 → 42 | 3471 → 3598 |
++| 300 | 7 | 1 → 9 | 1 → 8 | 17 → 0 | 90 → 167 | 15 → 38 | 42 → 42 | 3497 → 3632 |
++| 300 | 2026 | 1 → 9 | 1 → 9 | 24 → 0 | 90 → 171 | 15 → 39 | 45 → 43 | 3382 → 3523 |
++
++スマートフォンの販路が全条件で増え、メーカーの存在する市場で買い手1社だけの状態を解消した。ただし購入余力は毎週変動し、在庫充足・資金・価格等の理由で購入可能数量が0になることもある。500社のメーカーが存在する品目で、受諾・購入余力・担当候補を満たす企業が一社もない品目はseed42/7/2026で11/9/10から18/27/18に増えた。候補企業の数はその週の実需を保証しないため、この点と在庫・需給および長期収益の監視を続ける。次の流通深化では多品目の営業・調達管理と新製品の発見・取扱い判断を扱う。
++
++## 検証状況と残課題
++
++- `npm test -- --test-concurrency=2` 163/163 合格、`npm run build` 成功。
++- `test:world` は20社×3、300社×3の全週監査・104週進行まで成功。500社の260週の完全検証は途中中断、合格未確認。
++- `test:strategies` は20社・72条件と既存戦略黒字基準を通過。500社seed42・コスメの専業メーカーは週16個の総販売ピークと純利益2,002万円、存続を確認したが、単一の継続契約は週10個（納入累計461個）となり、既存の週16個単一契約の合格条件に未達。次の卸売・小売深化で大口顧客の取扱能力、複数品目・契約との整合を再検証する。基準を緩めない。
++- 既存セーブへの初期取扱品目の追加は行わない。上記は新規ゲームのみの試験版。
+diff --git a/docs/benchmarks/README.md b/docs/benchmarks/README.md
+index d85aab2d316920d6ef38915a6be80972a510766a..469319563985c96d35b8d11db79e2b1d6f06f3ed 100644
+--- a/docs/benchmarks/README.md
++++ b/docs/benchmarks/README.md
+@@ -9,3 +9,5 @@
+ - [設備維持費の調整](FACILITY_MAINTENANCE.md)
+ 
+ - [長期履歴の検証](LONG_HISTORY.md)
++
++- [初期流通品揃え・販路配分の検証](DISTRIBUTION_OPENING.md)
+diff --git a/src/engine/business.ts b/src/engine/business.ts
+index ff5cdd11a2f2b5fd6ac251e7eeb6636f55421609..fd6b564200b7f026af99adace028452f802d1fe1 100644
+--- a/src/engine/business.ts
++++ b/src/engine/business.ts
+@@ -238,7 +238,12 @@ export function initializeBusinesses(g: Game, seed = false) {
+       {
+         length: Math.max(
+           1,
+-          info.channel === "小売" ? f.plants : 0,
++          info.channel === "小売"
++            ? Math.max(
++                f.plants,
++                seed && expanded ? Math.ceil(list.length / 2) : 0,
++              )
++            : 0,
+           Math.ceil(owned.length * 0.7 * linesPerProduct(f.plants)),
+         ),
+       },
+diff --git a/src/engine/industries.ts b/src/engine/industries.ts
+index 4f7bb2c5f29d9c21eaa4b9726eca2da230086ede..c25a35ca54178b01c70ea3e9c12a979ea1cbe660 100644
+--- a/src/engine/industries.ts
++++ b/src/engine/industries.ts
+@@ -182,6 +182,83 @@ export function extendIndustry(
+     }
+ }
+ 
++// At opening, distribution is an assortment of related categories, not a
++// randomly repeated wholesale SKU. These are starting portfolios, not restrictions
++// on subsequent business decisions. Every category still needs its own trade desk.
++function distribution(
++  items: Item[],
++  firms: Game["companies"],
++  ids: number[],
++  open: number[],
++  preferences: number[],
++) {
++  const retailers = ids.slice(preferences.length);
++  const wholesalers = ids.slice(0, preferences.length);
++  const shops = items.map(() => 0);
++  const wholesale = items.map(() => 0);
++  const makers = items.map(() => 0);
++  for (const c of firms) for (const id of c.makes ?? []) makers[id]++;
++  // Existing mature categories deserve deeper distribution. Use the same
++  // price tiers as consumer demand, without inventing future sales.
++  const target = (id: number) =>
++    Math.max(
++      1,
++      Math.round(
++        (id < 25 ? 4 : 2) *
++          (items[id].price < 25 ? 1.25 : items[id].price >= 60 ? 0.8 : 1),
++      ),
++    );
++  const sector = (id: number) => {
++    const group = field(items[id]);
++    return group === "情報機器" || group === "家電" ? "電器" : group;
++  };
++  function assign(company: number, resale: boolean, preferred?: number) {
++    const c = firms[company];
++    const size = c.plants ?? 1;
++    const assortment = resale
++      ? size >= 6
++        ? 5
++        : size >= 2
++          ? 3
++          : 2
++      : size >= 6
++        ? 7
++        : size >= 2
++          ? 4
++          : 3;
++    c.channel = resale ? "卸売" : "小売";
++    const counts = resale ? wholesale : shops;
++    const eligible = resale
++      ? open.filter((id) => id !== 24 && shops[id] > 0 && makers[id] > 1)
++      : open;
++    for (let slot = 0; slot < assortment; slot++) {
++      const anchor = c.buys![0];
++      const remaining = eligible.filter((id) => !c.buys!.includes(id));
++      // Specialists keep related goods; larger firms can diversify if the
++      // related category pool is exhausted. Anchor selection is gap-driven.
++      const related =
++        anchor == null
++          ? remaining
++          : remaining.filter((id) => sector(id) === sector(anchor));
++      const pool = related.length ? related : size >= 6 ? remaining : [];
++      if (!pool.length) break;
++      const score = (id: number) =>
++        resale
++          ? Math.min(shops[id], target(id)) / (1 + counts[id]) +
++            (id === preferred ? 0.01 : 0)
++          : target(id) / (1 + counts[id]) + (counts[id] ? 0 : 6);
++      const item = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
++      c.buys!.push(item);
++      counts[item]++;
++    }
++  }
++  // Allocate consumer channels first; wholesalers need actual retailers and
++  // multiple potential suppliers at opening. A sole producer can sell directly.
++  // The existing shuffled company order provides variation between seeds.
++  for (const id of retailers) assign(id, false);
++  for (const [i, id] of wholesalers.entries()) assign(id, true, preferences[i]);
++}
++
+ export function allocateIndustries(
+   items: Item[],
+   firms: Game["companies"],
+@@ -201,7 +278,6 @@ export function allocateIndustries(
+   const wholesale = Math.floor(count * 0.05);
+   const channels = open.filter((i) => i !== 24);
+   const goods = Array.from({ length: wholesale }, () => pick(channels));
+-  const retail = open.filter((id) => !goods.includes(id));
+   const load = items.map(() => 0);
+   for (const [i, c] of firms.entries()) {
+     c.plants =
+@@ -268,16 +344,5 @@ export function allocateIndustries(
+     c.makes!.push(id);
+     c.buys = materials(items[id]).map((m) => m.id);
+   }
+-  for (let j = makers + suppliers; j < count; j++) {
+-    const c = firms[order[j]],
+-      k = j - makers - suppliers;
+-    c.channel = k < wholesale ? "卸売" : "小売";
+-    const id = goods[k % wholesale] ?? pick(weights);
+-    c.buys = [id];
+-    if (c.channel === "小売") {
+-      const second = retail.shift() ?? pick(weights);
+-      if (second !== id) c.buys.push(second);
+-      if (retail.length > count - j - 1) c.buys.push(retail.shift()!);
+-    }
+-  }
++  distribution(items, firms, order.slice(makers + suppliers), open, goods);
+ }
+diff --git a/tests/markets.test.js b/tests/markets.test.js
+index 7ce553bec99ecee2a6af562dd20018d50cd24fa1..f21294f526820d55f9bb05b3ed3f8c80c0e0a0e6 100644
+--- a/tests/markets.test.js
++++ b/tests/markets.test.js
+@@ -2,7 +2,9 @@
+ import test from "node:test";
+ import assert from "node:assert/strict";
+ import { world, advance, restore, materials } from "../src/engine/index.ts";
+-import { handles } from "../src/engine/partners.ts";
++import { handles, offers } from "../src/engine/partners.ts";
++import { generateCompanies } from "../src/engine/generation.ts";
++import { field } from "../src/engine/catalog.ts";
+ import { negotiate } from "../src/engine/exchange.ts";
+ 
+ for (const count of [20, 300, 500])
+@@ -22,6 +24,72 @@ for (const count of [20, 300, 500])
+       for (const id of c.makes)
+         for (const input of materials(g.items[id]))
+           assert.ok(c.buys.includes(input.id));
++    if (count >= 300) {
++      // Opening portfolios must correspond to real procurement / retail or sales desks.
++      for (const [i, c] of g.companies.entries()) {
++        if (!c.channel) continue;
++        assert.equal(new Set(c.buys).size, c.buys.length);
++        const units = g.economy.firms[i].business.units;
++        for (const id of c.buys) {
++          assert.ok(
++            units.some(
++              (u) => u.role === 6 && u.task?.item === id && u.ids.length,
++            ),
++          );
++          assert.ok(
++            units.some(
++              (u) =>
++                u.ids.length &&
++                (c.channel === "卸売"
++                  ? u.task?.role === 2 && u.task.item === id
++                  : u.task?.role === 3 && u.task.list.includes(id)),
++            ),
++          );
++        }
++      }
++      const smartphone = g.items.findIndex((p) => p.name === "スマートフォン");
++      const outlets = offers(g, smartphone, false);
++      assert.ok(outlets.length >= 5);
++      assert.ok(
++        outlets.filter(
++          (o) => o.accepted && o.capacity > 0 && o.staffing.candidates > 0,
++        ).length >= 3,
++      );
++      // Vary the generation RNG independently without another pre-game simulation.
++      for (const seed of [7, 42, 2026, 2027, 37, 919]) {
++        const companies = generateCompanies(g.items, { seed }, count, "試験");
++        const retailers = companies.filter((c) => c.channel === "小売");
++        const wholesale = companies.filter((c) => c.channel === "卸売");
++        assert.equal(retailers.length, Math.floor(count * 0.15));
++        assert.equal(wholesale.length, Math.floor(count * 0.05));
++        const sector = (id) =>
++          ["情報機器", "家電"].includes(field(g.items[id]))
++            ? "電器"
++            : field(g.items[id]);
++        for (const c of [...retailers, ...wholesale]) {
++          assert.ok(c.buys.length >= 1);
++          assert.equal(new Set(c.buys).size, c.buys.length);
++          assert.ok(c.buys.every((id) => !g.items[id].mat));
++          if (c.plants < 6) assert.equal(new Set(c.buys.map(sector)).size, 1);
++        }
++        for (const id of new Set(companies.flatMap((c) => c.makes))) {
++          if (!g.items[id].mat)
++            assert.ok(
++              retailers.some((c) => c.buys.includes(id)),
++              g.items[id].name,
++            );
++        }
++        for (const c of wholesale)
++          for (const id of c.buys)
++            assert.ok(
++              retailers.some((r) => r.buys.includes(id)),
++              g.items[id].name,
++            );
++        assert.ok(
++          retailers.filter((c) => c.buys.includes(smartphone)).length >= 3,
++        );
++      }
++    }
+     for (const [id, item] of g.items.entries()) {
+       const m = g.economy.markets[id];
+       if (count === 20) {

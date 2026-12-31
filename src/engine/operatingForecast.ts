@@ -1,4 +1,5 @@
-import type { Game } from "./types";
+import { tradeViews, ownerOf, lines } from "./portfolio";
+import type { Game, Unit } from "./types";
 import { loadPoints, tradePoints } from "./types";
 import { inputQty, skill } from "./catalog";
 import { operatingCost } from "./facilities";
@@ -18,7 +19,7 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
             i === excludeUnit ? { ...u, ids: [], task: null } : u,
           ),
         };
-  const units = scope.units;
+  const units = tradeViews(scope.units);
   let operating = 0,
     spotOut = 0,
     spotCreditOut = 0;
@@ -45,6 +46,7 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
   }
   const remaining = new Map<number, number>();
   const attempted = new Set<string>();
+  const pointsLeft = new Map<Unit, number>();
   for (const u of units) {
     const t = u.task;
     if (t?.role !== 6 || !t.buy || !u.ids.length) continue;
@@ -69,8 +71,14 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
     }
     let left = Math.min(t.count - (deal?.count ?? 0), remaining.get(id)!);
     if (left <= 0) continue;
+    const owner = ownerOf(u);
     let points =
-      tradePoints(skill(scope, u)) - (deal ? loadPoints.contract : 0);
+      pointsLeft.get(owner) ??
+      tradePoints(skill(scope, u)) -
+        lines(owner.task).reduce(
+          (n, r) => n + (!r.contractId ? 0 : loadPoints.contract),
+          0,
+        );
     for (const company of deal
       ? [...(t.backups ?? []), t.company]
       : [t.company, ...(t.backups ?? [])]) {
@@ -83,7 +91,6 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
       const key = company + "/" + id;
       if (attempted.has(key)) continue;
       attempted.add(key);
-      points -= loadPoints.spot;
       if (!tradeStaffing(scope, id, company, true).candidates) continue;
       const q = negotiate(
         scope,
@@ -94,6 +101,8 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
         continue;
       const n = Math.min(left, q.capacity);
       if (!n) continue;
+      points -= loadPoints.spot;
+      pointsLeft.set(owner, points);
       if (t.credit) spotCreditOut += n * q.price;
       else spotOut += n * q.price;
       left -= n;

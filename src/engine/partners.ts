@@ -1,4 +1,8 @@
-﻿import { indexFor } from "./indexes";
+import { tradePoints } from "./types";
+import { skill as teamSkill } from "./catalog";
+import { customerKey } from "./indexes";
+import { ownerOf, tradeViews } from "./portfolio";
+import { indexFor } from "./indexes";
 import { groups } from "./catalog";
 import { isTrade } from "./types";
 import { negotiate } from "./exchange";
@@ -66,6 +70,8 @@ export function tradeStaffing(
   const role = buy ? 2 : 6;
   const b = g.economy.firms[company]?.business;
   const lookup = indexFor(g);
+  let points = 0,
+    used = 0;
   let assigned = 0,
     staffed = 0,
     people = 0,
@@ -73,7 +79,7 @@ export function tradeStaffing(
   let idle = 0,
     locked = 0,
     candidates = 0;
-  for (const u of b?.units ?? []) {
+  for (const u of tradeViews(b?.units ?? [])) {
     if (u.role !== role) continue;
     const task = u.task ?? u.vacancy;
     const p = isTrade(task)
@@ -104,6 +110,14 @@ export function tradeStaffing(
       vacant++;
       continue;
     }
+    const owner = ownerOf(u);
+    points += tradePoints(
+      teamSkill(
+        { ...g, units: b!.units, economy: { ...g.economy, groups: b!.groups } },
+        owner,
+      ),
+    );
+    used += owner.managed ?? 0;
     staffed++;
     people += count;
     // Existing owned contracts reserve that desk; other contracts and earlier
@@ -118,6 +132,8 @@ export function tradeStaffing(
   return {
     role,
     assigned,
+    points,
+    used,
     staffed,
     people,
     vacant,
@@ -155,6 +171,23 @@ export function offers(
       company,
       name: g.companies[company].name,
       ...negotiate(g, { item, company, buy, count, margin }, skill),
+      frequency:
+        lookup.regulars.get(
+          customerKey(
+            buy ? company : (g.controlledId ?? g.companies.length),
+            buy ? (g.controlledId ?? g.companies.length) : company,
+            id,
+          ),
+        )?.weeks ?? 0,
+      contracted:
+        lookup.contracts[company]
+          ?.filter(
+            (d) =>
+              d.item === id &&
+              (buy ? d.buyer : d.seller) ===
+                (g.controlledId ?? g.companies.length),
+          )
+          .reduce((n, d) => n + d.count, 0) ?? 0,
       staffing: tradeStaffing(g, id, company, buy),
     }))
     .sort((a, b) =>

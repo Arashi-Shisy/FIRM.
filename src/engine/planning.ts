@@ -1,3 +1,4 @@
+import { tradeViews } from "./portfolio";
 import { materials, inputQty } from "./catalog";
 import { holdings, loadFor, keyFor, upkeep } from "./facilities";
 import type { Contract } from "./contracts";
@@ -110,12 +111,13 @@ export function productionPlan(
   }
   const internal = new Map(needs);
   const resale = new Map<number, number>();
+  const units = tradeViews(g.units);
   const purchasing = new Set(
-    g.units.flatMap((u) =>
+    units.flatMap((u) =>
       u.task?.role === 6 && u.ids.length ? [u.task.item] : [],
     ),
   );
-  for (const u of g.units) {
+  for (const u of units) {
     const t = u.task;
     if (
       t?.role === 2 &&
@@ -129,12 +131,23 @@ export function productionPlan(
   for (const [id, n] of sales)
     if (!capacity.has(id)) resale.set(id, Math.max(n, resale.get(id) ?? 0));
   for (const [id, n] of resale) add(id, n);
-  // A standalone purchase assignment can build a reserve even before a line opens.
-  for (const u of g.units) {
+  const safety = new Map<number, number>();
+  const standalone = new Map<number, number>();
+  for (const u of units) {
     const t = u.task;
-    if (t?.role === 6 && t.buy && u.ids.length && !needs.has(t.item))
-      add(t.item, t.count);
+    if (!u.ids.length || t?.role !== 6 || !t.buy) continue;
+    if (t.safety != null) {
+      const level =
+        t.safety === "auto"
+          ? Math.ceil((needs.get(t.item) ?? t.count) / 2)
+          : t.safety;
+      safety.set(t.item, Math.max(safety.get(t.item) ?? 0, level));
+    } else if (!standalone.has(t.item)) standalone.set(t.item, t.count);
   }
+  for (const [id, n] of standalone)
+    if (!needs.has(id) && !safety.has(id)) add(id, n);
+  const consumption = new Map(needs);
+  for (const [id, n] of safety) add(id, n);
   for (const [id, n] of buys) needs.set(id, Math.max(n, needs.get(id) ?? 0));
   const orders = new Map<number, number>();
   const assigned = new Map(
@@ -146,7 +159,7 @@ export function productionPlan(
       )
       .map((d) => [d.id, d.count]),
   );
-  for (const u of g.units) {
+  for (const u of units) {
     const t = u.task;
     if (!u.ids.length || t?.role !== 6 || !t.buy) continue;
     const id = t.item;
@@ -166,6 +179,8 @@ export function productionPlan(
     );
   }
   return {
+    safety,
+    consumption,
     limits,
     planned,
     reservedCash,
@@ -186,8 +201,8 @@ export function purchaseRoom(g: Game, plan: Plan, id: number, price: number) {
   const cash =
     g.cash -
     plan.reservedCash +
-    g.book!.balance[A.Payable] +
-    g.book!.balance[A.Receivable];
+    (g.book?.balance[A.Payable] ?? 0) +
+    (g.book?.balance[A.Receivable] ?? 0);
   return Math.max(
     0,
     Math.min(

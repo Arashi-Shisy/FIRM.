@@ -36,7 +36,15 @@ try {
   await p.locator("dialog .saveList section button").first().click();
   await click("企業・IPO");
   await click("銘柄分析");
-  await click("26週");
+  // Verify the current shared period selector by changing from a quarter to a year.
+  await click("1年");
+  assert.equal(
+    await p
+      .getByRole("button", { name: "1年", exact: true })
+      .first()
+      .getAttribute("aria-pressed"),
+    "true",
+  );
   await p.locator(".candles svg").waitFor();
   async function execute(label, n) {
     await click(label);

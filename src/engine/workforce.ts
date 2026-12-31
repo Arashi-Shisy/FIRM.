@@ -1,3 +1,4 @@
+import { lines as tradeLines, pack } from "./portfolio";
 import { makeCost } from "./sourcing";
 import { A } from "./accounting";
 import { activitySpending } from "./activitySpending";
@@ -94,7 +95,7 @@ export function observe(
   const items = new Set<number>();
   const market = (sku: number) =>
     g.items[sku].own ? lookup.categories.get(g.items[sku].category!)! : sku;
-  for (const u of g.units) {
+  for (const u of c.views ?? g.units) {
     const t = u.task;
     if (t?.role === 1) {
       items.add(t.item);
@@ -113,10 +114,10 @@ export function observe(
     if (d?.item != null) {
       const a = activity(c, d.item);
       if (u.role === 2) {
-        a.salesPoints += u.managed ?? 0;
+        a.salesPoints += u.usage?.[t?.item ?? -1] ?? u.managed ?? 0;
         a.clients += d.peers.size;
       } else {
-        a.buyPoints += u.managed ?? 0;
+        a.buyPoints += u.usage?.[t?.item ?? -1] ?? u.managed ?? 0;
         a.suppliers += d.peers.size;
       }
       if (isTrade(t)) items.add(t.item);
@@ -404,14 +405,10 @@ export function quarterly(
     const shops = g.units.filter(
       (u) => u.task?.role === 3 && u.task.list.includes(sku),
     );
+    const route = (u: Unit) =>
+      tradeLines(u.task ?? u.vacancy).find((t) => t.item === sku);
     const desks = (role: number) =>
-      g.units.filter(
-        (u) =>
-          u.role === role &&
-          (u.inbound === id ||
-            (isTrade(u.task ?? u.vacancy) &&
-              (u.task ?? u.vacancy)?.item === sku)),
-      );
+      g.units.filter((u) => u.role === role && (u.inbound === id || route(u)));
     const sales = desks(2),
       buys = desks(6);
     const contracts = lookup.contracts[c.id].filter((d) => d.item === id);
@@ -447,7 +444,9 @@ export function quarterly(
       (s, u) =>
         s +
         u.ids.reduce((v, i) => v + g.people[i].salary, 0) /
-          (u.task?.role === 3 ? u.task.list.length : 1),
+          (u.task?.role === 3
+            ? u.task.list.length
+            : Math.max(1, tradeLines(u.task).length)),
       0,
     );
     // Recover observed labour costs in the asking rate, within the normal competitive range.
@@ -540,7 +539,7 @@ export function quarterly(
       }
       if (!lines.length)
         for (const u of [...buys, ...sales]) {
-          const t = u.task;
+          const t = route(u);
           if (isTrade(t) && !t.contractId)
             t.count = Math.max(1, Math.min(t.count, base + 2));
         }
@@ -603,8 +602,18 @@ export function quarterly(
           f.history.slice(-13).reduce((s, h) => s + h.profit, 0) < 0)
       ) {
         for (const u of [...sales, ...buys, ...shops]) {
-          const t = u.task ?? u.vacancy;
+          const t = route(u) ?? u.task ?? u.vacancy;
           if (isTrade(t) && t.contractId) continue;
+          if (isTrade(t)) {
+            const rest = pack(
+              tradeLines(u.task ?? u.vacancy).filter((r) => r.item !== sku),
+            );
+            if (rest) {
+              if (u.task) u.task = rest;
+              else u.vacancy = rest;
+              continue;
+            }
+          }
           if (t?.role === 3) {
             t.list = t.list.filter((i) => i !== sku);
             if (t.list.length) continue;
@@ -656,6 +665,32 @@ export function quarterly(
       sum.buyPoints > 0 &&
       sum.suppliers > 0 &&
       sum.need > sum.bought;
+    for (const u of buys) {
+      const t = route(u);
+      if (!t || !u.ids.length || !g.companies[c.id].channel) continue;
+      if (sum.funds >= 3 || sum.stock > 2 * sum.sold) t.safety = 0;
+      else if (
+        sum.supply + sum.peerBuy >= 3 &&
+        sellout >= 3 &&
+        spare > market.average * base * 2
+      )
+        t.safety = "auto";
+      if (sum.buyBlocked >= 4 && tradeLines(u.task).length > 1) {
+        const free = g.units.find(
+          (v) =>
+            v.role === 6 &&
+            v.ids.length &&
+            !v.task &&
+            !v.vacancy &&
+            v.inbound == null,
+        );
+        if (free) {
+          free.task = pack([t]);
+          u.task = pack(tradeLines(u.task).filter((r) => r !== t));
+          record(x.name + "の調達を分担。管理枠不足が継続");
+        }
+      }
+    }
     const downstream = g.units.some(
       (u) =>
         u.task?.role === 1 &&
@@ -808,16 +843,22 @@ export function quarterly(
     }
     if (role === 6 || role === 2) {
       const existing = (role === 6 ? buys : sales).find(
-        (u) => isTrade(u.task) && !u.task.contractId,
+        (u) => u.task && route(u) && !route(u)?.contractId,
       );
-      const t = existing?.task;
+      const t = existing && route(existing);
       if (isTrade(t)) {
         const candidates = role === 6 ? lookup.sellers[id] : lookup.buyers[id];
         const partner = candidates.find(
           (j) => j !== c.id && ![t.company, ...(t.backups ?? [])].includes(j),
         );
         if (partner != null)
-          task = { ...t, company: partner, backups: [], review: g.week + 13 };
+          task = {
+            ...t,
+            more: undefined,
+            company: partner,
+            backups: [],
+            review: g.week + 13,
+          };
       }
     }
     if (role) open(c, role, id, task);
@@ -825,12 +866,15 @@ export function quarterly(
       !role &&
       !key &&
       ![...buys, ...sales].some(
-        (u) => isTrade(u.task) && !u.task.contractId && u.task.count < volume,
+        (u) =>
+          u.task &&
+          !route(u)?.contractId &&
+          (route(u)?.count ?? Infinity) < volume,
       )
     )
       continue;
     for (const u of [...buys, ...sales]) {
-      const t = u.task;
+      const t = route(u);
       if (isTrade(t)) t.count = Math.max(t.count, volume);
     }
     target.volume = volume;
