@@ -58,12 +58,12 @@ g.units = [
     status: "仕入10個",
   },
 ];
-const screen = (Component, props, page = 7) =>
+const screen = (Component, props, page = 7, memory = new Map()) =>
   render(
     h(
       SessionContext.Provider,
       { value: { g, go: () => {}, dispatch: () => {}, open: () => {} } },
-      h(Page, { page, memory: new Map() }, h(Component, props)),
+      h(Page, { page, memory }, h(Component, props)),
     ),
   );
 test("工程一覧で自社品と仕入品の在庫を区別し、詳細を展開でき、直接操作を残す", () => {
@@ -106,5 +106,49 @@ test("原価比較は共有調達枠、他品目の確保量と給与配賦を�
   assert.match(html, /他品目/);
   assert.match(html, /給与配賦/);
   assert.match(html, /総コスト（万円\/個）/);
+  assert.equal(JSON.stringify(g), before);
+});
+
+test("工程ノードの開閉を保持し、折り畳んでも実際の在庫・担当・不足を表示する", () => {
+  const before = JSON.stringify(g);
+  const props = { selection: [category, -1], set: () => {} };
+  const closed = screen(Supply, props);
+  assert.match(closed, /class="chainConnections"/);
+  assert.match(
+    closed,
+    /data-chain-node="material-\d+" data-chain-kind="material" data-chain-tone="(?:risk|normal)" data-expanded="false"/,
+  );
+  assert.match(
+    closed,
+    /data-chain-node="wholesale" data-chain-kind="channel" data-chain-tone="idle" data-expanded="false"/,
+  );
+  assert.match(
+    closed,
+    /data-chain-node="publicity" data-chain-kind="support" data-chain-tone="support"/,
+  );
+  assert.match(closed, /調達チーム/);
+  assert.match(closed, /全社計画必要/);
+  const expanded = screen(
+    Supply,
+    props,
+    7,
+    new Map([
+      [
+        "chainExpanded",
+        {
+          [`${category}:product`]: true,
+          [`${category}:material-${raw}`]: true,
+        },
+      ],
+    ]),
+  );
+  assert.match(
+    expanded,
+    /data-chain-node="product" data-chain-kind="product" data-chain-tone="normal" data-expanded="true"/,
+  );
+  assert.match(
+    expanded,
+    new RegExp(`data-chain-node="material-${raw}"[^>]+data-expanded="true"`),
+  );
   assert.equal(JSON.stringify(g), before);
 });

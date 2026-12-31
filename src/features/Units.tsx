@@ -32,6 +32,15 @@ export function Units() {
   const [pages, page] = useView<Record<string, number>>("pages", {});
   const [closed, fold] = useView<Record<string, boolean>>("closed", {});
   const [notice, announce] = useState("");
+  const term = query.trim().toLowerCase();
+  const companyKey = "company";
+  const directKey = "direct";
+  const branchKey = (id: number) => "branch:" + id;
+  const unitKey = (id: number) => "unit:" + g.units[id].name;
+  const unitClosed = (id: number) => closed[unitKey(id)] ?? true;
+  const expanded = (key: string) => !!term || !closed[key];
+  const toggle = (key: string, value: boolean) =>
+    fold((previous) => ({ ...previous, [key]: value }));
   const assigned = new Set(
     groups.filter((a) => !a.division).flatMap((a) => a.children),
   );
@@ -41,6 +50,104 @@ export function Units() {
   const root = g.units.flatMap((_, i) => (assigned.has(i) ? [] : [i]));
   const counts = [0, 0, 0];
   for (const u of g.units) counts[state(u)]++;
+  const all = g.units.map((_, i) => i);
+  function descendants(id: number): number[] {
+    if (id < 0) return root;
+    const group = groups[id];
+    return group.division
+      ? group.children.flatMap(descendants)
+      : group.children;
+  }
+  function parentNames(id: number) {
+    if (id < 0) return [g.name, "本社直轄"];
+    return [
+      g.name,
+      groups[id].name,
+      groups.find((a) => a.division && a.children.includes(id))?.name,
+    ];
+  }
+  function matches(index: number, id: number) {
+    const u = g.units[index];
+    return (
+      !term ||
+      [
+        ...parentNames(id),
+        u.name,
+        roles[u.role],
+        u.task?.label,
+        u.status,
+        ...lines(u.task).map((r) => g.items[r.item]?.name),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term)
+    );
+  }
+  function branchMatches(id: number): boolean {
+    const a = groups[id];
+    return (
+      !term ||
+      parentNames(id).join(" ").toLowerCase().includes(term) ||
+      (a.division
+        ? a.children.some(branchMatches)
+        : a.children.some((i) => matches(i, id)))
+    );
+  }
+  function summary(ids: number[]) {
+    const people = new Set(ids.flatMap((i) => g.units[i].ids)).size;
+    const active = ids.filter((i) => state(g.units[i]) === 0).length;
+    const blocked = ids.filter((i) => state(g.units[i]) === 2).length;
+    return (
+      <span className="orgSummary">
+        <small>
+          {ids.length} ユニット　{people}名
+        </small>
+        <span className="enough">稼働 {active}</span>
+        <span className={blocked ? "warn" : ""}>要確認 {blocked}</span>
+      </span>
+    );
+  }
+  function setAll(value: boolean) {
+    const next: Record<string, boolean> = {
+      [companyKey]: false,
+      [directKey]: value,
+    };
+    for (const id of [-1, ...groups.map((_, i) => i)]) {
+      if (id >= 0) next[branchKey(id)] = value;
+      for (const role of roleOrder) next[id + ":" + role] = value;
+    }
+    for (const id of all) next[unitKey(id)] = value;
+    fold(next);
+  }
+  function newUnit(parent = -1) {
+    const division = groups.findIndex(
+      (a) => a.division && a.children.includes(parent),
+    );
+    fold((previous) => ({
+      ...previous,
+      [companyKey]: false,
+      [directKey]: false,
+      [branchKey(parent)]: false,
+      [branchKey(division)]: false,
+      ...Object.fromEntries(
+        roleOrder.map((role) => [`${parent}:${role}`, false]),
+      ),
+    }));
+    open({ kind: "team", parent: parent < 0 ? undefined : parent });
+  }
+  function branchToggle(key: string, label: string) {
+    return (
+      <button
+        className="branchToggle"
+        aria-expanded={expanded(key)}
+        aria-label={label + (expanded(key) ? "を折りたたむ" : "を展開")}
+        disabled={!!term}
+        onClick={() => toggle(key, expanded(key))}
+      >
+        <ChevronDown />
+      </button>
+    );
+  }
   function title(s: Source) {
     return s.department ? groups[s.index].name : g.units[s.index].name;
   }
@@ -50,8 +157,22 @@ export function Units() {
     announce(
       title(s) + " → " + (dest == null ? "本社直轄" : groups[dest].name),
     );
-    if (!s.department)
-      fold({ ...closed, [parent + ":" + g.units[s.index].role]: false });
+    fold((previous) => ({
+      ...previous,
+      [companyKey]: false,
+      [directKey]: false,
+      [branchKey(parent)]: false,
+      ...(!s.department
+        ? {
+            [parent + ":" + g.units[s.index].role]: false,
+            [branchKey(
+              groups.findIndex(
+                (a) => a.division && a.children.includes(parent),
+              ),
+            )]: false,
+          }
+        : {}),
+    }));
     select(undefined);
     search("");
     page({});
@@ -98,11 +219,13 @@ export function Units() {
   function card(index: number) {
     const u = g.units[index],
       t = u.task,
-      mode = state(u);
+      mode = state(u),
+      unfolded = !!term || !unitClosed(index);
     return (
       <section
         key={index}
         className="station"
+        data-expanded={unfolded}
         data-role={u.role}
         {...source(index)}
       >
@@ -116,6 +239,17 @@ export function Units() {
           >
             {u.name}
           </button>
+          <button
+            className="stationToggle"
+            aria-expanded={unfolded}
+            aria-label={
+              u.name + (unfolded ? "の詳細を折りたたむ" : "の詳細を展開")
+            }
+            disabled={!!term}
+            onClick={() => toggle(unitKey(index), unfolded)}
+          >
+            <ChevronDown />
+          </button>
         </div>
         <div className="stationStats">
           <UnitLink index={index} count />
@@ -124,156 +258,153 @@ export function Units() {
             点
           </span>
         </div>
-        <div className="mission" title={t?.label ?? "未割当"}>
-          <span className="missionLabel">
-            {isTrade(t) && !t.buy
-              ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
-              : (t?.label ?? "未割当")}
-          </span>
-          {isTrade(t) ? (
-            <small
-              title={lines(t)
-                .map((r) => g.items[r.item].name + " 上限" + r.count + "個/週")
-                .join("・")}
-            >
-              {t.more ? lines(t).length + "品目 " : "週" + t.count + "個 "}管理{" "}
-              {u.managed ?? 0}/{u.ids.length ? tradePoints(skill(g, u)) : 0}pt
-            </small>
-          ) : t?.role === 0 && t.project ? (
-            <small>累計 {t.project.cost}万円</small>
-          ) : (
-            <small>&nbsp;</small>
-          )}
+        <div className="stationResult">
+          <div className="mission" title={t?.label ?? "未割当"}>
+            <span className="missionLabel">
+              {isTrade(t) && !t.buy
+                ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
+                : (t?.label ?? "未割当")}
+            </span>
+            {isTrade(t) ? (
+              <small
+                title={lines(t)
+                  .map(
+                    (r) => g.items[r.item].name + " 上限" + r.count + "個/週",
+                  )
+                  .join("・")}
+              >
+                {t.more ? lines(t).length + "品目 " : "週" + t.count + "個 "}
+                管理 {u.managed ?? 0}/
+                {u.ids.length ? tradePoints(skill(g, u)) : 0}pt
+              </small>
+            ) : t?.role === 0 && t.project ? (
+              <small>累計 {t.project.cost}万円</small>
+            ) : null}
+          </div>
+          <div className="signal" data-mode={mode}>
+            <i />
+            <span className="stationSignalText" title={u.status ?? "待機中"}>
+              {t?.role === 4 && !t.campaign && "旧調査 ・ "}
+              {isTrade(t) && t.more
+                ? lines(t).filter((r) => tradeLineReport(u, r).issue).length
+                  ? "一部品目に取引上の課題"
+                  : "品目別の前週実績"
+                : activityText(u.status || "待機中")}
+            </span>
+            {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
+          </div>
         </div>
-        <div className="signal" data-mode={mode}>
-          <i />
-          <span className="stationSignalText" title={u.status ?? "待機中"}>
-            {t?.role === 4 && !t.campaign && "旧調査 ・ "}
-            {isTrade(t) && t.more
-              ? lines(t).filter((r) => tradeLineReport(u, r).issue).length
-                ? "一部品目に取引上の課題"
-                : "品目別の前週実績"
-              : activityText(u.status || "待機中")}
-          </span>
-          {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
-        </div>
-        {isTrade(t) && t.more && (
-          <details className="stationPortfolio">
-            <summary>品目別実績（{lines(t).length}品目）</summary>
-            <Table
-              titles="品目 上限(個/週) 契約実績(個) スポット実績(個) 管理(pt) 状況"
-              rows={lines(t).map((r) => {
-                const report = tradeLineReport(u, r);
-                return [
-                  g.items[r.item].name,
-                  r.count,
-                  report.contract,
-                  report.spot,
-                  report.points,
-                  <span className={report.issue ? "warn" : ""}>
-                    {report.reasons.join("・") ||
-                      (report.records.length ? "取引実績あり" : report.status)}
-                  </span>,
-                ];
-              })}
-            />
-          </details>
-        )}
-        <div className="stationOps">
+        <div className="stationDetail" hidden={!unfolded}>
           {isTrade(t) && t.more && (
-            <button
-              onClick={() =>
-                open({ kind: "task", index, line: lines(t).length })
-              }
-            >
-              品目管理
-            </button>
+            <details className="stationPortfolio">
+              <summary>品目別実績（{lines(t).length}品目）</summary>
+              <Table
+                titles="品目 上限(個/週) 契約実績(個) スポット実績(個) 管理(pt) 状況"
+                rows={lines(t).map((r) => {
+                  const report = tradeLineReport(u, r);
+                  return [
+                    g.items[r.item].name,
+                    r.count,
+                    report.contract,
+                    report.spot,
+                    report.points,
+                    <span className={report.issue ? "warn" : ""}>
+                      {report.reasons.join("・") ||
+                        (report.records.length
+                          ? "取引実績あり"
+                          : report.status)}
+                    </span>,
+                  ];
+                })}
+              />
+            </details>
           )}
-          {isTrade(t) && t.contractId && !t.more && (
-            <button onClick={() => open({ kind: "task", index, line: 1 })}>
-              品目追加
-            </button>
-          )}
-          {isTrade(t) && t.contractId ? (
-            <button onClick={() => go("contracts")}>契約一覧</button>
-          ) : (
-            <>
+          <div className="stationOps">
+            {isTrade(t) && t.more && (
               <button
-                disabled={!u.ids.length}
-                className={u.task || !u.ids.length ? "" : "primary"}
                 onClick={() =>
-                  open({ kind: u.task ? "release" : "task", index })
+                  open({ kind: "task", index, line: lines(t).length })
                 }
               >
-                {u.task ? "解除" : "割当"}
+                品目管理
               </button>
-              {u.task && !(u.task.role === 0 && u.task.done) && (
-                <button onClick={() => open({ kind: "task", index })}>
-                  {u.task.role === 4 ? "採用状況" : "割当編集"}
+            )}
+            {isTrade(t) && t.contractId && !t.more && (
+              <button onClick={() => open({ kind: "task", index, line: 1 })}>
+                品目追加
+              </button>
+            )}
+            {isTrade(t) && t.contractId ? (
+              <button onClick={() => go("contracts")}>契約一覧</button>
+            ) : (
+              <>
+                <button
+                  disabled={!u.ids.length}
+                  className={u.task || !u.ids.length ? "" : "primary"}
+                  onClick={() =>
+                    open({ kind: u.task ? "release" : "task", index })
+                  }
+                >
+                  {u.task ? "解除" : "割当"}
                 </button>
-              )}
-            </>
-          )}
-          {u.task?.role === 0 && u.task.done && (
-            <button
-              onClick={() => {
-                const t = u.task;
-                if (t?.role !== 0) return;
-                const id = g.items[t.item].own
-                  ? t.item
-                  : g.items.findIndex((x) => x.own && x.name === t.name);
-                if (id >= 0)
-                  open({
-                    kind: "pick",
-                    step: {
-                      label: "製品生産",
-                      role: 1,
-                      target: id,
-                      category: g.items.findIndex(
-                        (x) => x.name === g.items[id].category,
-                      ),
-                      specific: true,
-                      test: (a) => a.role === 1 && a.item === id,
-                    },
-                  });
-              }}
-            >
-              生産へ
+                {u.task && !(u.task.role === 0 && u.task.done) && (
+                  <button onClick={() => open({ kind: "task", index })}>
+                    {u.task.role === 4 ? "採用状況" : "割当編集"}
+                  </button>
+                )}
+              </>
+            )}
+            {u.task?.role === 0 && u.task.done && (
+              <button
+                onClick={() => {
+                  const t = u.task;
+                  if (t?.role !== 0) return;
+                  const id = g.items[t.item].own
+                    ? t.item
+                    : g.items.findIndex((x) => x.own && x.name === t.name);
+                  if (id >= 0)
+                    open({
+                      kind: "pick",
+                      step: {
+                        label: "製品生産",
+                        role: 1,
+                        target: id,
+                        category: g.items.findIndex(
+                          (x) => x.name === g.items[id].category,
+                        ),
+                        specific: true,
+                        test: (a) => a.role === 1 && a.item === id,
+                      },
+                    });
+                }}
+              >
+                生産へ
+              </button>
+            )}
+            <button onClick={() => open({ kind: "team", index })}>編成</button>
+            <button onClick={() => open({ kind: "deleteTeam", index })}>
+              削除
             </button>
-          )}
-          <button onClick={() => open({ kind: "team", index })}>編成</button>
-          <button onClick={() => open({ kind: "deleteTeam", index })}>
-            削除
-          </button>
 
-          <button onClick={() => select({ index, department: false })}>
-            移動
-          </button>
+            <button onClick={() => select({ index, department: false })}>
+              移動
+            </button>
+          </div>
         </div>
       </section>
     );
   }
   function lane(id: number, children: number[]) {
-    const term = query.trim().toLowerCase();
     const buckets = roles.map(() => [] as number[]);
-    for (const i of children) {
-      const u = g.units[i];
-      if (
-        !term ||
-        [u.name, roles[u.role], u.task?.label, u.status]
-          .join(" ")
-          .toLowerCase()
-          .includes(term)
-      )
-        buckets[u.role].push(i);
-    }
+    for (const i of children)
+      if (matches(i, id)) buckets[g.units[i].role].push(i);
     return (
       <>
         {roleOrder.map((role) => {
           const ids = buckets[role];
           if (!ids.length) return null;
           const key = id + ":" + role;
-          const expanded = !closed[key];
+          const show = expanded(key);
           const active = ids.filter((i) => state(g.units[i]) === 0).length;
           const blocked = ids.filter((i) => state(g.units[i]) === 2).length;
           const people = ids.reduce((sum, i) => sum + g.units[i].ids.length, 0);
@@ -283,8 +414,9 @@ export function Units() {
             <div className="roleLane" key={key} data-role={role}>
               <button
                 className="laneToggle"
-                aria-expanded={expanded}
-                onClick={() => fold({ ...closed, [key]: expanded })}
+                aria-expanded={show}
+                disabled={!!term}
+                onClick={() => toggle(key, show)}
               >
                 <ChevronDown />
                 <RoleBadge role={role} />
@@ -293,9 +425,9 @@ export function Units() {
                 </small>
                 <aside />
                 <span className="enough">稼働 {active}</span>
-                {blocked > 0 && <span className="warn">要確認 {blocked}</span>}
+                <span className={blocked ? "warn" : ""}>要確認 {blocked}</span>
               </button>
-              {expanded && (
+              {show && (
                 <>
                   <div className="stations">
                     {ids.slice(current * size, (current + 1) * size).map(card)}
@@ -322,20 +454,8 @@ export function Units() {
             </div>
           );
         })}
-        {!term ? (
-          <button
-            className="addStation"
-            onClick={() =>
-              open({ kind: "team", parent: id < 0 ? undefined : id })
-            }
-          >
-            <Plus />
-            ユニット新設
-          </button>
-        ) : (
-          !buckets.some((ids) => ids.length) && (
-            <small>一致するユニットなし</small>
-          )
+        {term && !buckets.some((ids) => ids.length) && (
+          <small>一致するユニットなし</small>
         )}
       </>
     );
@@ -344,6 +464,8 @@ export function Units() {
     const a = groups[id],
       manager = a.manager,
       bonus = Math.round(multiplier(g, a) * 100);
+    if (!branchMatches(id)) return null;
+    const key = branchKey(id);
     return (
       <div
         key={id}
@@ -351,6 +473,7 @@ export function Units() {
         {...target(id)}
       >
         <div className="branchHead" {...(!a.division ? source(id, true) : {})}>
+          {branchToggle(key, a.name)}
           {a.division ? <Layers3 /> : <GripVertical />}
           <small>{a.division ? "事業部" : "部署"}</small>
           <b>{a.name}</b>
@@ -362,7 +485,14 @@ export function Units() {
           <span className={bonus < 100 ? "warn" : bonus > 100 ? "enough" : ""}>
             組織能力倍率 {bonus}%
           </span>
+          {summary(descendants(id))}
           <aside />
+          {!a.division && (
+            <button className="addStation" onClick={() => newUnit(id)}>
+              <Plus />
+              ユニット新設
+            </button>
+          )}
           <button onClick={() => setEdit(id)}>編集</button>
           {!a.division && (
             <button onClick={() => select({ index: id, department: true })}>
@@ -370,21 +500,22 @@ export function Units() {
             </button>
           )}
         </div>
-        {a.division ? (
-          a.children.length ? (
-            a.children.map(branch)
+        {expanded(key) &&
+          (a.division ? (
+            a.children.length ? (
+              a.children.map(branch)
+            ) : (
+              <article>部署をここに移動</article>
+            )
           ) : (
-            <article>部署をここに移動</article>
-          )
-        ) : (
-          lane(id, a.children)
-        )}
+            lane(id, a.children)
+          ))}
       </div>
     );
   }
   return (
     <section
-      className="orgBoard"
+      className="orgBoard orgCompact"
       onDragLeave={(e) => {
         if (
           !(e.relatedTarget instanceof Node) ||
@@ -407,34 +538,47 @@ export function Units() {
           value={query}
           onChange={(e) => {
             search(e.target.value);
-            fold({});
             page({});
           }}
         />
+        <button disabled={!!term} onClick={() => setAll(false)}>
+          すべて展開
+        </button>
+        <button disabled={!!term} onClick={() => setAll(true)}>
+          すべて折りたたむ
+        </button>
         <span className="enough">稼働 {counts[0]}</span>
         <small>待機・完了 {counts[1]}</small>
-        <span className="warn">要確認 {counts[2]}</span>
+        <span className={counts[2] ? "warn" : ""}>要確認 {counts[2]}</span>
         <small role="status">
           {notice || "ドラッグまたは「移動」で所属変更"}
         </small>
       </div>
       <div className="orgRoot" {...target(-1)}>
+        {branchToggle(companyKey, g.name)}
         <Crest name={g.name} />
         <b>{g.name}</b>
-        <small>本社直轄</small>
+        <small>全社</small>
+        {summary(all)}
         <aside />
-        <button className="primary" onClick={() => open({ kind: "team" })}>
+        <button className="primary" onClick={() => newUnit()}>
           <Plus />
           ユニット新設
         </button>
       </div>
-      <div className="hierarchy">
-        {groups.map((_, i) => !nested.has(i) && branch(i))}
-        <div className="branch" {...target(-1)}>
-          <div className="branchHead">本社直轄　{root.length} ユニット</div>
-          {lane(-1, root)}
+      {expanded(companyKey) && (
+        <div className="hierarchy">
+          {groups.map((_, i) => !nested.has(i) && branch(i))}
+          <div className="branch" {...target(-1)}>
+            <div className="branchHead">
+              {branchToggle(directKey, "本社直轄")}
+              <b>本社直轄</b>
+              {summary(root)}
+            </div>
+            {expanded(directKey) && lane(-1, root)}
+          </div>
         </div>
-      </div>
+      )}
       {edit != null && (
         <Organization index={edit} close={() => setEdit(undefined)} />
       )}

@@ -88,6 +88,15 @@ try {
   await click("サプライチェーン");
   // The category selector narrows the second level without renumbering item IDs.
   const initialCategory = await p.inputValue("[name=chainCategory]");
+  const productNode = p.locator('[data-chain-node="product"]');
+  assert.equal(await productNode.getAttribute("data-expanded"), "false");
+  await productNode.locator(".chainNodeToggle").click();
+  assert.equal(await productNode.getAttribute("data-expanded"), "true");
+  await click("組織");
+  await click("サプライチェーン");
+  assert.equal(await productNode.getAttribute("data-expanded"), "true");
+  await click("全折り畳み");
+  assert.equal(await productNode.getAttribute("data-expanded"), "false");
   await sel("chainCategoryField", "家電");
   assert.equal(await p.locator("[name=chainCategory] optgroup").count(), 1);
   assert.equal(
@@ -267,6 +276,26 @@ try {
   assert.equal(await p.locator(".worker").count(), 8);
   await p.waitForSelector(".chainStage .stageArrow path");
   assert.equal(await p.locator(".chainStage").count(), 3);
+  // Edges are visible-node relationships, not fixed coordinates. Ensure the
+  // involved nodes are within their own scroll viewport at the desktop size.
+  await p.setViewportSize({ width: 1366, height: 900 });
+  await click("全折り畳み");
+  await p.locator('[data-chain-node="product"]').scrollIntoViewIfNeeded();
+  await p.locator('[data-chain-node="retail"]').scrollIntoViewIfNeeded();
+  await p
+    .locator('[data-chain-kind="material"]')
+    .first()
+    .scrollIntoViewIfNeeded();
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: join(tmpdir(), "firm-chain-folded.png") });
+  await p.waitForSelector('.chainConnections [data-edge="retail"] path', {
+    state: "attached",
+  });
+  assert.ok(
+    await p.locator('.chainConnections [data-edge^="material-"]').count(),
+  );
+  await p.setViewportSize({ width: 1180, height: 750 });
+  await click("全展開");
   assert.match(await p.locator(".chainSummary").innerText(), /自社製品在庫/);
   assert.ok(
     await p.evaluate(() => {
@@ -389,18 +418,27 @@ try {
     await p.setViewportSize({ width: 1180, height: 844 });
   }
   assert.equal(await p.locator(".worker").count(), 8);
-  await p.locator(".worker button.entity").first().click();
+  await click("全展開");
+  await p
+    .locator(".worker button.entity")
+    .filter({ visible: true })
+    .first()
+    .click();
   await p.locator("dialog .portrait").first().click();
   await click("担当歴・功績");
   await p.getByText("担当履歴", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
   await p.getByText("ユニット詳細", { exact: false }).first().waitFor();
   await p.keyboard.press("Escape");
-  await p.locator(".worker button.entity").first().click();
+  await p
+    .locator(".worker button.entity")
+    .filter({ visible: true })
+    .first()
+    .click();
   await click("編成");
   await click("編成を更新");
   assert.equal(await p.inputValue("[name=chainProduct]"), "150");
-  await p.locator(".worker .crest").first().click();
+  await p.locator(".worker .crest").filter({ visible: true }).first().click();
   await p.getByText("在籍メンバー", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
   assert.equal(await p.inputValue("[name=chainProduct]"), "150");
@@ -458,6 +496,9 @@ try {
     await lanes.evaluateAll((nodes) => nodes.map((n) => n.dataset.role)),
     ["0", "1", "6", "2", "3", "5"],
   );
+  await click("すべて折りたたむ");
+  assert.equal(await p.locator(".station").count(), 0);
+  await click("すべて展開");
   const sales = lanes.filter({ has: p.locator('.laneToggle [data-role="2"]') });
   await sales.locator(".laneToggle").click();
   assert.equal(await sales.locator(".station").count(), 0);
@@ -507,6 +548,9 @@ try {
     .evaluate((el) => el.scrollIntoView({ block: "start" }));
   await first.locator(".station").first().dragTo(second.locator(".branchHead"));
   assert.equal(await second.locator(".station").count(), 3);
+  const movedCard = second.locator(".station").filter({ hasText: moved });
+  if ((await movedCard.getAttribute("data-expanded")) !== "true")
+    await movedCard.locator(".stationToggle").click();
   await second
     .locator(".station")
     .filter({ hasText: moved })
@@ -518,6 +562,12 @@ try {
   await p.fill("dialog [name=unitName]", "予備班");
   await click("新設");
   await second.getByText("予備班", { exact: true }).waitFor();
+  if (process.env.QA_SHOTS) {
+    await click("すべて折りたたむ");
+    await p.screenshot({ path: join(tmpdir(), "firm-org-folded.png") });
+    await click("すべて展開");
+    await p.screenshot({ path: join(tmpdir(), "firm-org-open.png") });
+  }
   await click("企業・IPO");
   await click("資本政策");
   await p.getByText("上場条件").first().waitFor();
@@ -556,6 +606,7 @@ try {
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("組織");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("すべて展開");
   await click("編成");
   await p.locator("dialog input:checked").first().uncheck();
   await click("編成を更新");
@@ -625,6 +676,7 @@ try {
   await sel("role", 4);
   await p.locator("dialog [type=checkbox]").first().check();
   await click("新設");
+  await click("すべて展開");
   await p
     .locator('.station[data-role="4"]')
     .getByText("割当", { exact: true })
@@ -646,6 +698,7 @@ try {
   await click("次週へ");
   await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
   await click("組織");
+  await click("すべて展開");
   await click("採用状況");
   await p
     .getByText(/累計 2万円/)

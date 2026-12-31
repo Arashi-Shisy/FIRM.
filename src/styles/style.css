@@ -2327,3 +2327,257 @@ dialog:has(.comparison) article {
   width: 12px;
   height: 12px;
 }
+
+/* Connected supply map. Compact summaries stay actionable when folded. */
+.chainBoardActions {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+  flex: 0 0 auto;
+  min-width: 0;
+  color: var(--sub);
+}
+.chainBoardActions > small {
+  font-size: var(--note);
+}
+.chainBoardActions > button {
+  padding: 3px 8px;
+  font-size: var(--label);
+  flex-shrink: 0;
+}
+.chainBoard {
+  position: relative;
+  gap: clamp(22px, 3vw, 46px);
+  isolation: isolate;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 6px;
+}
+.chainStage {
+  background: transparent;
+  border: 0;
+  overflow: hidden;
+}
+.chainStage > h3 {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  margin: 0 0 4px;
+}
+.chainFlow {
+  padding: 4px 2px;
+  overflow-x: hidden;
+}
+.chainNodeStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-block: auto;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.chainNodeStack > section {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.chainNode {
+  border: 1px solid color-mix(in srgb, var(--link) 30%, var(--line));
+  background: var(--panel);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.chainNode.focus {
+  border-color: var(--blue);
+}
+.chainNode[data-chain-tone="risk"] {
+  border-color: color-mix(in srgb, var(--negative) 70%, var(--line));
+}
+.chainNode[data-chain-tone="retail"] {
+  border-color: color-mix(in srgb, var(--retail) 50%, var(--line));
+}
+.chainNode[data-chain-tone="sales"] {
+  border-color: color-mix(in srgb, var(--sales) 50%, var(--line));
+}
+.chainNode[data-chain-tone="support"] {
+  border-color: color-mix(in srgb, var(--publicity) 30%, var(--line));
+}
+.chainNode > h3 {
+  font-size: var(--body);
+  min-height: 32px;
+}
+.chainNode > h3 > aside {
+  min-width: 0;
+}
+.chainNodeToggle {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--link);
+}
+.chainNodeToggle svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+}
+.chainNodeToggle[aria-expanded="true"] svg {
+  transform: none;
+}
+.chainNode[data-expanded="false"] .chainExpandable,
+.chainNode[data-expanded="false"] .chainWorker {
+  display: none;
+}
+.chainNode[data-expanded="true"] .chainCrewMini {
+  display: none;
+}
+.chainCrewList {
+  border-top: 1px solid var(--line);
+}
+.chainCrew + .chainCrew {
+  border-top: 1px solid var(--line);
+}
+.chainCrewMini {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 5px;
+  font-size: var(--note);
+  min-width: 0;
+  color: var(--sub);
+}
+.chainCrewMini > span,
+.chainCrewMini > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chainCrewMini > span {
+  flex: 1 1 0;
+  color: var(--link);
+}
+.chainCrewMini > small {
+  flex: 1 1 0;
+  text-align: right;
+}
+.chainCrewMini > small.warn {
+  color: var(--negative);
+}
+.chainProductMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.chainProductMetrics > div {
+  text-align: center;
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+.chainProductMetrics > div:last-child {
+  border: 0;
+}
+.chainProductMetrics small {
+  display: block;
+  font-size: var(--note);
+  color: var(--sub);
+}
+.chainProductMetrics b {
+  display: block;
+  font-size: 18px;
+  line-height: 1.4;
+}
+.chainSkuLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 4px 8px;
+  gap: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.chainSkuLinks small {
+  font-size: var(--note);
+}
+.chainSkuLinks .entity {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.chainMarketEnd {
+  border-top: 1px dashed var(--line);
+  color: var(--retail);
+  font-size: var(--note);
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 4px 8px;
+  gap: 4px;
+}
+.chainMarketEnd svg {
+  width: 13px;
+  height: 13px;
+}
+.chainNode[data-chain-tone="idle"] .chainMarketEnd {
+  color: var(--sub);
+}
+.chainBoard > .chainConnections {
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+@container supply (max-width: 700px) {
+  .chainBoard {
+    gap: 0;
+    padding: 4px;
+  }
+  .chainBoard > .chainConnections {
+    display: none;
+  }
+  .chainNodeStack {
+    margin-block: 0;
+    gap: 8px;
+  }
+  .chainBoardActions {
+    flex-wrap: wrap;
+  }
+  .chainBoardActions > small {
+    flex: 1 0 100%;
+  }
+}
+@media (max-width: 950px) {
+  .chainBoard {
+    gap: 0;
+    padding: 4px;
+  }
+  .chainNodeStack {
+    margin-block: 0;
+    gap: 8px;
+  }
+  .chainBoardActions {
+    flex-wrap: wrap;
+  }
+  .chainBoardActions > small {
+    flex: 1 0 100%;
+  }
+}
+/* A long supplier name must not squeeze its logo underneath the headcount. */
+.chainNode .chainWorkerTop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.chainNode .chainWorkerTop:has(> button:nth-of-type(2)) {
+  grid-template-columns: minmax(0, 1fr) auto minmax(56px, 42%);
+}
+.chainNode .chainWorkerTop > button:last-child:not(:first-child) {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.chainNode .chainWorkerTop > small {
+  grid-column: auto;
+}

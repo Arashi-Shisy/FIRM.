@@ -1,0 +1,143 @@
+/* Compact hierarchy; all controls remain available in the expanded card. */
+.orgBoard.orgCompact .orgRoot,
+.orgBoard.orgCompact .branchHead {
+  gap: 5px;
+  padding: 4px 8px;
+}
+.orgBoard.orgCompact .branch {
+  padding-top: 6px;
+}
+.orgBoard.orgCompact .branch:before {
+  top: 6px;
+}
+.orgBoard.orgCompact .roleLane {
+  margin-top: 4px;
+}
+.orgBoard.orgCompact .roleLane .laneToggle {
+  gap: 6px;
+  padding-block: 3px;
+}
+.orgBoard.orgCompact .orgSummary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--note);
+}
+.orgBoard.orgCompact :is(.branchToggle, .stationToggle) {
+  padding: 2px;
+  flex: 0 0 auto;
+}
+.orgBoard.orgCompact
+  :is(.branchToggle, .stationToggle)[aria-expanded="false"]
+  > svg {
+  transform: rotate(-90deg);
+}
+.orgBoard.orgCompact .branchHead .addStation {
+  width: auto;
+  margin: 0;
+  min-height: 0;
+  padding: 3px 7px;
+  border-style: solid;
+}
+.orgBoard.orgCompact .roleLane {
+  container-type: inline-size;
+}
+.orgBoard.orgCompact .roleLane .stations {
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, max(185px, calc((100% - 20px) / 6))), 1fr)
+  );
+  gap: 4px;
+  padding-top: 4px;
+  align-items: start;
+}
+.orgBoard.orgCompact .station {
+  padding: 4px 6px;
+  gap: 2px;
+}
+.orgBoard.orgCompact .stationTop {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 3px;
+}
+.orgBoard.orgCompact .stationTop .stationName {
+  font-size: var(--label);
+}
+.orgBoard.orgCompact .stationTop > svg {
+  width: 12px;
+}
+.orgBoard.orgCompact .stationStats {
+  min-height: 0;
+  gap: 3px;
+}
+.orgBoard.orgCompact .stationResult {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+.orgBoard.orgCompact .stationResult .mission {
+  display: block;
+  flex: 1 1 55%;
+  margin: 0;
+  font-size: var(--note);
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.orgBoard.orgCompact .stationResult .mission small {
+  display: none;
+}
+.orgBoard.orgCompact
+  .station[data-expanded="true"]
+  .stationResult
+  .mission
+  small {
+  display: block;
+}
+.orgBoard.orgCompact .stationResult .signal {
+  flex: 1 1 45%;
+  min-width: 0;
+  min-height: 0;
+  font-size: var(--note);
+  gap: 3px;
+}
+.orgBoard.orgCompact .station[data-expanded="false"] .signal .gauge {
+  display: none;
+}
+.orgBoard.orgCompact .stationDetail[hidden] {
+  display: none;
+}
+.orgBoard.orgCompact .stationDetail {
+  min-width: 0;
+}
+.orgBoard.orgCompact .stationOps {
+  margin-top: 4px;
+  padding-top: 4px;
+}
+@container (min-width: 390px) {
+  .orgBoard.orgCompact .station[data-expanded="true"] {
+    grid-column: span 2;
+  }
+}
+.orgBoard.orgCompact .station[data-expanded="true"] .stationResult {
+  align-items: flex-start;
+  flex-direction: column;
+}
+.orgBoard.orgCompact
+  .station[data-expanded="true"]
+  .stationResult
+  :is(.missionLabel, .stationSignalText, .mission small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.orgBoard.orgCompact .station[data-expanded="true"] .stationResult > * {
+  width: 100%;
+}
+/* Do not cut the weekly result before less important duplicate task text. */
+.orgBoard.orgCompact .station[data-expanded="false"] .stationResult .mission {
+  flex: 1 1 42%;
+}
+.orgBoard.orgCompact .station[data-expanded="false"] .stationResult .signal {
+  flex: 1 1 58%;
+}

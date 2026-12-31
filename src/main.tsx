@@ -12,6 +12,7 @@ import { World } from "./features/World";
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import "./styles/desk.css";
+import "./styles/orgCompact.css";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState } from "react";
 import {

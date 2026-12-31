@@ -9,13 +9,15 @@ import { UnitLink, CompanyLink } from "./Connections";
 import { PersonLink } from "./Personnel";
 import { ProductDetails } from "./ProductDetails";
 import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { SupplyConnections } from "./SupplyConnections";
 import {
   Boxes,
   Store,
   Building2,
   TrendingUp,
   ChevronRight,
+  ChevronDown,
   Plus,
 } from "lucide-react";
 import { skill, inputQty, materials, capacity, type Task } from "../engine";
@@ -38,6 +40,11 @@ export function Supply({
   set: (s: [number, number]) => void;
 }) {
   const [stage, selectStage] = useView("stage", 0);
+  const [expanded, setExpanded] = useView<Record<string, boolean>>(
+    "chainExpanded",
+    {},
+  );
+  const board = useRef<HTMLDivElement>(null);
   const [detail, show] = useState<number>();
   const [costDetail, setCostDetail] = useState<number>();
   const { g, go, open } = useGame();
@@ -73,6 +80,59 @@ export function Supply({
         (plan.planned.get(id) ?? 0) -
         (plan.orders.get(id) ?? 0),
     );
+  const keyFor = (id: string) => `${target}:${id}`;
+  const isOpen = (id: string) => expanded[keyFor(id)] ?? false;
+  const nodeIds = [
+    ...bom.map((m) => `material-${m.id}`),
+    "product",
+    "wholesale",
+    "retail",
+    "publicity",
+  ];
+  function setAll(value: boolean) {
+    setExpanded((prev) => ({
+      ...prev,
+      ...Object.fromEntries(nodeIds.map((id) => [keyFor(id), value])),
+    }));
+  }
+  function disclosure(id: string, label: string) {
+    return (
+      <button
+        type="button"
+        className="chainNodeToggle"
+        aria-expanded={isOpen(id)}
+        aria-label={`${label}の詳細`}
+        title={isOpen(id) ? "折り畳む" : "展開する"}
+        onClick={() =>
+          setExpanded((prev) => ({ ...prev, [keyFor(id)]: !isOpen(id) }))
+        }
+      >
+        <ChevronDown />
+      </button>
+    );
+  }
+  function node(
+    id: string,
+    kind: string,
+    tone: string,
+    head: ReactNode,
+    body: ReactNode,
+    className = "",
+  ) {
+    return (
+      <section
+        key={id}
+        className={`chainNode ${className}`}
+        data-chain-node={id}
+        data-chain-kind={kind}
+        data-chain-tone={tone}
+        data-expanded={isOpen(id)}
+      >
+        {head}
+        {body}
+      </section>
+    );
+  }
   function crew(
     label: string,
     role: Step["role"],
@@ -104,8 +164,18 @@ export function Supply({
           },
         }));
     });
+    const reports = units.map(({ u, index }) => {
+      const result = isTrade(u.task)
+        ? tradeLineReport(g.units[index], u.task)
+        : undefined;
+      return {
+        status: result?.status ?? u.status ?? "未稼働",
+        issue: result?.issue ?? /不足|なし/.test(u.status ?? ""),
+      };
+    });
+    const issues = reports.filter((r) => r.issue).length;
     return (
-      <>
+      <div className="chainCrew">
         <button
           className="crew pick"
           data-role={role}
@@ -130,6 +200,26 @@ export function Supply({
             )}
           </span>
         </button>
+        {units.length > 0 && (
+          <div
+            className="chainCrewMini"
+            title={units
+              .map(
+                ({ u }, i) =>
+                  `${u.name}：${reports[i].status}${role === 3 ? "（店舗全体）" : ""}`,
+              )
+              .join("／")}
+          >
+            <span>
+              {units[0].u.name}
+              {units.length > 1 ? ` 他${units.length - 1}` : ""}
+            </span>
+            <small className={issues ? "warn" : ""}>
+              {issues ? `要確認 ${issues}` : reports[0].status}
+              {role === 3 && !issues ? "（店舗全体）" : ""}
+            </small>
+          </div>
+        )}
         {units.map(({ u, index }) => {
           const report = isTrade(u.task)
             ? tradeLineReport(g.units[index], u.task)
@@ -157,6 +247,7 @@ export function Supply({
                 {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
                 <span title={report?.status ?? u.status}>
                   {report?.status ?? u.status ?? "未稼働"}
+                  {role === 3 ? "（店舗全体）" : ""}
                 </span>
                 {isTrade(u.task) && (
                   <small>
@@ -189,22 +280,27 @@ export function Supply({
             </div>
           );
         })}
-      </>
+      </div>
     );
   }
   const raw = bom.map(({ id, name, count }) => {
     const qty = inputQty(g, id);
-    return (
-      <section key={id}>
-        <h3 className="chainMaterialHead">
-          <ProductIcon p={items[id]} />
-          <button className="entity" onClick={() => show(id)}>
-            {name}
-          </button>
-          <small>×{count}</small>
-          <aside />
-          <b className={qty < count ? "warn" : "enough"}>在庫 {qty}個</b>
-        </h3>
+    const key = `material-${id}`;
+    return node(
+      key,
+      "material",
+      qty < count || gapOf(id) > 0 ? "risk" : "normal",
+      <h3 className="chainMaterialHead">
+        <ProductIcon p={items[id]} />
+        <button className="entity" title={name} onClick={() => show(id)}>
+          {name}
+        </button>
+        <small>×{count}</small>
+        <aside />
+        <b className={qty < count ? "warn" : "enough"}>在庫 {qty}個</b>
+        {disclosure(key, name)}
+      </h3>,
+      <>
         <div className="chainFactRow">
           <span>
             全社計画必要 <b>{plan.needs.get(id) ?? 0}個</b>
@@ -213,157 +309,255 @@ export function Supply({
             計画上の残不足（目安） <b>{gapOf(id)}個</b>
           </span>
         </div>
-        <button
-          className="chainCostLink"
-          type="button"
-          onClick={() => setCostDetail(id)}
-        >
-          内製／外製比較 <ChevronRight />
-        </button>
-        <details className="chainBreakdown">
-          <summary>設備・在庫計画・内製／外製比較</summary>
-          <ChainAssets id={id} />
-        </details>
-        {items[id].component && (
+        <div className="chainExpandable">
+          <button
+            className="chainCostLink"
+            type="button"
+            onClick={() => setCostDetail(id)}
+          >
+            内製／外製比較 <ChevronRight />
+          </button>
           <details className="chainBreakdown">
-            <summary>
-              内製に必要な素材（{materials(items[id]).length}品目）
-            </summary>
-            {materials(items[id]).map((m) => (
-              <article key={m.id}>
-                <b>
-                  {m.name} ×{m.count}
-                </b>
-                　在庫 {inputQty(g, m.id)}個
-                {crew(
-                  "内製 / 生産",
-                  1,
-                  (t) => t.role === 1 && t.item === m.id,
-                  { target: m.id },
-                )}
-                {crew(
-                  "仕入 / 調達",
-                  6,
-                  (t) => isTrade(t) && t.buy && t.item === m.id,
-                  { target: m.id, buy: true },
-                )}
-              </article>
-            ))}
+            <summary>設備・在庫計画・内製／外製比較</summary>
+            <ChainAssets id={id} />
           </details>
-        )}
-        {!items[id].mat ? (
-          <article>
-            自社製品も使用可{" "}
-            <button onClick={() => set([id, -1])}>{name}の工程へ</button>
-          </article>
-        ) : (
-          crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
+          {items[id].component && (
+            <details className="chainBreakdown">
+              <summary>
+                内製に必要な素材（{materials(items[id]).length}品目）
+              </summary>
+              {materials(items[id]).map((m) => (
+                <article key={m.id}>
+                  <b>
+                    {m.name} ×{m.count}
+                  </b>
+                  　在庫 {inputQty(g, m.id)}個
+                  {crew(
+                    "内製 / 生産",
+                    1,
+                    (t) => t.role === 1 && t.item === m.id,
+                    { target: m.id },
+                  )}
+                  {crew(
+                    "仕入 / 調達",
+                    6,
+                    (t) => isTrade(t) && t.buy && t.item === m.id,
+                    { target: m.id, buy: true },
+                  )}
+                </article>
+              ))}
+            </details>
+          )}
+        </div>
+        <div className="chainCrewList">
+          {!items[id].mat ? (
+            <article>
+              自社製品も使用可{" "}
+              <button onClick={() => set([id, -1])}>{name}の工程へ</button>
+            </article>
+          ) : (
+            crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
+              target: id,
+            })
+          )}
+          {crew("仕入 / 調達", 6, (t) => isTrade(t) && t.item === id && t.buy, {
             target: id,
-          })
-        )}
-        {crew("仕入 / 調達", 6, (t) => isTrade(t) && t.item === id && t.buy, {
-          target: id,
-          buy: true,
-        })}
-      </section>
+            buy: true,
+          })}
+        </div>
+      </>,
     );
   });
   const dev = (t: Task) =>
     t.role === 0 &&
     (matches(t.item) ||
       (specific && t.item === category && t.name === items[target].name));
-  const production = (
-    <section className="focus">
-      <h3>
-        <Boxes />
+  const production = node(
+    "product",
+    "product",
+    "normal",
+    <h3 className="chainMaterialHead">
+      <Boxes />
+      <button
+        className="entity"
+        onClick={() => show(target)}
+        title={items[target].name}
+      >
         {items[target].name}
-      </h3>
-      <Table
-        titles="製品 在庫(個) 前週生産(個) 前週販売(個)"
-        rows={items.flatMap((p, i) =>
-          matches(i)
-            ? [
-                [
-                  <button className="entity" onClick={() => show(i)}>
-                    {p.name}
-                    {!p.own ? "（仕入品）" : ""}
-                  </button>,
-                  p.qty ?? 0,
-                  p.weekly?.made ?? "—",
-                  p.weekly?.sold ?? "—",
-                ],
-              ]
-            : [],
-        )}
-      />
+      </button>
+      <aside />
+      {disclosure("product", items[target].name)}
+    </h3>,
+    <>
+      <div className="chainProductMetrics">
+        <div>
+          <small>自社在庫（個）</small>
+          <b>{ownStock}</b>
+        </div>
+        <div>
+          <small>前週生産（個）</small>
+          <b>{lastMade}</b>
+        </div>
+        <div>
+          <small>前週販売（個）</small>
+          <b>{lastSold}</b>
+        </div>
+      </div>
+      {!specific && (
+        <div className="chainSkuLinks">
+          <small>自社製品 {ownProducts.length}品目</small>
+          {items
+            .flatMap((p, i) =>
+              p.own && matches(i)
+                ? [
+                    <button
+                      className="entity"
+                      key={i}
+                      title={p.name}
+                      onClick={() => show(i)}
+                    >
+                      {p.name}
+                    </button>,
+                  ]
+                : [],
+            )
+            .slice(0, 3)}
+          {ownProducts.length > 3 && (
+            <button
+              className="entity"
+              type="button"
+              onClick={() =>
+                setExpanded((prev) => ({ ...prev, [keyFor("product")]: true }))
+              }
+            >
+              他{ownProducts.length - 3}品目
+            </button>
+          )}
+        </div>
+      )}
       <div className="chainFactRow">
         <span>材料のみの生産可能数</span>
-        <b>{bom.length ? capacity(g, items[target]) + "個" : "材料不要"}</b>
+        <b className={shortage.length ? "warn" : ""}>
+          {bom.length ? capacity(g, items[target]) + "個" : "材料不要"}
+        </b>
       </div>
       <small className="chainNote">
         設備・人員・週産上限・他製品の消費を除く
       </small>
-      <button
-        className="chainCostLink"
-        type="button"
-        onClick={() => setCostDetail(target)}
-      >
-        内製／外製比較 <ChevronRight />
-      </button>
-      <details className="chainBreakdown">
-        <summary>設備・取引計画・内製／外製比較</summary>
-        <ChainAssets id={target} />
-      </details>
-      {crew("開発・改良", 0, dev)}
-      {crew("製品生産", 1, (t) => t.role === 1 && matches(t.item))}
-      {!specific &&
-        crew(
-          "完成品仕入 / 調達",
-          6,
-          (t) => isTrade(t) && t.buy && t.item === category,
-          { buy: true },
-        )}
-    </section>
+      <div className="chainExpandable">
+        <Table
+          titles="製品 在庫(個) 前週生産(個) 前週販売(個)"
+          rows={items.flatMap((p, i) =>
+            matches(i)
+              ? [
+                  [
+                    <button className="entity" onClick={() => show(i)}>
+                      {p.name}
+                      {!p.own ? "（仕入品）" : ""}
+                    </button>,
+                    p.qty ?? 0,
+                    p.weekly?.made ?? "—",
+                    p.weekly?.sold ?? "—",
+                  ],
+                ]
+              : [],
+          )}
+        />
+        <button
+          className="chainCostLink"
+          type="button"
+          onClick={() => setCostDetail(target)}
+        >
+          内製／外製比較 <ChevronRight />
+        </button>
+        <details className="chainBreakdown">
+          <summary>設備・取引計画・内製／外製比較</summary>
+          <ChainAssets id={target} />
+        </details>
+      </div>
+      <div className="chainCrewList">
+        {crew("開発・改良", 0, dev)}
+        {crew("製品生産", 1, (t) => t.role === 1 && matches(t.item))}
+        {!specific &&
+          crew(
+            "完成品仕入 / 調達",
+            6,
+            (t) => isTrade(t) && t.buy && t.item === category,
+            { buy: true },
+          )}
+      </div>
+    </>,
+    "focus",
   );
+  const wholesale = (t: Task) => isTrade(t) && !t.buy && matches(t.item);
+  const retail = (t: Task) => t.role === 3 && t.list.some(matches);
+  const assigned = (test: (t: Task) => boolean) =>
+    g.units.some((u) =>
+      isTrade(u.task) ? lines(u.task).some(test) : !!u.task && test(u.task),
+    );
   const sales = (
     <>
-      <section>
+      {node(
+        "wholesale",
+        "channel",
+        assigned(wholesale) ? "sales" : "idle",
         <h3>
           <Building2 />
           法人向け卸売
-        </h3>
-        {crew(
-          "法人向け卸売 / 営業",
-          2,
-          (t) => isTrade(t) && !t.buy && matches(t.item),
-          { buy: false },
-        )}
-      </section>
-      <section>
+          <aside />
+          {disclosure("wholesale", "法人向け卸売")}
+        </h3>,
+        <div className="chainCrewList">
+          {crew("法人向け卸売 / 営業", 2, wholesale, { buy: false })}
+        </div>,
+      )}
+      {node(
+        "retail",
+        "channel",
+        assigned(retail) ? "retail" : "idle",
         <h3>
           <Store />
           消費者向け店頭販売
-        </h3>
-        <details className="chainBreakdown">
-          <summary>店舗設備・取引詳細</summary>
-          <ChainAssets />
-        </details>
-        {crew("店舗 / 小売", 3, (t) => t.role === 3 && t.list.some(matches))}
-      </section>
-      <section>
+          <aside />
+          {disclosure("retail", "消費者向け店頭販売")}
+        </h3>,
+        <>
+          <div className="chainExpandable">
+            <details className="chainBreakdown">
+              <summary>店舗設備・取引詳細</summary>
+              <ChainAssets />
+            </details>
+          </div>
+          <div className="chainCrewList">{crew("店舗 / 小売", 3, retail)}</div>
+          <div className="chainMarketEnd">
+            <Store /> 消費者市場 <ChevronRight />
+          </div>
+        </>,
+      )}
+      {node(
+        "publicity",
+        "support",
+        "support",
         <h3>
           <TrendingUp />
           販売促進
-        </h3>
-        {crew(
-          "製品広告 / 広報",
-          5,
-          (t) => t.role === 5 && t.mode === 0 && matches(t.item),
-        )}
-        {crew("企業広告・IR（共通）", 5, (t) => t.role === 5 && t.mode !== 0, {
-          shared: true,
-        })}
-      </section>
+          <aside />
+          {disclosure("publicity", "販売促進")}
+        </h3>,
+        <div className="chainCrewList">
+          {crew(
+            "製品広告 / 広報",
+            5,
+            (t) => t.role === 5 && t.mode === 0 && matches(t.item),
+          )}
+          {crew(
+            "企業広告・IR（共通）",
+            5,
+            (t) => t.role === 5 && t.mode !== 0,
+            { shared: true },
+          )}
+        </div>,
+      )}
     </>
   );
   return (
@@ -465,7 +659,36 @@ export function Supply({
             </button>
           ))}
         </div>
-        <div className="chain chainBoard">
+        <div className="chainBoardActions">
+          <small>
+            接続線は工程関係（数量・輸送実績ではありません）・点線は未割当／広報
+          </small>
+          <aside />
+          <button type="button" onClick={() => setAll(true)}>
+            全展開
+          </button>
+          <button type="button" onClick={() => setAll(false)}>
+            全折り畳み
+          </button>
+        </div>
+        <div className="chain chainBoard" ref={board}>
+          <SupplyConnections
+            board={board}
+            revision={JSON.stringify([
+              target,
+              expanded,
+              g.week,
+              g.units.length,
+              stage,
+              assigned(wholesale),
+              assigned(retail),
+              bom.map((m) => [
+                m.id,
+                inputQty(g, m.id) < m.count,
+                gapOf(m.id) > 0,
+              ]),
+            ])}
+          />
           {[
             raw.length ? (
               raw
@@ -483,7 +706,9 @@ export function Supply({
                 {["材料調達", "製品化・在庫", "販売・広報"][i]}
                 {i < 2 && <StageArrow />}
               </h3>
-              <div className="flow chainFlow">{node}</div>
+              <div className="flow chainFlow">
+                <div className="chainNodeStack">{node}</div>
+              </div>
             </div>
           ))}
         </div>
