@@ -1,3 +1,4 @@
+import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import { workforce } from "./workforce.js";
 import assert from "node:assert/strict";
 import { world, advance } from "../src/engine/index.ts";
@@ -5,7 +6,7 @@ import { A, carrying, statements } from "../src/engine/accounting.ts";
 import { indexFor } from "../src/engine/indexes.ts";
 import { encode, decode } from "../src/storage/cloud.ts";
 
-function audit(g) {
+function audit(g, context) {
   const booked = new Set();
   const traded = new Map();
   for (const t of g.economy.trades)
@@ -23,6 +24,8 @@ function audit(g) {
       }
     }
   for (const [id, f] of g.economy.firms.entries()) {
+    context.company = id;
+    context.companyName = g.companies[id]?.name;
     const b = f.book,
       inv = Object.values(f.business.inventory);
     assert.equal(
@@ -41,13 +44,15 @@ function audit(g) {
     for (const [v, left, s] of b.equipment)
       assert.ok(v >= 0 && left >= 0 && s.used <= s.capacity);
     assert.ok(b.equipment.length <= Math.max(1, f.business.units.length) * 3);
-    for (const p of inv) {
+    for (const [item, p] of Object.entries(f.business.inventory)) {
+      context.item = item;
       assert.ok(Number.isInteger(p.qty ?? 0) && (p.qty ?? 0) >= 0);
       assert.ok(
         (p.origins ?? []).reduce((s, l) => s + l.qty, 0) <= (p.qty ?? 0),
       );
     }
 
+    delete context.item;
     const [ar, ap] = traded.get(g.companies[id].name) ?? [0, 0];
     assert.equal(b.balance[A.Receivable], ar);
     assert.equal(-b.balance[A.Payable] || 0, ap);
@@ -63,6 +68,8 @@ function audit(g) {
       }
     }
   }
+  delete context.company;
+  delete context.companyName;
 }
 
 function markets(g) {
@@ -107,79 +114,93 @@ function bottlenecks(g) {
   }
   return reasons;
 }
+const options = simulationOptions("world");
+const report = simulationReport(options);
+let context = {};
 const thinMarkets = [];
-for (const companies of [20, 300, 500]) {
-  for (const seed of [42, 7, 2026]) {
-    const start = performance.now();
-    const g = world("検証", seed, "test", { companies });
-    const initial = markets(g);
-    const generated = Math.round(performance.now() - start);
-    assert.equal(
-      g.items.length,
-      companies === 500 ? 150 : companies === 300 ? 100 : 56,
-    );
-    if (companies >= 300) {
-      assert.ok(initial.empty && initial.sole && initial.max >= 4);
-      assert.ok(g.economy.firms.every((f) => f.book.failed == null));
-    }
-    const weeks = companies === 500 ? 260 : 104;
-    const started = performance.now();
-    for (let i = 0; i < weeks; i++) {
-      advance(g);
-      audit(g);
-    }
-    const average = Math.round((performance.now() - started) / weeks);
-    const firms = g.economy.firms;
-    for (const f of firms) statements(f.book, 13);
-    const events = firms.flatMap((f) => f.business.management?.events ?? []);
-    const count = (text) => events.filter((a) => a.text.includes(text)).length;
-    const result = {
-      companies,
-      seed,
-      weeks,
-      ...workforce(g),
-      bottlenecks: bottlenecks(g),
-      sellerDeals: g.economy.contracts.filter(
-        (d) => d.status === "active" && d.owner === d.seller,
-      ).length,
-      volume: g.economy.trades
-        .filter((t) => t.week >= g.week - 13)
-        .reduce((n, t) => n + t.qty, 0),
-      contracted: g.economy.trades
-        .filter((t) => t.week >= g.week - 13 && t.contractId)
-        .reduce((n, t) => n + t.qty, 0),
-      initial,
-      final: markets(g),
-      generated,
-      average,
-      founded: firms.length - companies,
-      failed: firms.filter((f) => f.book.failed != null).length,
-      entries: count("市場に参入"),
-      exits: count("市場から撤退"),
-      policy: count("経営方針"),
-      investments: count("増設"),
-      growth: count("へ成長"),
-      demand: g.economy.markets.reduce((n, m) => n + m.demand, 0),
-      supply: g.economy.markets.reduce((n, m) => n + m.supply, 0),
-      contracts: g.economy.contracts.filter((d) => d.status === "active")
-        .length,
-      cash: firms.reduce((n, f) => n + f.book.balance[A.Cash], 0),
-    };
-    console.log(JSON.stringify(result));
-    if (companies === 500) {
-      for (const key of [
-        "founded",
-        "failed",
-        "entries",
-        "exits",
-        "policy",
-        "investments",
-        "growth",
-      ])
-        assert.ok(result[key] > 0, key);
-      if (result.final.active < 75)
-        thinMarkets.push({ seed, active: result.final.active });
-      if (seed === 42) {
+try {
+  for (const companies of options.companies) {
+    for (const seed of options.seeds) {
+      context = { companies, seed, phase: "generation", week: null };
+      const start = performance.now();
+      const g = world("検証", seed, "test", { companies });
+      const initial = markets(g);
+      const generated = Math.round(performance.now() - start);
+      assert.equal(
+        g.items.length,
+        companies === 500 ? 150 : companies === 300 ? 100 : 56,
+      );
+      if (companies >= 300) {
+        assert.ok(initial.empty && initial.sole && initial.max >= 4);
+        assert.ok(g.economy.firms.every((f) => f.book.failed == null));
+      }
+      const weeks = options.weeks ?? (companies === 500 ? 260 : 104);
+      const started = performance.now();
+      for (let i = 0; i < weeks; i++) {
+        Object.assign(context, { phase: "weekly audit", week: g.week });
+        advance(g);
+        audit(g, context);
+      }
+      context.phase = "summary";
+      const average = Math.round((performance.now() - started) / weeks);
+      const firms = g.economy.firms;
+      for (const f of firms) statements(f.book, 13);
+      const events = firms.flatMap((f) => f.business.management?.events ?? []);
+      const count = (text) =>
+        events.filter((a) => a.text.includes(text)).length;
+      const result = {
+        companies,
+        seed,
+        weeks,
+        ...workforce(g),
+        bottlenecks: bottlenecks(g),
+        sellerDeals: g.economy.contracts.filter(
+          (d) => d.status === "active" && d.owner === d.seller,
+        ).length,
+        volume: g.economy.trades
+          .filter((t) => t.week >= g.week - 13)
+          .reduce((n, t) => n + t.qty, 0),
+        contracted: g.economy.trades
+          .filter((t) => t.week >= g.week - 13 && t.contractId)
+          .reduce((n, t) => n + t.qty, 0),
+        initial,
+        final: markets(g),
+        generated,
+        average,
+        founded: firms.length - companies,
+        failed: firms.filter((f) => f.book.failed != null).length,
+        entries: count("市場に参入"),
+        exits: count("市場から撤退"),
+        policy: count("経営方針"),
+        investments: count("増設"),
+        growth: count("へ成長"),
+        demand: g.economy.markets.reduce((n, m) => n + m.demand, 0),
+        supply: g.economy.markets.reduce((n, m) => n + m.supply, 0),
+        contracts: g.economy.contracts.filter((d) => d.status === "active")
+          .length,
+        cash: firms.reduce((n, f) => n + f.book.balance[A.Cash], 0),
+      };
+      report.row(result);
+      if (!options.verbose)
+        console.log(
+          `${companies}社 seed=${seed} ${weeks}週: 販売市場=${result.final.active}, 倒産=${result.failed}, 人員=${result.staff}, 欠員=${result.vacancies}, ${average}ms/週`,
+        );
+      if (companies === 500 && options.mode === "full") {
+        for (const key of [
+          "founded",
+          "failed",
+          "entries",
+          "exits",
+          "policy",
+          "investments",
+          "growth",
+        ])
+          assert.ok(result[key] > 0, key);
+        if (result.final.active < 75)
+          thinMarkets.push({ seed, active: result.final.active });
+      }
+      if (companies === 500 && (seed === 42 || options.mode !== "full")) {
+        context.phase = "save roundtrip";
         const saved = await encode(g);
         const loaded = await decode({ state: saved, revision: 1 });
         advance(g);
@@ -191,9 +212,18 @@ for (const companies of [20, 300, 500]) {
           loaded.economy.firms.map((f) => f.book.balance),
           g.economy.firms.map((f) => f.book.balance),
         );
-        console.log("week 260 gzip/base64 bytes", saved.gzip.length);
+        result.saveBytes = saved.gzip.length;
+        // The row is persisted again at finish, including the save measurement.
+        if (options.verbose)
+          console.log("gzip/base64 bytes", saved.gzip.length);
       }
     }
   }
+  if (options.mode === "full") {
+    context = { phase: "full market gate", companies: 500 };
+    assert.deepEqual(thinMarkets, [], "販売実績のある市場が75未満");
+  }
+  report.finish();
+} catch (error) {
+  report.fail(error, context);
 }
-assert.deepEqual(thinMarkets, [], "販売実績のある市場が75未満");

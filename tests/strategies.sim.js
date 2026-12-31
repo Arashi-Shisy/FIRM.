@@ -1,3 +1,4 @@
+import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import assert from "node:assert/strict";
 import { world, advance, apply, restore } from "../src/engine/index.ts";
 import { offers } from "../src/engine/partners.ts";
@@ -5,7 +6,15 @@ import { A } from "../src/engine/accounting.ts";
 import { holdings } from "../src/engine/facilities.ts";
 
 import { materials } from "../src/engine/catalog.ts";
-function simulate(initial, mode, volume, market, mixed = false) {
+function simulate(
+  initial,
+  mode,
+  volume,
+  market,
+  mixed = false,
+  weeks = 52,
+  context = {},
+) {
   let g = restore(initial);
   const bulk = g.companies.length === 500;
   const start = g.cash,
@@ -97,7 +106,8 @@ function simulate(initial, mode, volume, market, mixed = false) {
     used = 0,
     capacity = 0,
     payback = null;
-  for (let week = 1; week <= 52 && !g.book?.failed; week++) {
+  for (let week = 1; week <= weeks && !g.book?.failed; week++) {
+    context.week = week;
     if (g.units[0].task?.done) {
       const item = g.items.length - 1;
       g = apply(g, { type: "release", index: 0 });
@@ -191,58 +201,128 @@ function simulate(initial, mode, volume, market, mixed = false) {
     survived: !g.book.failed,
   };
 }
+const options = simulationOptions("strategies");
+const report = simulationReport(options);
+let context = {};
 const results = [];
-for (const seed of [42, 7, 2026]) {
-  const initial = world("戦略比較", seed, "fixed", { companies: 20 });
-  assert.equal(initial.cash, 1000);
-  for (const market of [5, 6])
-    for (const scale of [false, true])
-      for (const mode of [
-        "専業メーカー",
-        "商社・卸売",
-        "小売専業",
-        "垂直統合",
-      ]) {
-        const outlet = offers(initial, market, false, 90, 20)
-          .filter((q) => q.accepted)
-          .sort((a, b) => b.capacity - a.capacity)
-          .slice(0, 3)
-          .reduce((n, q) => n + q.capacity, 0);
-        const volume = scale
-          ? mode === "垂直統合"
-            ? 10
-            : mode === "小売専業"
-              ? 16
-              : Math.max(7, Math.min(16, outlet))
-          : 7;
-        // Keep the original split-desk expansion as a control for the same seed and volume.
-        if (scale) {
-          const control = simulate(initial, mode, volume, market);
-          console.log(
-            JSON.stringify({ seed, scale, volume, control: true, ...control }),
-          );
-        }
-        const row = {
-          seed,
-          scale,
-          volume,
-          ...simulate(initial, mode, volume, market, scale),
-        };
-        results.push(row);
-        console.log(JSON.stringify(row));
-      }
-}
-for (const mode of new Set(results.map((r) => r.mode)))
-  assert.ok(
-    results.some((r) => r.mode === mode && r.survived && r.net > 0),
-    mode,
-  );
+const weeks = options.weeks ?? 52;
+try {
+  if (options.companies.includes(20))
+    for (const seed of options.seeds) {
+      context = { seed, companies: 20, phase: "generation" };
+      const initial = world("戦略比較", seed, "fixed", { companies: 20 });
+      assert.equal(initial.cash, 1000);
+      for (const market of options.markets)
+        for (const scale of [false, true])
+          for (const mode of [
+            "専業メーカー",
+            "商社・卸売",
+            "小売専業",
+            "垂直統合",
+          ]) {
+            Object.assign(context, {
+              market,
+              mode,
+              scale,
+              week: null,
+              phase: "strategy",
+            });
+            const outlet = offers(initial, market, false, 90, 20)
+              .filter((q) => q.accepted)
+              .sort((a, b) => b.capacity - a.capacity)
+              .slice(0, 3)
+              .reduce((n, q) => n + q.capacity, 0);
+            const volume = scale
+              ? mode === "垂直統合"
+                ? 10
+                : mode === "小売専業"
+                  ? 16
+                  : Math.max(7, Math.min(16, outlet))
+              : 7;
+            // Keep the original split-desk expansion as a control for the same seed and volume.
+            if (scale) {
+              context.control = true;
+              const control = simulate(
+                initial,
+                mode,
+                volume,
+                market,
+                false,
+                weeks,
+                context,
+              );
+              report.row({
+                seed,
+                companies: 20,
+                scale,
+                volume,
+                control: true,
+                ...control,
+              });
+            }
+            context.control = false;
+            const row = {
+              seed,
+              companies: 20,
+              scale,
+              volume,
+              ...simulate(initial, mode, volume, market, scale, weeks, context),
+            };
+            results.push(row);
+            report.row(row);
+          }
+    }
+  if (options.mode === "full")
+    for (const mode of new Set(results.map((r) => r.mode))) {
+      context = { phase: "full strategy gate", companies: 20, mode };
+      assert.ok(
+        results.some((r) => r.mode === mode && r.survived && r.net > 0),
+        mode,
+      );
+    }
 
-// Exercise an actual multi-store customer and a single sales team in the large economy.
-const large = world("実需", 42, "fixed", { companies: 500 });
-for (const market of [18, 128]) {
-  const row = simulate(large, "専業メーカー", 16, market);
-  console.log(JSON.stringify({ seed: 42, companies: 500, volume: 16, ...row }));
-  assert.ok(row.contracts.some((d) => d.count === 16 && d.delivered > 0));
-  assert.ok(row.survived && row.net > 0);
+  // Exercise an actual multi-store customer and a single sales team in the large economy.
+  if (options.companies.includes(500)) {
+    const seed = options.mode === "full" ? 42 : options.seeds[0];
+    context = { seed, companies: 500, phase: "large generation" };
+    const large = world("実需", seed, "fixed", { companies: 500 });
+    for (const market of options.largeMarkets) {
+      Object.assign(context, {
+        phase: "large strategy",
+        market,
+        mode: "専業メーカー",
+        week: null,
+      });
+      const row = simulate(
+        large,
+        "専業メーカー",
+        16,
+        market,
+        false,
+        weeks,
+        context,
+      );
+      report.row({ seed, companies: 500, volume: 16, ...row });
+      if (options.mode === "full") {
+        assert.ok(row.contracts.some((d) => d.count === 16 && d.delivered > 0));
+        assert.ok(row.survived && row.net > 0);
+      }
+    }
+  }
+  if (!options.verbose) {
+    for (const companies of options.companies) {
+      const group = report.results.filter(
+        (r) => r.companies === companies && !r.control,
+      );
+      for (const mode of new Set(group.map((r) => r.mode))) {
+        const rows = group.filter((r) => r.mode === mode);
+        console.log(
+          `${companies}社 ${mode}: 黒字・存続 ${rows.filter((r) => r.survived && r.net > 0).length}/${rows.length}`,
+        );
+      }
+    }
+  }
+  report.finish();
+} catch (error) {
+  report.fail(error, context);
 }

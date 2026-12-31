@@ -1,0 +1,69 @@
+# テストの実行ガイド
+
+Node.js 22.12 以降。依存導入は初回・lockfile更新時の `npm ci`。成功済みの同一変更を繰り返し検証しない。ただし最終変更後に影響範囲を再確認する。実行できなかった項目は報告し、不合格を合格にしない。
+
+## 実装中
+
+```powershell
+npm test -- tests/stocks.test.js tests/stock-pricing.test.js
+npm run test:world -- --mode=smoke
+npm run test:strategies -- --mode=smoke
+```
+
+個別テストは実際の変更先に合わせて選択する。[実装索引](CODE_MAP.md) を参照。world の短期は20・500社、seed42、各13週の週次監査と500社の保存復元。strategies の短期は20社、seed42、品目5、13週で4戦略を固定・拡大従来・拡大併用の12条件で確認する。短期検証は長期の市場数・成長・黒字の判定を行わない。
+
+重点検証の例：
+
+```powershell
+npm run test:world -- --mode=focused --companies=500 --seed=42 --weeks=52
+npm run test:strategies -- --mode=focused --companies=20 --seed=7 --market=6 --weeks=52
+npm run test:strategies -- --mode=focused --companies=500 --seed=42 --market=18 --weeks=52
+```
+
+- `--mode=focused` のみ規模・シード・期間を指定可能。world は20・300・500社、期間1〜260週。strategies は20社の品目5/6または500社の品目18/128、期間1〜52週。500社のstrategiesは専業メーカーの大口条件のみ。指定なしはworld=500社・seed42・52週、strategies=20社・seed42・品目5・52週。
+- 指定した条件でも週次の整合性・当該シナリオの実行を検証する。ただし全市場・全戦略を対象とする合格判定は行わない。`scoped-passed` はその条件の成功のみを示す。
+- 完全検証は引数不要（従来と同じ）。条件を狭める引数との混用は禁止。
+
+## 変更完了時
+
+```powershell
+npm test
+npm run build
+```
+
+コード変更時は全ユニットテストと型検査・ビルドを必須にする。文書のみならリンクと差分の確認。画面や操作の変更は該当ブラウザテストも実行する。
+
+| コマンド | 主な対象 |
+|---|---|
+| `npm run test:browser:supply` | 創業、開発・取引・割当、主要経営画面 |
+| `npm run test:browser:stocks` | IPO・株式・資本政策 |
+| `npm run test:browser:slots` | クラウドセーブ、競合・復元、端末切替 |
+| `npm run test:browser:desk` | 社長室、秘書の助言・モーダル |
+| `npm run test:browser` | 上記4本すべて（従来通り） |
+| `npm run test:scale` | 500社・モバイル相当での計算と保存の性能 |
+
+共有UI・操作基盤・セーブの変更は全ブラウザテスト。WindowsではEdge、その他ではPlaywright Chromiumが必要。ビルド配信の検証では対応するブラウザスクリプトに `BUILT=1` を指定（PowerShellでは `$env:BUILT="1"`）。
+
+## 大型改修の完全検証
+
+```powershell
+npm run test:world
+npm run test:strategies
+```
+
+- world：20・300社を各104週、500社を260週、seed42/7/2026、計9条件（1,404週）。全週の従来監査、500社の創業・倒産・参入・撤退・設備・規模・経営方針の発生、最終販売市場数75以上（全3シード）、seed42での圧縮復元後の再現性を維持する。
+- strategies：20社・全3シード・2品目・4戦略、固定、拡大従来、拡大併用、52週（計72条件）と500社・seed42・2品目の大口契約52週（計2条件）。従来通り各戦略に黒字かつ存続の条件が存在し、500社大口条件の契約納入・黒字・存続を確認する。倒産後は従来通り試行を終了する。
+- 世界・NPC・会計・生産・取引・株式など共通の経済挙動を変える場合は関連する完全検証を最終版で行う。追加の採用・開発・株価性能検証は対応する `tests/labor.sim.js`、`tests/investment.sim.js`、`tests/stock-prices.sim.js` も必要に応じて `node --import tsx <path>` で実行する。既存の合格基準を変更せず、原因を分析する。
+
+## ログと比較
+
+world / strategies は通常、条件別または戦略別の要約と完了ステータスだけを表示する。各試行の詳細値と失敗診断は無視対象の `test-results/<suite>-<mode>.json` に保存する（同じ名前は上書き）。必要に応じて次のように指定：
+
+```powershell
+npm run test:world -- --verbose --output=test-results/baseline-world.json
+npm run test:world -- --output=test-results/after-world.json
+```
+
+`--verbose` は詳細JSONも標準出力へ表示。比較には同じ規模・シード・期間・環境を使う。詳細ファイルは該当する条件や失敗箇所だけ確認する。失敗時は非ゼロ終了し、失敗情報と保存済みの結果を残す。途中終了・失敗の場合は `passed` として扱わない。`npm test` とビルドのログは必要な診断を隠さない。
+
+公開ワークフローの既存 `npm test` / `npm run build` はそのまま。長期の比較結果を保存する場合は [検証記録](benchmarks/README.md) へ、コミットと条件を明記する。
