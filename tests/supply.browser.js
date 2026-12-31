@@ -181,6 +181,8 @@ try {
     if (text === "法人向け卸売") {
       await sel("term", 26);
       await p.fill("[name=count]", "3");
+      await p.fill("[name=contractCount]", "2");
+      assert.match(await p.innerText("dialog"), /スポット目標 1個/);
     }
     if (text === "店舗") await p.fill("[name=name]", "東京店");
     else if (
