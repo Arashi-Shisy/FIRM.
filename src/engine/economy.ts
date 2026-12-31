@@ -20,6 +20,7 @@ import type { Game, Unit } from "./types";
 import { random, roles, newSkills } from "./catalog";
 import { handles } from "./partners";
 import type { Executive, FormerExecutive } from "./executives";
+import type { Investor } from "./investors";
 export interface Group {
   name: string;
   division: boolean;
@@ -49,7 +50,7 @@ export interface Economy {
   bank: number;
   listed?: number;
   proceeds: number;
-  investors: { name: string; budget: number; shares: number }[];
+  investors: Investor[];
   trades: {
     week: number;
     from: string;

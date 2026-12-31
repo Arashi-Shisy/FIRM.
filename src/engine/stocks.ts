@@ -12,6 +12,7 @@ import {
 } from "./accounting";
 import type { Game } from "./types";
 import { listingFor } from "./economy";
+import { allocateStockCapacity } from "./stockAllocation";
 import {
   initialStockTerms,
   fairStockPrice,
@@ -486,25 +487,12 @@ function allocate(
   toFunds: boolean,
 ) {
   const e = g.economy;
-  let left = qty;
   const capacities = x.funds.map((v, i) =>
     toFunds ? Math.floor(e.investors[i].budget / price) : v,
   );
-  const counts = capacities.map(() => 0);
-  for (const i of capacities
-    .map((_, i) => i)
-    .sort((a, b) => capacities[a] - capacities[b])) {
-    const remaining = capacities.filter(
-      (_, j) => counts[j] === 0 && capacities[j] > 0,
-    ).length;
-    counts[i] = Math.min(
-      capacities[i],
-      Math.ceil(left / Math.max(1, remaining)),
-    );
-    left -= counts[i];
-  }
+  const counts = allocateStockCapacity(capacities, qty);
   check(
-    !left,
+    counts,
     toFunds
       ? "投資家の買付余力が不足しています"
       : "売り出し株数が不足しています",
