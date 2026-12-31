@@ -15,6 +15,11 @@ import {
   InventoryDetails,
 } from "../src/features/ProductDetails.tsx";
 import { Supply } from "../src/features/Supply.tsx";
+import {
+  inventoryMetrics,
+  SupplyInventoryMetrics,
+} from "../src/features/SupplyInventoryMetrics.tsx";
+import { productionPlan } from "../src/engine/planning.ts";
 import { Page } from "../src/components/navigation.tsx";
 import { SessionContext } from "../src/components/ui.tsx";
 
@@ -256,4 +261,58 @@ test("第2品目の市況ニュースも関連市場として扱う", () => {
   const article = g.news.find((a) => a.key === "market:1");
   assert.ok(article);
   assert.ok(article.relations.includes("関連市場"));
+});
+
+test("サプライチェーン在庫KPIは実在庫・計画入庫・生産目標と安全在庫を区別", () => {
+  const g = world("在庫", 42, "test", { companies: 20 });
+  const id = g.items.findIndex((p) => !p.mat && !p.own);
+  const sku = g.items.length;
+  g.items[id].qty = 14;
+  g.items.push({
+    ...g.items[id],
+    own: true,
+    name: "製品A",
+    category: g.items[id].name,
+    qty: 5,
+  });
+  const make = (stock, item = sku) => ({
+    role: 1,
+    ids: [],
+    name: "生産",
+    task: { role: 1, item, stock, label: "生産" },
+  });
+  g.units = [make(12), make(12), make(undefined, id)];
+  const plan = productionPlan(g);
+  plan.capacity.set(id, 6);
+  plan.planned.set(sku, 5);
+  plan.buys.set(id, 4);
+  plan.orders.set(id, 26);
+  plan.safety.set(id, 36);
+  assert.deepEqual(inventoryMetrics(g, plan, id), {
+    stock: 19,
+    production: 5,
+    procurement: 30,
+    productionTarget: 24,
+    safetyTarget: 36,
+  });
+  assert.deepEqual(inventoryMetrics(g, plan, sku), {
+    stock: 5,
+    production: 5,
+    procurement: 0,
+    productionTarget: 12,
+    safetyTarget: undefined,
+  });
+  assert.match(
+    render(h(SupplyInventoryMetrics, { g, plan, id })),
+    /実在庫（個）.*19.*生産\/調達予定（個）.*35.*生産 5.*調達 30.*在庫目標（個）.*生産 24.*安全 36/,
+  );
+  assert.match(
+    render(h(SupplyInventoryMetrics, { g, plan, id: 0 })),
+    /在庫目標（個）.*未設定/,
+  );
+  plan.safety.set(0, 0);
+  assert.match(
+    render(h(SupplyInventoryMetrics, { g, plan, id: 0 })),
+    /在庫目標（個）.*<b>0<\/b>.*安全在庫/,
+  );
 });

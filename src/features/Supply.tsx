@@ -5,6 +5,7 @@ import { lines } from "../engine/portfolio";
 import { ItemOptions, ItemSelect } from "../components/ItemSelect";
 import { tradePoints, isTrade } from "../engine/types";
 import { ChainAssets, CostComparison } from "./TradeAssets";
+import { SupplyInventoryMetrics } from "./SupplyInventoryMetrics";
 import { useView } from "../components/navigation";
 import { UnitLink } from "./Connections";
 import { SupplyTradeRows } from "./SupplyTradeRows";
@@ -344,10 +345,10 @@ export function Supply({
         </button>
         <small>×{count}</small>
         <aside />
-        <b className={qty < count ? "warn" : "enough"}>在庫 {qty}個</b>
         {disclosure(key, name)}
       </h3>,
       <>
+        <SupplyInventoryMetrics g={g} plan={plan} id={id} risk={qty < count} />
         <div className="chainFactRow">
           <span>
             全社計画必要 <b>{plan.needs.get(id) ?? 0}個</b>
@@ -436,19 +437,14 @@ export function Supply({
       {disclosure("product", items[target].name)}
     </h3>,
     <>
-      <div className="chainProductMetrics">
-        <div>
-          <small>自社在庫（個）</small>
-          <b>{ownStock}</b>
-        </div>
-        <div>
-          <small>前週生産（個）</small>
-          <b>{lastMade}</b>
-        </div>
-        <div>
-          <small>前週販売（個）</small>
-          <b>{lastSold}</b>
-        </div>
+      <SupplyInventoryMetrics g={g} plan={plan} id={target} />
+      <div className="chainFactRow chainLastWeek">
+        <span>
+          自社製品 前週生産 <b>{lastMade}個</b>
+        </span>
+        <span>
+          前週販売 <b>{lastSold}個</b>
+        </span>
       </div>
       {!specific && (
         <div className="chainSkuLinks">

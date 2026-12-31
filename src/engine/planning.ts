@@ -180,6 +180,8 @@ export function productionPlan(
   }
   return {
     safety,
+    // 設備・人員に配分された週産能力（在庫目標による制限前）。表示にも使用する。
+    capacity,
     consumption,
     limits,
     planned,

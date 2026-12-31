@@ -210,38 +210,50 @@ test("編成・割当・改名・借入は前の状態に影響しない", () =>
 });
 import { offers } from "../src/engine/partners.ts";
 test("全品目の取引候補と自社製品の販路", () => {
-  const g = world("", undefined, undefined, { companies: 20 });
-  for (const [i, p] of [...g.items].entries()) {
-    const suppliers = offers(g, i, true);
-    const buyers = offers(g, i, false);
-    assert.ok(suppliers.length >= 2 && buyers.length >= 2);
-    assert.ok(suppliers[0].price <= suppliers.at(-1).price);
-    assert.ok(buyers[0].price >= buyers.at(-1).price);
-    if (p.mat) continue;
-    const own =
-      g.items.push({
-        ...p,
-        name: "自社" + p.name,
-        category: p.name,
-        own: true,
-      }) - 1;
-    assert.deepEqual(offers(g, own, true), []);
-    assert.deepEqual(offers(g, own, false), buyers);
+  // seed 32 has a cheaper zero-capacity supplier (掃除機). Reproduce the
+  // readiness-first ordering instead of depending on the random initial world.
+  for (const seed of [42, 32]) {
+    const g = world("", seed, "trade-candidates", { companies: 20 });
+    for (const [i, p] of [...g.items].entries()) {
+      const suppliers = offers(g, i, true);
+      const buyers = offers(g, i, false);
+      assert.ok(suppliers.length >= 2 && buyers.length >= 2);
+      // 稼働可能な供給先が価格より優先され、同じ稼働可否の中で安い順。
+      const ready = (o) => Number(o.capacity > 0 && o.staffing.candidates > 0);
+      for (let k = 1; k < suppliers.length; k++) {
+        const a = suppliers[k - 1],
+          b = suppliers[k];
+        assert.ok(ready(a) >= ready(b));
+        if (ready(a) === ready(b)) assert.ok(a.price <= b.price);
+      }
+      for (let k = 1; k < buyers.length; k++)
+        assert.ok(buyers[k - 1].price >= buyers[k].price);
+      if (p.mat) continue;
+      const own =
+        g.items.push({
+          ...p,
+          name: "自社" + p.name,
+          category: p.name,
+          own: true,
+        }) - 1;
+      assert.deepEqual(offers(g, own, true), []);
+      assert.deepEqual(offers(g, own, false), buyers);
+    }
+    assert.throws(
+      () =>
+        assign(
+          g,
+          { role: 6, ids: [0] },
+          {
+            role: 6,
+            item: 4,
+            company: g.companies.findIndex((c) => !c.makes.includes(4)),
+            buy: true,
+          },
+        ),
+      /取り扱っていません/,
+    );
   }
-  assert.throws(
-    () =>
-      assign(
-        g,
-        { role: 6, ids: [0] },
-        {
-          role: 6,
-          item: 4,
-          company: g.companies.findIndex((c) => !c.makes.includes(4)),
-          buy: true,
-        },
-      ),
-    /取り扱っていません/,
-  );
 });
 test("割当編集は取引先を保持し、同じ開発対象の進捗を維持する", () => {
   const { g, add } = setup();

@@ -2468,29 +2468,58 @@ dialog:has(.comparison) article {
 .chainCrewMini > small.warn {
   color: var(--negative);
 }
-.chainProductMetrics {
+.chainInventoryMetrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 6px 4px;
-  border-bottom: 1px solid var(--line);
+  padding: 5px 2px;
+  background: var(--head);
+  border-block: 1px solid var(--line);
+  align-items: start;
 }
-.chainProductMetrics > div {
+.chainInventoryMetrics > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
+  gap: 1px;
   border-right: 1px solid var(--line);
   min-width: 0;
+  padding-inline: 2px;
 }
-.chainProductMetrics > div:last-child {
+.chainInventoryMetrics > div:last-child {
   border: 0;
 }
-.chainProductMetrics small {
-  display: block;
-  font-size: var(--note);
+.chainInventoryMetrics small {
+  font-size: var(--compact-header);
   color: var(--sub);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-.chainProductMetrics b {
-  display: block;
-  font-size: 18px;
-  line-height: 1.4;
+.chainInventoryMetrics b {
+  font-size: var(--section);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.chainInventoryMetrics [data-metric="incoming"] > b {
+  color: var(--production);
+}
+.chainInventoryMetrics [data-metric="stock"].warn > b {
+  color: var(--negative);
+}
+.chainInventoryMetrics [data-metric="target"] > b {
+  color: var(--link);
+}
+.chainInventoryMetrics .chainInventoryDetail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1px 5px;
+}
+.chainInventoryMetrics .chainInventoryDetail span {
+  white-space: nowrap;
+}
+.chainLastWeek {
+  border-bottom: 1px solid var(--line);
 }
 .chainSkuLinks {
   display: flex;

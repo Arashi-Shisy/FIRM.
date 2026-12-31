@@ -100,6 +100,19 @@ try {
   const initialCategory = await p.inputValue("[name=chainCategory]");
   const productNode = p.locator('[data-chain-node="product"]');
   assert.equal(await productNode.getAttribute("data-expanded"), "false");
+  assert.ok(await productNode.locator(".chainInventoryMetrics").isVisible());
+  const alloyMetrics = p.locator(
+    '[data-chain-node="material-4"] .chainInventoryMetrics',
+  );
+  assert.ok(await alloyMetrics.isVisible());
+  assert.equal(
+    await alloyMetrics.locator('[data-metric="stock"] b').innerText(),
+    "0",
+  );
+  assert.equal(
+    await alloyMetrics.locator('[data-metric="target"] b').innerText(),
+    "未設定",
+  );
   await productNode.locator(".chainNodeToggle").click();
   assert.equal(await productNode.getAttribute("data-expanded"), "true");
   await click("組織");
@@ -140,6 +153,14 @@ try {
   if ((await p.inputValue("[name=item]")) !== "4")
     throw Error("合金の選択に失敗");
   await click("割り当てる");
+  assert.equal(
+    await alloyMetrics.locator('[data-metric="target"] b').innerText(),
+    "12",
+  );
+  assert.match(
+    await alloyMetrics.locator('[data-metric="incoming"]').innerText(),
+    /生産 \d+/,
+  );
   await p
     .locator(".pick[data-item='4']")
     .filter({ hasText: "内製" })
