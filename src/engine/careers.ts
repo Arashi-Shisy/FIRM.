@@ -98,7 +98,7 @@ export function syncStaff(u: Unit) {
     u.status = u.task.contractId ? "契約対応再開" : "次週から稼働";
   } else if (u.status === "人員不足") u.status = "待機中";
 }
-function detach(g: Game, id: number) {
+export function detach(g: Game, id: number) {
   for (const u of g.units)
     if (u.ids.includes(id)) {
       u.ids = u.ids.filter((x) => x !== id);
@@ -316,7 +316,12 @@ export function careers(g: Game) {
   for (let offset = 0; offset < e.firms.length && available.length; offset++) {
     const company = (vacancy + offset) % e.firms.length,
       f = e.firms[company];
-    if (company === g.controlledId || f.book.failed != null) continue;
+    if (
+      company === g.controlledId ||
+      f.business?.direct ||
+      f.book.failed != null
+    )
+      continue;
     const opening = openingsByLoss(g, company, f.business!.units).find(
       (u) => !recruiting(f.business!.units, u.role),
     );

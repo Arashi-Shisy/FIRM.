@@ -1,5 +1,6 @@
 import type { Economy } from "./economy";
 export interface Item {
+  deferred?: number;
   efficiency?: number;
   life?: import("./lifecycle").Life;
   origins?: import("./lifecycle").Origin[];
@@ -130,6 +131,9 @@ export interface Game {
   industrial?: boolean;
   news?: import("./news").Article[];
   controlledId?: number;
+  // Interactive projection only. Never assigned to the saved world.
+  homeView?: { name: string; items: Item[] };
+  group?: import("./groupControl").GroupState;
   book?: import("./accounting").Book;
   economy: Economy;
   id: string;

@@ -72,6 +72,7 @@ export function* proposals(g: Game, week: number): Generator<Proposal> {
       m = f.business?.management;
     if (
       id === owner(g) ||
+      f.business?.direct ||
       !f.business ||
       b.failed != null ||
       !b.quarters.length
@@ -95,7 +96,7 @@ export function* proposals(g: Game, week: number): Generator<Proposal> {
       expanding || growth
         ? Math.max(0, b.balance[A.Plant] * 0.25) + sales * (growth ? 1 : 0.5)
         : 0;
-    const free = cash - reserve - investment;
+    const free = cash - Math.max(reserve, f.business.reserve ?? 0) - investment;
     const liquid = x.funds.reduce((n, q) => n + q, 0);
     if (
       investment &&
@@ -140,7 +141,11 @@ export function* proposals(g: Game, week: number): Generator<Proposal> {
       const limit = Math.min(free * 0.3, Math.min(amount, internal) * 4);
       const majority = Math.floor(outstanding(y) / 2) + 1;
       const count =
-        majority * price <= limit ? majority : Math.ceil(outstanding(y) * 0.2);
+        !y.listed && growth && outstanding(y) * price <= limit
+          ? outstanding(y)
+          : majority * price <= limit
+            ? majority
+            : Math.ceil(outstanding(y) * 0.2);
       if (count * price <= limit && price <= 1000000) {
         yield {
           id,

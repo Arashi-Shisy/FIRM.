@@ -218,7 +218,7 @@ function resolve(
       if (records) records.push(i);
       else g.people[i].known = true;
     }
-    if (id != null && c.offers.length) {
+    if (id != null && !e.firms[id].business?.direct && c.offers.length) {
       const rating = (i: number) =>
         records?.includes(i)
           ? g.people[i].skills[c.job]
@@ -382,6 +382,7 @@ export function recruitingRound(g: Game) {
       if (
         id != null &&
         id !== g.controlledId &&
+        !e.firms[id].business?.direct &&
         department(u) &&
         c.mode !== 1 &&
         !units.some((v) => v.role === c.job && vacant(v))
@@ -389,7 +390,12 @@ export function recruitingRound(g: Game) {
         c.result = "配置済みのため募集終了";
         continue;
       }
-      if (id != null && id !== g.controlledId && department(u)) {
+      if (
+        id != null &&
+        id !== g.controlledId &&
+        !e.firms[id].business?.direct &&
+        department(u)
+      ) {
         if (c.mode === 0)
           c.goal = Math.min(
             c.goal,
@@ -458,7 +464,8 @@ export function recruitingRound(g: Game) {
     workers.length,
   );
   for (const [i, f] of e.firms.entries()) {
-    if (f.book.failed != null || i === g.controlledId) continue;
+    if (f.book.failed != null || i === g.controlledId || f.business?.direct)
+      continue;
     const b = f.business!,
       units = b.units;
     const departments = units.filter(department);

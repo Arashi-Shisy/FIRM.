@@ -88,7 +88,8 @@ export type StockCommand =
   | { type: "buy" | "sell"; target: number; qty: number };
 export const outstanding = (x: Stock) => x.issued - x.treasury;
 export const cutoff = (week: number) => Math.floor((week - 1) / 13) * 13;
-export const percent = (x: Stock, n: number) => (100 * n) / outstanding(x);
+export const percent = (x: Stock, n: number) =>
+  outstanding(x) ? (100 * n) / outstanding(x) : 0;
 export const owner = (g: Game) => g.controlledId ?? g.companies.length;
 export const bookOf = (g: Game, id: number) =>
   g.economy.firms[id]?.book ?? (g.book ??= playerBook(g));
@@ -312,7 +313,7 @@ function sync(g: Game, id: number) {
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message);
 }
-function distribute(g: Game, id: number, amount: number) {
+export function distribute(g: Game, id: number, amount: number) {
   const x = g.economy.exchange![id],
     b = bookOf(g, id),
     n = outstanding(x);
@@ -337,6 +338,14 @@ function distribute(g: Game, id: number, amount: number) {
     if (!h.qty) continue;
     const v = portion(h.qty);
     h.income += v;
+    const ls = g.group,
+      home = g.companies.length;
+    if (
+      ls &&
+      (id === home || ls.basis[id]) &&
+      (+key === home || ls.basis[+key])
+    )
+      ls.income += v;
     post(bookOf(g, +key), A.Cash, A.Income, v);
     sync(g, +key);
   }
@@ -739,6 +748,7 @@ export function stockOrder(state: Game, c: StockCommand) {
   const old = state.economy;
   const g = {
     ...state,
+    ...(state.group ? { group: structuredClone(state.group) } : {}),
     economy: {
       ...old,
       firms: old.firms.slice(),

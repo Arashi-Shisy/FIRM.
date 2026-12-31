@@ -35,6 +35,7 @@ export enum A {
   Count,
 }
 export interface Book {
+  internalDebt?: number;
   balance: number[];
   delta: number[];
   // Rows contain movements followed by the first and last included week.
@@ -94,7 +95,7 @@ export function playerPost(g: Game, dr: A, cr: A, n: number) {
   const b = (g.book ??= playerBook(g));
   post(b, dr, cr, n);
   g.cash = b.balance[A.Cash];
-  g.debt = -b.balance[A.Loan] || 0;
+  g.debt = -b.balance[A.Loan] - (b.internalDebt ?? 0) || 0;
 }
 export const liabilities = (v: number[]) =>
   0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
@@ -186,6 +187,7 @@ export function withdraw(
     const lots = removeLots(p, n, source);
     taken?.push(...lots);
   }
+  if (p.deferred) p.deferred -= Math.round((p.deferred * n) / p.qty!);
   const total = carrying(p);
   const cost = Math.round((total * n) / p.qty!);
   p.book = total - cost;

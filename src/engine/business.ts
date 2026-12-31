@@ -40,6 +40,9 @@ import { materialFlows, clearMarkets, negotiate, receive } from "./exchange";
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
 export interface Business {
+  direct?: boolean;
+  reserve?: number;
+  absorbed?: { by: number; week: number };
   technology?: Game["technology"];
   publicity?: Game["publicity"];
   management?: Management;
@@ -445,7 +448,10 @@ export function companiesForWeek(g: Game, week: number) {
       id,
       employees,
       output,
-      controller: g.controlledId === id ? "human" : "policy",
+      controller:
+        g.controlledId === id || g.economy.firms[id]?.business?.direct
+          ? "human"
+          : "policy",
     };
     for (const u of tradeViews(state.units))
       if (u.task?.role === 1 || u.task?.role === 2)
@@ -498,7 +504,25 @@ export function transfer(
     activity(buyer, id).bought += n;
   const target = (to.items[id] = { ...to.items[id] });
   const lots: Origin[] = x.own ? [{ company: seller.id, sku, qty: n }] : [];
+  const margin = x.deferred ?? 0,
+    cost = carrying(x);
   sell(from, x, n, amount, credit, undefined, lots);
+  const ls = from.group,
+    home = from.companies.length;
+  if (
+    ls &&
+    (seller.id === home || ls.basis[seller.id]) &&
+    (buyer.id === home || ls.basis[buyer.id])
+  ) {
+    ls.sales += amount;
+    if (credit) ls.credit += amount;
+    target.deferred =
+      (target.deferred ?? 0) +
+      amount -
+      (cost - carrying(x)) +
+      margin -
+      (x.deferred ?? 0);
+  }
   if (lots.length) addLots(target, lots);
   playerPost(to, A.Inventory, credit ? A.Payable : A.Cash, amount);
   receive(target, n, price, x.quality ?? x.q);

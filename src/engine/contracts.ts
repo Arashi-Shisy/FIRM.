@@ -12,6 +12,7 @@ import { facility, holdings, loadFor } from "./facilities";
 
 export type Terms = { price: number; term: number; count?: number };
 export interface Contract extends Terms {
+  internal?: boolean;
   id: number;
   owner: number;
   buyer: number;
@@ -124,6 +125,64 @@ function create(
     trust: previous?.due ? rateOf(previous) - 0.8 : (previous?.trust ?? 0),
   };
   g.economy.contracts.push(d);
+  return d;
+}
+export function internalDeal(
+  g: Game,
+  seller: number,
+  buyer: number,
+  t: Trade,
+  item: number,
+  price: number,
+  count: number,
+  term: number,
+) {
+  const units =
+    buyer === g.companies.length
+      ? g.units
+      : g.economy.firms[buyer].business!.units;
+  if (
+    t.buy ||
+    item < 0 ||
+    g.economy.contracts.some((d) => live(d) && d.id === t.contractId) ||
+    !units.some(
+      (u) =>
+        u.ids.length &&
+        u.role === 6 &&
+        (u.inbound === item ||
+          lines(u.task).some(
+            (r) => r.item === item && r.buy && r.count >= count,
+          )),
+    )
+  )
+    throw Error("契約の重複・調達担当・数量を確認してください");
+  const row = units
+    .flatMap((u) => (u.ids.length ? lines(u.task) : []))
+    .find(
+      (r) =>
+        r.item === item &&
+        r.buy &&
+        r.count >= count &&
+        !g.economy.contracts.some((d) => d.id === r.contractId && live(d)),
+    );
+  if (row && ![row.company, ...(row.backups ?? [])].includes(seller)) {
+    const peers = [row.company, ...(row.backups ?? [])].filter((i) => i >= 0);
+    if (peers.length >= 3) throw Error("調達の取引先枠が不足しています");
+    row.company = seller;
+    row.backups = peers;
+  }
+  const d = create(
+    g,
+    seller,
+    { ...t, company: buyer },
+    { price, count, term },
+    t.item,
+    item,
+  );
+  t.company = buyer;
+  t.contractId = d.id;
+  t.backups = t.backups?.filter((i) => i !== buyer);
+  d.internal = true;
   return d;
 }
 export function propose(g: Game, u: Unit, terms: Terms) {
@@ -413,7 +472,9 @@ export function contractRound(g: Game, all: Company[], week: number) {
       d.negotiated = true;
     }
     if (wait) return;
-    const offer = negotiate(a.state, t, s, week, peer);
+    const offer = d.internal
+      ? { price: d.price, credit: 100 }
+      : negotiate(a.state, t, s, week, peer);
     const seller = all[d.seller],
       buyer = all[d.buyer],
       x = seller.state.items[d.sku];
@@ -481,7 +542,11 @@ export function contractRound(g: Game, all: Company[], week: number) {
       1,
       Math.round(offer.price * (1 + (t.buy ? -1 : 1) * confidence)),
     );
-    const skew = t.buy ? (fair - d.price) / fair : (d.price - fair) / fair;
+    const skew = d.internal
+      ? 0
+      : t.buy
+        ? (fair - d.price) / fair
+        : (d.price - fair) / fair;
     if (!x || x.life?.salesEnd != null || room <= 0 || skew > 0.4) {
       d.status = "rejected";
       d.reason =
@@ -550,6 +615,11 @@ export function contractRound(g: Game, all: Company[], week: number) {
             desks[c.id].push(desk);
             if (!shared) totals[c.id] += desk.left;
           }
+    active.sort(
+      (a, b) =>
+        (a.start ?? week) - (b.start ?? week) ||
+        Number(!!b.internal) - Number(!!a.internal),
+    );
     reserve();
     for (const d of e.contracts) {
       if (d.status === "talk") answer(d);

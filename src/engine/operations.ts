@@ -166,7 +166,10 @@ function produce(
       const input = g.items[source];
       const used = Math.min(needed, input.qty ?? 0);
       if (!used) continue;
+      const margin = input.deferred ?? 0;
       cost += withdraw(input, used) / n;
+      if (margin)
+        p.deferred = (p.deferred ?? 0) + margin - (input.deferred ?? 0);
       quality += (input.quality ?? input.q) * used;
       parts += used;
 

@@ -551,7 +551,7 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     });
   }
   const payroll = c.employees.reduce((v, i) => v + g.people[i].salary, 0);
-  const tight = g.cash < Math.max(100, payroll * 6);
+  const tight = g.cash < Math.max(100, payroll * 6, b.reserve ?? 0);
   if (week % 52 === 0) reviewYear(c, m, payroll, tight, record);
   const style = f.ceo.strategy,
     rule = policies[style] ?? policies.堅実経営;

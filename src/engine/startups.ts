@@ -1,3 +1,4 @@
+import { lines } from "./portfolio";
 import { openBook } from "./accounting";
 import { materials, field } from "./catalog";
 import { invalidateIndex } from "./indexes";
@@ -43,39 +44,7 @@ export function incorporate(g: Game) {
     Math.max(1, Math.floor(home / 60)),
   );
   if (!count) return;
-  invalidateIndex(g);
-  const next = home + count;
-  if (g.controlledId === home) g.controlledId = next;
-  for (const d of e.contracts) {
-    if (d.buyer === home) d.buyer = next;
-    if (d.seller === home) d.seller = next;
-    if (d.owner === home) d.owner = next;
-  }
-  for (const p of e.profiles)
-    for (const a of p.assignments) if (a.company === home) a.company = next;
-  function move(p: Item) {
-    for (const lot of p.origins ?? [])
-      if (lot.company === home) lot.company = next;
-    if (p.supplier === home) p.supplier = next;
-  }
-  g.items.forEach(move);
-  for (const f of e.firms) Object.values(f.business!.inventory).forEach(move);
-  for (const m of e.markets)
-    for (const p of m.products)
-      if (p.ref?.company === home) p.ref.company = next;
-  for (const a of g.news ?? []) {
-    a.companies = a.companies.map((i) => (i === home ? next : i));
-    if (a.internal === home) a.internal = next;
-    if (a.product?.company === home) a.product.company = next;
-  }
-  for (const x of e.exchange!) {
-    for (const a of x.capitalHistory ?? [])
-      if (a.target === home) a.target = next;
-    if (x.holders[home]) {
-      x.holders[next] = x.holders[home];
-      delete x.holders[home];
-    }
-  }
+  shiftHome(g, count);
   for (const id of founders.slice(0, count)) {
     const p = e.profiles[id],
       i = g.companies.length;
@@ -125,5 +94,64 @@ export function incorporate(g: Game) {
       events: [],
       payouts: [],
     });
+  }
+}
+
+export function shiftHome(g: Game, count: number) {
+  const e = g.economy,
+    home = g.companies.length;
+  invalidateIndex(g);
+  const next = home + count;
+  if (g.controlledId === home) g.controlledId = next;
+  for (const d of e.contracts) {
+    if (d.buyer === home) d.buyer = next;
+    if (d.seller === home) d.seller = next;
+    if (d.owner === home) d.owner = next;
+  }
+  for (const p of e.profiles)
+    for (const a of p.assignments) if (a.company === home) a.company = next;
+  function move(p: Item) {
+    for (const lot of p.origins ?? [])
+      if (lot.company === home) lot.company = next;
+    if (p.supplier === home) p.supplier = next;
+  }
+  g.items.forEach(move);
+  for (const f of e.firms) Object.values(f.business!.inventory).forEach(move);
+  for (const m of e.markets)
+    for (const p of m.products)
+      if (p.ref?.company === home) p.ref.company = next;
+  for (const a of g.news ?? []) {
+    a.companies = a.companies.map((i) => (i === home ? next : i));
+    if (a.internal === home) a.internal = next;
+    if (a.product?.company === home) a.product.company = next;
+  }
+  for (const x of e.exchange!) {
+    for (const a of x.capitalHistory ?? [])
+      if (a.target === home) a.target = next;
+    if (x.holders[home]) {
+      x.holders[next] = x.holders[home];
+      delete x.holders[home];
+    }
+  }
+
+  if (g.group) {
+    for (const link of [...g.group.loans, ...g.group.moves]) {
+      if (link.from === home) link.from = next;
+      if (link.to === home) link.to = next;
+    }
+    for (const row of Object.values(g.group.basis))
+      if (row.parent === home) row.parent = next;
+  }
+  for (const f of e.firms) {
+    const b = f.business!;
+    if (b.absorbed?.by === home) b.absorbed.by = next;
+    for (const u of b.units) {
+      for (const t of [...lines(u.task), ...lines(u.vacancy)]) {
+        if (t.company === home) t.company = next;
+        if (t.backups)
+          t.backups = t.backups.map((i) => (i === home ? next : i));
+      }
+      for (const a of u.trades ?? []) if (a.company === home) a.company = next;
+    }
   }
 }
