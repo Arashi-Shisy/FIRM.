@@ -71,6 +71,20 @@ try {
       0,
     );
     assert.equal(await p.evaluate(() => document.body.scrollWidth), width);
+    assert.ok(
+      await p.evaluate(
+        () =>
+          document.documentElement.scrollHeight <= innerHeight &&
+          document.body.scrollHeight <= innerHeight,
+      ),
+      name + ": document must not scroll vertically",
+    );
+    assert.ok(
+      await desk.evaluate(
+        (el) => el.getBoundingClientRect().bottom <= innerHeight + 1,
+      ),
+      name + ": workspace must fit the viewport",
+    );
     const bounds = await p.evaluate(() => {
       const menu = document.querySelector('nav[aria-label="経営画面"]');
       const active = menu.querySelector('[aria-current="page"]');
@@ -119,12 +133,48 @@ try {
         await desk.locator("tbody button.entity").first().click();
         await p.locator("dialog .speech").waitFor();
         await shot("profile" + width);
+        const dialog = p.locator("dialog[open]");
+        const bounds = await dialog.boundingBox();
+        await dialog.getByRole("button", { name: "経歴", exact: true }).click();
+        const careerBounds = await dialog.boundingBox();
+        assert.equal(careerBounds.height, bounds.height);
+        assert.equal(careerBounds.y, bounds.y);
+        assert.ok(
+          bounds.y >= 0 && bounds.y + bounds.height <= p.viewportSize().height,
+        );
         await p.keyboard.press("Escape");
         await checkPage(name, width);
         await desk
           .getByRole("button", { name: "雇用", exact: true })
           .first()
           .click();
+      }
+      if (i === 2) {
+        await desk.getByRole("button", { name: "全品目", exact: true }).click();
+        await desk.locator("tbody button.entity").first().click();
+        const dialog = p.locator("dialog[open]");
+        await dialog
+          .getByRole("button", { name: "原価・材料", exact: true })
+          .waitFor();
+        const initial = await dialog.boundingBox();
+        for (const name of [
+          "市場・販路",
+          "原価・材料",
+          "担当",
+          "仕入先",
+          "卸売先",
+          "概要",
+        ]) {
+          await dialog.getByRole("button", { name, exact: true }).click();
+          assert.deepEqual(
+            await dialog.boundingBox(),
+            initial,
+            name + ": stable modal bounds",
+          );
+        }
+        await shot("product" + width);
+        await p.keyboard.press("Escape");
+        await checkPage(name, width);
       }
       if (i === 4) {
         await desk.getByText("銀行・設備", { exact: true }).click();

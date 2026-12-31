@@ -3,7 +3,7 @@ import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { tradeLineReport } from "./tradeReport";
 import { CostComparison } from "./TradeAssets";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../components/ui";
 import { Directory } from "../components/Directory";
@@ -15,7 +15,17 @@ import { materials, inputQty, capacity } from "../engine";
 import { productStats, segments, type Product } from "../engine/exchange";
 import { carrying } from "../engine/accounting";
 
-function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
+type DetailSection = "overview" | "market" | "cost" | "units";
+
+export function InventoryDetails({
+  id,
+  listing,
+  section,
+}: {
+  id: number;
+  listing?: Product;
+  section: DetailSection;
+}) {
   const { g } = useGame();
   const p = g.items[id];
   const category = p.own
@@ -78,130 +88,150 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       });
   return (
     <>
-      <p>
-        <ProductIcon p={p} />
-        <b>
-          {listing
-            ? listing.maker
-            : p.own
-              ? g.name + "　v" + (p.version ?? 1)
-              : p.component
-                ? "部品"
-                : p.mat
-                  ? "素材"
-                  : "仕入品"}
-        </b>
-        　{p.category ?? p.name}
-        {age != null && "　発売から " + age + " 週"}
-      </p>
-      <h3>
-        {listing ? "前週の市場評価" : p.mat ? "品質" : "現在の製品ステータス"}
-      </h3>
-      {(listing?.efficiency != null || (!listing && p.own)) && (
-        <p>
-          生産数量倍率（基準100%）
-          <b>{Math.round((listing?.efficiency ?? p.efficiency ?? 1) * 100)}%</b>
-        </p>
-      )}
-      <small>
-        製品ブランドは企業ブランドと製品別評判の合算。認知度は人口比ではなく0〜100点の指標です。
-      </small>
-      <div className="skills">
-        {Object.entries(ratings).map(([label, v]) => (
-          <div key={label}>
-            {label}（点）　{v != null && <Gauge value={v} />}
-            <Rating value={v} />
-          </div>
-        ))}
-      </div>
-      {!listing && (
+      {section === "overview" && (
         <>
-          <Table
-            titles="設計基準単価(万円/個) 平均在庫原価(万円/個) 在庫(個) 帳簿評価額(万円・評価損後)"
-            rows={[
-              [
-                money(p.price),
-                p.cost == null ? "—" : money(p.cost),
-                (p.qty ?? 0) + " 個",
-                money(carrying(p)),
-              ],
-            ]}
-          />
           <p>
-            {p.supplier != null &&
-              "直近仕入先 " + g.companies[p.supplier]?.name}
+            <ProductIcon p={p} />
+            <b>
+              {listing
+                ? listing.maker
+                : p.own
+                  ? g.name + "　v" + (p.version ?? 1)
+                  : p.component
+                    ? "部品"
+                    : p.mat
+                      ? "素材"
+                      : "仕入品"}
+            </b>
+            　{p.category ?? p.name}
+            {age != null && "　発売から " + age + " 週"}
           </p>
-          {p.weekly && (
+          <h3>
+            {listing
+              ? "前週の市場評価"
+              : p.mat
+                ? "品質"
+                : "現在の製品ステータス"}
+          </h3>
+          {(listing?.efficiency != null || (!listing && p.own)) && (
             <p>
-              前週販売 {p.weekly.sold} 個　売上 {money(p.weekly.revenue)}
+              生産数量倍率（基準100%）
+              <b>
+                {Math.round((listing?.efficiency ?? p.efficiency ?? 1) * 100)}%
+              </b>
             </p>
           )}
-        </>
-      )}
-      {market && (
-        <p>
-          前週の{g.items[category].name}
-          市場　平均成約単価（万円/個・無成約時は前回値）{" "}
-          {money(market.average)}
-          　個/週　需要 {market.demand} ／ 供給 {market.supply}
-        </p>
-      )}
-      {!!rows.length && (
-        <>
-          <h3>
-            前週の
-            {listing
-              ? "販売実績"
-              : p.own
-                ? "全販路実績（自社・他社店舗）"
-                : "自社店舗実績"}
-            　消費者販売数シェア{" "}
-            {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
-          </h3>
-          <Table
-            titles="販路 店頭単価(万円/個) 供給(個) 販売(個) 販路順位"
-            rows={rows.map((x) => [
-              x.maker,
-              money(x.price),
-              x.supply,
-              x.sold,
-              total
-                ? 1 + products.filter((y) => y.sold > x.sold).length + "位"
-                : "—",
-            ])}
-          />
-          {sold > 0 && (
-            <Mix
-              parts={segments.map((label, i) => [
-                label,
-                rows.reduce((n, x) => n + x.bySegment[i], 0),
-              ])}
-            />
+          <small>
+            製品ブランドは企業ブランドと製品別評判の合算。認知度は人口比ではなく0〜100点の指標です。
+          </small>
+          <div className="skills">
+            {Object.entries(ratings).map(([label, v]) => (
+              <div key={label}>
+                {label}（点）　{v != null && <Gauge value={v} />}
+                <Rating value={v} />
+              </div>
+            ))}
+          </div>
+          {!listing && (
+            <>
+              <Table
+                titles="設計基準単価(万円/個) 平均在庫原価(万円/個) 在庫(個) 帳簿評価額(万円・評価損後)"
+                rows={[
+                  [
+                    money(p.price),
+                    p.cost == null ? "—" : money(p.cost),
+                    (p.qty ?? 0) + " 個",
+                    money(carrying(p)),
+                  ],
+                ]}
+              />
+              <p>
+                {p.supplier != null &&
+                  "直近仕入先 " + g.companies[p.supplier]?.name}
+              </p>
+              {p.weekly && (
+                <p>
+                  前週販売 {p.weekly.sold} 個　売上 {money(p.weekly.revenue)}
+                </p>
+              )}
+            </>
           )}
         </>
       )}
-      {!listing && <CostComparison key={id} id={id} />}
-      {!listing && !!inputs.length && (
+      {section === "market" && (
         <>
-          <h3>必要材料　｜　材料制約のみで生産可能 {capacity(g, p)} 個</h3>
-          <Table
-            titles="品目 1個あたり 在庫"
-            rows={inputs.map((m) => {
-              const qty = inputQty(g, m.id);
-              return [
-                m.name,
-                m.count,
-                <span className={qty < m.count ? "warn" : "enough"}>
-                  {qty}
-                </span>,
-              ];
-            })}
-          />
+          {market && (
+            <p>
+              前週の{g.items[category].name}
+              市場　平均成約単価（万円/個・無成約時は前回値）{" "}
+              {money(market.average)}
+              　個/週　需要 {market.demand} ／ 供給 {market.supply}
+            </p>
+          )}
+          {!!rows.length && (
+            <>
+              <h3>
+                前週の
+                {listing
+                  ? "販売実績"
+                  : p.own
+                    ? "全販路実績（自社・他社店舗）"
+                    : "自社店舗実績"}
+                　消費者販売数シェア{" "}
+                {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
+              </h3>
+              <Table
+                titles="販路 店頭単価(万円/個) 供給(個) 販売(個) 販路順位"
+                rows={rows.map((x) => [
+                  x.maker,
+                  money(x.price),
+                  x.supply,
+                  x.sold,
+                  total
+                    ? 1 + products.filter((y) => y.sold > x.sold).length + "位"
+                    : "—",
+                ])}
+              />
+              {sold > 0 && (
+                <Mix
+                  parts={segments.map((label, i) => [
+                    label,
+                    rows.reduce((n, x) => n + x.bySegment[i], 0),
+                  ])}
+                />
+              )}
+            </>
+          )}
+          {!rows.length && <p>前週の販路実績はありません。</p>}
         </>
       )}
-      {!!units.length && (
+      {section === "cost" && (
+        <>
+          {!listing && <CostComparison key={id} id={id} />}
+          {!listing && !!inputs.length && (
+            <>
+              <h3>必要材料　｜　材料制約のみで生産可能 {capacity(g, p)} 個</h3>
+              <Table
+                titles="品目 1個あたり 在庫"
+                rows={inputs.map((m) => {
+                  const qty = inputQty(g, m.id);
+                  return [
+                    m.name,
+                    m.count,
+                    <span className={qty < m.count ? "warn" : "enough"}>
+                      {qty}
+                    </span>,
+                  ];
+                })}
+              />
+            </>
+          )}
+        </>
+      )}
+      {section === "units" && (
         <>
           <h3>担当ユニット</h3>
+          {!units.length && <p>担当ユニットはありません。</p>}
           {units.map(({ u, status }) => (
             <p key={u.name}>
               <RoleBadge role={u.role} />　{u.name}　{status}
@@ -213,16 +243,80 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
   );
 }
 
+function inventoryTabs(id: number, listing?: Product) {
+  return [
+    {
+      label: "市場・販路",
+      content: <InventoryDetails id={id} listing={listing} section="market" />,
+    },
+    ...(!listing
+      ? [
+          {
+            label: "原価・材料",
+            content: <InventoryDetails id={id} section="cost" />,
+          },
+          {
+            label: "担当",
+            content: <InventoryDetails id={id} section="units" />,
+          },
+        ]
+      : []),
+  ];
+}
+
+type DetailTab = { label: string; content: ReactNode };
+
+function InventoryView({
+  id,
+  listing,
+  extraTabs,
+}: {
+  id: number;
+  listing?: Product;
+  extraTabs: DetailTab[];
+}) {
+  const [tab, setTab] = useState(0);
+  const sections = [
+    {
+      label: "概要",
+      content: (
+        <InventoryDetails id={id} listing={listing} section="overview" />
+      ),
+    },
+    ...inventoryTabs(id, listing),
+    ...extraTabs,
+  ];
+  return (
+    <>
+      <div className="tabs detailTabs">
+        {sections.map(({ label }, i) => (
+          <button
+            type="button"
+            key={label}
+            className={tab === i ? "on" : ""}
+            onClick={() => setTab(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {sections[tab].content}
+    </>
+  );
+}
+
 export function ProductDetails({
   id,
   listing,
   source,
   close,
+  extraTabs = [],
 }: {
   id: number;
   listing?: Product;
   source?: Ref;
   close: () => void;
+  extraTabs?: DetailTab[];
 }) {
   const { g, go } = useGame();
   const root =
@@ -250,7 +344,7 @@ export function ProductDetails({
     return (
       <>
         {marketLink}
-        <InventoryDetails id={id} listing={listing} />
+        <InventoryView id={id} listing={listing} extraTabs={extraTabs} />
       </>
     );
   const own = current.company === (g.controlledId ?? g.companies.length);
@@ -267,9 +361,20 @@ export function ProductDetails({
         source={current}
         select={set}
         close={close}
+        extraTabs={
+          own && (!listing || other)
+            ? inventoryTabs(current.sku)
+            : !other && listing
+              ? inventoryTabs(id, listing)
+              : []
+        }
       >
-        {own && (!listing || other) && <InventoryDetails id={current.sku} />}
-        {!other && listing && <InventoryDetails id={id} listing={listing} />}
+        {own && (!listing || other) && (
+          <InventoryDetails id={current.sku} section="overview" />
+        )}
+        {!other && listing && (
+          <InventoryDetails id={id} listing={listing} section="overview" />
+        )}
       </ProfileView>
     </>
   );

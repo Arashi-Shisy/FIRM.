@@ -10,6 +10,7 @@ import { npcProductName } from "./naming";
 import { awareness, fame, finished, releases } from "./publicity";
 import {
   facility,
+  FACILITY_CAPACITY_LIMIT,
   holdings,
   install,
   packageFor,
@@ -416,7 +417,6 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       raw.mat &&
       !raw.component &&
       !tasks.some((t) => t.role === 1) &&
-      f.products.length < 8 &&
       g.cash > hurdle + 500 &&
       (saving * scale - g.economy.wage - 2) * 26 > hurdle &&
       (company == null ||
@@ -480,7 +480,13 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   ].filter(
     (key) => (owned.get(key)?.capacity ?? 0) - requirement(g, key) < volume,
   );
-  if (additions.some((key) => (owned.get(key)?.capacity ?? 0) > 989))
+  if (
+    additions.some(
+      (key) =>
+        (owned.get(key)?.capacity ?? 0) + packageFor(key).capacity >
+        FACILITY_CAPACITY_LIMIT,
+    )
+  )
     return false;
   if (p.mat && customer == null && !indexFor(g).opportunity[market])
     return false;
@@ -694,14 +700,12 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     g.units.some((u) => u.role === 0 && u.ids.length);
   if (!improvement && expandDistribution(c, pool, spare, plans)) return;
   const startup = !f.products.length && !info.buys?.length;
-  const limit = 8;
   const research = g.units.find((u) => u.role === 0 && u.ids.length);
   const ability = research ? skill(g, research) : f.tech;
   const members = research?.ids.length ?? 1;
   const market =
     (startup || profit > 0 || weak) &&
-    (startup || research || style === "成長投資" || profit > payroll * 13) &&
-    f.products.length < limit
+    (startup || research || style === "成長投資" || profit > payroll * 13)
       ? selectMarket(c, m, plans, startup, ability, spare, members)
       : -1;
   if (market >= 0) {

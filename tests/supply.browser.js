@@ -522,6 +522,9 @@ try {
   await click("Arc One");
   await p.getByRole("dialog").getByText("現在の製品ステータス").waitFor();
   const detail = p.getByRole("dialog");
+  const overviewBounds = await detail.boundingBox();
+  await detail.getByRole("button", { name: "原価・材料", exact: true }).click();
+  assert.equal((await detail.boundingBox()).height, overviewBounds.height);
   await detail.getByText(/内製と外部調達/).waitFor();
   await detail.getByLabel(/試算数量/).fill("4");
   await detail.getByText("総コスト（万円/個）", { exact: true }).waitFor();
@@ -541,9 +544,7 @@ try {
   assert.match(await p.innerText("dialog"), /認知度/);
   const productButton = (name) =>
     p.locator("dialog").getByRole("button", { name, exact: true }).click();
-  const modalWidth = await p
-    .locator("dialog[open]")
-    .evaluate((el) => el.getBoundingClientRect().width);
+  const modalBounds = await p.locator("dialog[open]").boundingBox();
   await productButton("実績");
   await productButton("粗利益");
   await productButton("全期間・四半期");
@@ -552,12 +553,13 @@ try {
   assert.match(await p.innerText("dialog"), /開発完了/);
   await productButton("比較");
   assert.match(await p.innerText("dialog"), /比較対象/);
-  assert.equal(
-    await p
-      .locator("dialog[open]")
-      .evaluate((el) => el.getBoundingClientRect().width),
-    modalWidth,
-  );
+  for (const name of ["比較", "市場・販路", "原価・材料", "担当", "概要"]) {
+    await productButton(name);
+    const bounds = await p.locator("dialog[open]").boundingBox();
+    assert.equal(bounds.width, modalBounds.width, name + ": width");
+    assert.equal(bounds.height, modalBounds.height, name + ": height");
+    assert.equal(bounds.y, modalBounds.y, name + ": vertical position");
+  }
   await p
     .locator("dialog[open]")
     .getByRole("button", { name: /の市場分析へ/ })

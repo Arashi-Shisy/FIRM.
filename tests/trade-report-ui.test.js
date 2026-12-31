@@ -10,7 +10,10 @@ import {
 } from "../src/features/tradeReport.ts";
 import { briefing } from "../src/features/briefing.ts";
 import { state } from "../src/features/Overview.tsx";
-import { ProductDetails } from "../src/features/ProductDetails.tsx";
+import {
+  ProductDetails,
+  InventoryDetails,
+} from "../src/features/ProductDetails.tsx";
 import { Supply } from "../src/features/Supply.tsx";
 import { Page } from "../src/components/navigation.tsx";
 import { SessionContext } from "../src/components/ui.tsx";
@@ -193,12 +196,28 @@ test("製品詳細には自社製品の外部店舗での販売・副担当品�
       ),
     ),
   );
-  assert.match(markup, /全販路実績/);
-  assert.match(markup, /他社量販店/);
-  assert.doesNotMatch(markup, /別メーカー \/ 本店/);
-  assert.match(markup, /50\.0%/);
-  assert.match(markup, /営業チーム/);
-  assert.match(markup, /法人向け卸売 8個/);
+  assert.match(markup, /市場・販路/);
+  assert.match(markup, /担当/);
+  const section = (name) =>
+    render(
+      h(
+        SessionContext.Provider,
+        { value: { g, go: () => {}, open: () => {}, dispatch: () => {} } },
+        h(
+          Page,
+          { page: 3, memory: new Map() },
+          h(InventoryDetails, { id: sku, section: name }),
+        ),
+      ),
+    );
+  const market = section("market");
+  assert.match(market, /全販路実績/);
+  assert.match(market, /他社量販店/);
+  assert.doesNotMatch(market, /別メーカー \/ 本店/);
+  assert.match(market, /50\.0%/);
+  const units = section("units");
+  assert.match(units, /営業チーム/);
+  assert.match(units, /法人向け卸売 8個/);
   const chain = render(
     h(
       SessionContext.Provider,

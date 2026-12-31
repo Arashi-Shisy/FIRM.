@@ -289,3 +289,73 @@ dialog[data-modal-size] > form > article > :last-child {
   display: block;
   padding-top: 4px;
 }
+
+/* The game occupies the actual viewport: header and navigation never scroll.
+   Only the bounded workspace or its own tables can scroll. */
+.gameFrame {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.gameFrame > .company-header,
+.gameFrame > .shell > nav {
+  flex: none;
+  position: relative;
+  top: auto;
+}
+.gameFrame > .shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.gameFrame .pageRoot {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.gameFrame .pageRoot > .content {
+  height: 100%;
+  min-height: 0;
+  overscroll-behavior-y: contain;
+}
+body:has(.gameFrame) {
+  overflow: hidden;
+}
+/* Tab changes must not resize the dialog or move its close/confirm controls.
+   Only the article scrolls; leave compact non-tabbed dialogs adaptive. */
+dialog[data-modal-size] {
+  --modal-available: calc(88dvh - 4px);
+}
+dialog[data-modal-size] > form {
+  max-height: var(--modal-available);
+}
+dialog[data-modal-size]:has(.tabs) > form {
+  height: var(--modal-available);
+}
+dialog[data-modal-size]:has(.tabs) > form > article {
+  flex: 1 1 0;
+  overscroll-behavior-y: contain;
+}
+dialog .detailTabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 4px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 980px), (max-height: 540px) {
+  .gameFrame .pageRoot.with-guide > .content {
+    height: calc(100% - var(--foot));
+  }
+  dialog[data-modal-size]:has(> .guide) {
+    --modal-available: calc(96dvh - var(--foot) - 14px);
+  }
+  dialog[data-modal-size]:has(> .guide) > form {
+    max-height: var(--modal-available);
+  }
+}

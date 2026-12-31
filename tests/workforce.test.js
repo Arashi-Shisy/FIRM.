@@ -355,3 +355,41 @@ test("新卒募集を維持し別担当で複数欠員を中途募集。資金�
   recruitingRound(g);
   assert.equal(s.units.filter((u) => u.role === 4).length, 2);
 });
+
+test("大規模な生産ラインは採算と実能力に応じた複数の増員計画を立てる", () => {
+  const a = setup("factory", {
+    sold: 80,
+    revenue: 4000,
+    gross: 2400,
+    planned: 80,
+    made: 80,
+    capacity: 80,
+  });
+  for (let i = 2; i < 9; i++)
+    a.s.units.push({
+      role: 1,
+      name: "ライン" + i,
+      ids: [a.c.employees[i]],
+      task: { role: 1, item: a.sku, label: "生産" },
+    });
+  const key = facility(a.s.items[a.sku]),
+    lot = packageFor(key);
+  a.s.book.equipment = Array.from({ length: 8 }, () => [
+    lot.cost,
+    lot.life,
+    { ...lot, used: lot.capacity },
+  ]);
+  const priorCash = a.s.cash;
+  a.review();
+  const vacancies = a.s.units.filter((u) => u.vacancy?.role === 1);
+  assert.equal(vacancies.length, 2);
+  assert.ok(vacancies.every((u) => u.ids.length === 0));
+  assert.ok(a.m.targets[a.id].volume > 86 && a.m.targets[a.id].volume <= 96);
+  const added = a.s.book.equipment.length - 8;
+  assert.ok(added >= 1 && added <= 2);
+  assert.equal(a.s.cash, priorCash - added * lot.cost);
+  assert.equal(
+    a.s.units.find((u) => u.role === 2).task.count,
+    a.m.targets[a.id].volume,
+  );
+});

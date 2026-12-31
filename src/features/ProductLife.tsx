@@ -72,11 +72,13 @@ export function ProfileView({
   select,
   close,
   children,
+  extraTabs = [],
 }: {
   source: Ref;
   select: (r: Ref) => void;
   close: () => void;
   children: ReactNode;
+  extraTabs?: { label: string; content: ReactNode }[];
 }) {
   const { g } = useGame();
   const { company, sku } = source;
@@ -115,19 +117,24 @@ export function ProfileView({
           {p.launched == null ? "不明" : date(p.launched)}
         </div>
       </div>
-      <div className="tabs">
-        {["概要", "実績", "沿革", "比較", ...(own ? ["戦略"] : [])].map(
-          (label, i) => (
-            <button
-              type="button"
-              className={tab === i ? "on" : ""}
-              key={i}
-              onClick={() => set(i)}
-            >
-              {label}
-            </button>
-          ),
-        )}
+      <div className="tabs detailTabs">
+        {[
+          "概要",
+          "実績",
+          "沿革",
+          "比較",
+          ...(own ? ["戦略"] : []),
+          ...extraTabs.map((t) => t.label),
+        ].map((label, i) => (
+          <button
+            type="button"
+            className={tab === i ? "on" : ""}
+            key={i}
+            onClick={() => set(i)}
+          >
+            {label}
+          </button>
+        ))}
         <RelatedNews target={{ product: source }} />
       </div>
       {tab === 0 && (
@@ -232,6 +239,7 @@ export function ProfileView({
       {tab === 4 && own && (
         <Actions sku={sku} category={category} close={close} />
       )}
+      {extraTabs[tab - (own ? 5 : 4)]?.content}
     </div>
   );
 }

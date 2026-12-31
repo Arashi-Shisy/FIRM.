@@ -259,49 +259,51 @@ export function Screens({ page }: { page: number }) {
               close={() => show(undefined)}
             >
               <Hint text={productTip(g, detail)} />
-              <ProductDetails close={() => show(undefined)} id={detail} />
-              {!selected.own && (
-                <>
-                  <h3>仕入先・参考交渉単価（万円/個）</h3>
-                  <Prices buy data={offers(g, detail, true)} />
-                </>
-              )}
-              {!selected.own && (
-                <>
-                  <div className="directory">
-                    {[true, false].map((buy) =>
-                      buy && selected.own ? null : (
-                        <button
-                          type="button"
-                          key={String(buy)}
-                          onClick={() => {
-                            show(undefined);
-                            open({
-                              kind: "pick",
-                              step: {
-                                label: buy ? "仕入" : "売却",
-                                target: detail,
-                                category: detail,
-                                role: buy ? 6 : 2,
-                                buy,
-                                specific: true,
-                                test: (t) =>
-                                  t.role === (buy ? 6 : 2) &&
-                                  t.item === detail &&
-                                  t.buy === buy,
-                              },
-                            });
-                          }}
-                        >
-                          {buy ? "仕入" : "法人向け卸売"}を割当
-                        </button>
-                      ),
-                    )}
-                  </div>
-                  <h3>法人向け卸売先・参考交渉単価（万円/個）</h3>
-                  <Prices buy={false} data={offers(g, detail, false)} />
-                </>
-              )}
+              <ProductDetails
+                close={() => show(undefined)}
+                id={detail}
+                extraTabs={
+                  selected.own
+                    ? []
+                    : [true, false].map((buy) => ({
+                        label: buy ? "仕入先" : "卸売先",
+                        content: (
+                          <>
+                            <div className="directory">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  show(undefined);
+                                  open({
+                                    kind: "pick",
+                                    step: {
+                                      label: buy ? "仕入" : "売却",
+                                      target: detail,
+                                      category: detail,
+                                      role: buy ? 6 : 2,
+                                      buy,
+                                      specific: true,
+                                      test: (t) =>
+                                        t.role === (buy ? 6 : 2) &&
+                                        t.item === detail &&
+                                        t.buy === buy,
+                                    },
+                                  });
+                                }}
+                              >
+                                {buy ? "仕入" : "法人向け卸売"}を割当
+                              </button>
+                            </div>
+                            <h3>
+                              {buy ? "仕入先" : "法人向け卸売先"}
+                              ・参考交渉単価（万円/個）
+                            </h3>
+                            <Prices buy={buy} data={offers(g, detail, buy)} />
+                          </>
+                        ),
+                      }))
+                }
+              />
             </Modal>
           )}
           <div className="tabs">

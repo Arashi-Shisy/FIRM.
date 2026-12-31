@@ -366,7 +366,7 @@ function App() {
           }}
         >
           <Desk.Provider value={true}>
-            <div inert={busy}>
+            <div className="gameFrame" inert={busy}>
               <header className="company-header">
                 {logo}
                 <b>

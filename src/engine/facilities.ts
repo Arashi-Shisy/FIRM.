@@ -16,6 +16,7 @@ export type Facility = [
   },
 ];
 export const retail = "小売店舗";
+export const FACILITY_CAPACITY_LIMIT = 999;
 export function facility(p?: Item) {
   if (!p) return retail;
   if (p.mat) return p.name + (p.component ? "組立設備" : "生産設備");
@@ -117,7 +118,10 @@ export function install(g: Game, key: string, large = false) {
   if (key !== retail && !g.items.some((p) => facility(p) === key))
     throw Error("投資対象を確認してください");
   if (g.cash < s.cost) throw Error("設備の取得資金が不足しています");
-  if ((holdings(g.book).get(key)?.capacity ?? 0) + s.capacity > 999)
+  if (
+    (holdings(g.book).get(key)?.capacity ?? 0) + s.capacity >
+    FACILITY_CAPACITY_LIMIT
+  )
     throw Error("設備能力の上限です");
   playerPost(g, A.Plant, A.Cash, s.cost);
   g.book!.equipment.push([s.cost, s.life, s]);

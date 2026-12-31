@@ -4,6 +4,7 @@
 
 - [グループ経営と再編](group-execution.md)
 - [企業規模の実績判定](company-size.md)
+- [成長投資と画面操作性](growth-policy.md)
 - [複数品目・顧客配分と流通企業の比較](DISTRIBUTION.md)
 - [NPC事業・人員計画、営業・調達改修](NPC_PLANNING.md)
 - [設備投資と外部取引の戦略比較](TRADE_BALANCE.md)

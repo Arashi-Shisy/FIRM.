@@ -142,6 +142,7 @@ export function CompanyHistory({
 export function CompanyLink({ id }: { id: number }) {
   const { g } = useGame();
   const [shown, show] = useState(false);
+  const [tab, setTab] = useState("人材");
   const f = g.economy.firms[id],
     name = g.companies[id]?.name ?? g.homeView?.name ?? g.name,
     x = g.economy.exchange?.[id];
@@ -170,15 +171,22 @@ export function CompanyLink({ id }: { id: number }) {
                 </div>
               </div>
             </div>
-            <RelatedNews target={{ company: id }} />
-            {f && (
-              <details>
-                <summary>企業沿革</summary>
-                <CompanyHistory id={id} />
-              </details>
-            )}
-            <ProductLinks company={id} />
-            <CompanyPeople id={id} />
+            <div className="tabs detailTabs">
+              {["人材", "製品", ...(f ? ["沿革"] : [])].map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  className={tab === label ? "on" : ""}
+                  onClick={() => setTab(label)}
+                >
+                  {label}
+                </button>
+              ))}
+              <RelatedNews target={{ company: id }} />
+            </div>
+            {tab === "沿革" && f && <CompanyHistory id={id} />}
+            {tab === "製品" && <ProductLinks company={id} />}
+            {tab === "人材" && <CompanyPeople id={id} />}
           </Modal>,
           document.body,
         )}

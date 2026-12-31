@@ -1,3 +1,8 @@
+import {
+  growthOpportunity,
+  increaseTradeTargets,
+  planExpansion,
+} from "./growth";
 import { lines as tradeLines, pack } from "./portfolio";
 import { makeCost } from "./sourcing";
 import { A } from "./accounting";
@@ -8,6 +13,7 @@ import { materials, roles, skill } from "./catalog";
 import { throughput } from "./design";
 import {
   facility,
+  FACILITY_CAPACITY_LIMIT,
   holdings,
   install,
   loadFor,
@@ -505,7 +511,8 @@ export function quarterly(
         volume > 0 &&
         (price - cost) * volume > fixed &&
         spare > budget &&
-        (!machine || (pool?.capacity ?? 0) <= 989)
+        (!machine ||
+          (pool?.capacity ?? 0) + machine.capacity <= FACILITY_CAPACITY_LIMIT)
       ) {
         if (machine) {
           install(g, retail);
@@ -649,14 +656,9 @@ export function quarterly(
         sum.buyBlocked >= 4) &&
       sum.sold >= n;
     const extra = opportunity
-      ? Math.min(
-          6,
-          Math.ceil(
-            avg * (demand || f.ceo.strategy === "成長投資" ? 0.5 : 0.25),
-          ),
-        )
+      ? growthOpportunity(avg, demand || f.ceo.strategy === "成長投資", base)
       : 0;
-    const step = Math.max(extra, due - avg);
+    const step = Math.max(extra, Math.ceil(due - avg));
     const volume = Math.min(999, base + extra);
     const unitCost = Math.max(
       1,
@@ -823,73 +825,162 @@ export function quarterly(
             );
           }, 0)
         : 0;
-    const benefit = role === 6 && downstream ? linkedMargin : margin * step;
-    const fixed = (role ? wage : 0) + (pkg ? pkg.fee + pkg.cost / pkg.life : 0);
-    const working =
-      role === 6 && downstream
-        ? Math.max(0, (sum.need - sum.bought) / n) * (x.cost ?? market.average)
-        : unitCost * step;
-    const investment = (pkg?.cost ?? 0) + fixed * reserve + working * 2;
-    if (
-      benefit <= fixed ||
-      spare < investment ||
-      (!opportunity && !role && !key) ||
-      (key && (assets.get(key)?.capacity ?? 0) > 989)
-    )
-      continue;
-    if (key) {
-      install(g, key);
-      record(key + "を増設。" + reason);
-      const a = assets.get(key);
-      if (a) a.capacity += 10;
-      else assets.set(key, holdings(g.book).get(key)!);
-    }
-    if (role === 6 || role === 2) {
-      const existing = (role === 6 ? buys : sales).find(
-        (u) => u.task && route(u) && !route(u)?.contractId,
-      );
-      const t = existing && route(existing);
-      if (isTrade(t)) {
-        const candidates = role === 6 ? lookup.sellers[id] : lookup.buyers[id];
-        const partner = candidates.find(
-          (j) => j !== c.id && ![t.company, ...(t.backups ?? [])].includes(j),
+    const gap = Math.max(0, (sum.need - sum.bought) / n);
+    const peerUnits =
+      role === 1
+        ? lines
+        : role === 2
+          ? sales
+          : role === 3
+            ? shops
+            : role === 6
+              ? buys
+              : [];
+    const peers = peerUnits.filter((u) => u.ids.length).length;
+    // Estimate one new unit conservatively from observed contribution per
+    // staffed unit; a newly hired team does not inherit existing expertise.
+    const staffCapacity =
+      role === 1
+        ? Math.max(
+            1,
+            Math.min(
+              throughput(x, 60, 0),
+              Math.floor(sum.capacity / n / Math.max(1, peers)),
+            ),
+          )
+        : role === 3
+          ? Math.max(
+              1,
+              Math.min(8, Math.floor(sum.slots / n / Math.max(1, peers))),
+            )
+          : role === 2
+            ? Math.max(1, Math.floor(avg / Math.max(1, peers)))
+            : role === 6
+              ? Math.max(1, Math.floor(sum.bought / n / Math.max(1, peers)))
+              : 0;
+    // A management shortage can be addressed even if sales have not yet
+    // expanded. Size the purchase improvement by observed unmet input need.
+    let requested = role === 6 && downstream ? Math.ceil(gap) : step;
+    if (!role && !key) {
+      if (!opportunity) continue;
+      // A spot wholesaler can seek orders with its existing desks. For
+      // production and retail, use inventory and existing capacity headroom.
+      // Neither the target nor estimated margin bypasses real execution limits.
+      if (lines.length || shops.length)
+        requested = Math.min(
+          requested,
+          Math.ceil(
+            sum.stock / n +
+              Math.max(
+                0,
+                (lines.length
+                  ? sum.capacity - sum.made
+                  : sum.slots - sum.retail) / n,
+              ),
+          ),
         );
-        if (partner != null)
-          task = {
-            ...t,
-            more: undefined,
-            company: partner,
-            backups: [],
-            review: g.week + 13,
-          };
-      }
     }
-    if (role) open(c, role, id, task);
+    requested = Math.max(0, Math.min(requested, 999 - Math.ceil(avg)));
+    const pool = key ? assets.get(key) : undefined;
+    const plan = planExpansion({
+      requested,
+      staffCapacity,
+      existingTeams: peers,
+      wage,
+      reserve,
+      spare,
+      unitMargin:
+        role === 6 && downstream ? linkedMargin / Math.max(1, gap) : margin,
+      unitCost:
+        role === 6 && downstream ? (x.cost ?? market.average) : unitCost,
+      equipment: pkg
+        ? {
+            existing: pool?.capacity ?? 0,
+            free: Math.max(0, (pool?.capacity ?? 0) - (pool?.used ?? 0)),
+            maxCapacity: FACILITY_CAPACITY_LIMIT,
+            capacity: pkg.capacity,
+            cost: pkg.cost,
+            fee: pkg.fee,
+            life: pkg.life,
+          }
+        : undefined,
+    });
+    if (!plan || (!opportunity && !role && !key)) continue;
+    const plannedVolume = Math.max(
+      base,
+      Math.min(999, Math.ceil(avg) + plan.quantity),
+    );
+    const routes = (role: 2 | 6) =>
+      g.units
+        .filter((u) => u.role === role)
+        .flatMap((u) =>
+          tradeLines(u.task ?? u.vacancy).filter((t) => t.item === sku),
+        );
     if (
-      !role &&
-      !key &&
-      ![...buys, ...sales].some(
-        (u) =>
-          u.task &&
-          !route(u)?.contractId &&
-          (route(u)?.count ?? Infinity) < volume,
+      !plan.hires &&
+      !plan.packages &&
+      ![routes(2), routes(6)].some(
+        (list) =>
+          list.some((t) => !t.contractId && t.count < 999) &&
+          list.reduce((n, t) => n + t.count, 0) < plannedVolume,
       )
     )
       continue;
-    for (const u of [...buys, ...sales]) {
-      const t = route(u);
-      if (isTrade(t)) t.count = Math.max(t.count, volume);
+    if (key && pkg && plan.packages) {
+      for (let i = 0; i < plan.packages; i++) install(g, key);
+      assets.set(key, holdings(g.book).get(key)!);
+      record(key + "を" + plan.packages + "件増設。" + reason);
     }
-    target.volume = volume;
+    if (role) {
+      const template =
+        role === 6 || role === 2
+          ? routes(role).find((t) => !t.contractId)
+          : undefined;
+      const occupied = new Set(
+        role === 6 || role === 2
+          ? routes(role).flatMap((t) => [t.company, ...(t.backups ?? [])])
+          : [],
+      );
+      for (let i = 0; i < plan.hires; i++) {
+        let next = task ? structuredClone(task) : undefined;
+        if (template && (role === 2 || role === 6)) {
+          const candidates =
+            role === 6 ? lookup.sellers[id] : lookup.buyers[id];
+          const partner = candidates.find(
+            (j) => j !== c.id && !occupied.has(j),
+          );
+          if (partner != null) {
+            occupied.add(partner);
+            next = {
+              ...template,
+              more: undefined,
+              company: partner,
+              backups: [],
+              count: Math.max(1, Math.ceil(plan.quantity / plan.hires)),
+              review: g.week + 13,
+            };
+          }
+        }
+        if (next?.role === 3 && i > 0) next.name += "・" + (i + 1);
+        open(c, role, id, next);
+      }
+    }
+    // An aggregate goal is shared by the direction's routes. Existing
+    // contractual commitments are not edited, and each spot line is capped.
+    increaseTradeTargets(routes(2), plannedVolume);
+    increaseTradeTargets(routes(6), plannedVolume);
+    target.volume = plannedVolume;
     target.action = "拡大";
-    spare -= investment;
+    spare -= plan.investment;
     record(
       x.name +
         "を週" +
-        volume +
+        plannedVolume +
         "個へ拡大。" +
         (reason || "継続的な販売実績と粗利を確認") +
-        (role ? "、" + roles[role] + "を増員計画" : ""),
+        (plan.hires && role
+          ? "、" + roles[role] + "を" + plan.hires + "名増員計画"
+          : ""),
     );
   }
   m.targets = targets;
