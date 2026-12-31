@@ -1,3 +1,6 @@
+import { lines } from "../engine/portfolio";
+import { isTrade } from "../engine/types";
+import { tradeLineReport } from "./tradeReport";
 import { CostComparison } from "./TradeAssets";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -48,25 +51,29 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
             x.ref?.sku === listing.ref?.sku,
         )
       : [listing]
-    : products.filter(
-        (x) =>
-          x.name === p.name &&
-          x.maker.startsWith(g.name + " / ") &&
-          (!p.own ||
-            !x.ref ||
-            (x.ref.company === g.companies.length && x.ref.sku === id)),
+    : products.filter((x) =>
+        p.own && x.ref
+          ? x.ref.company === (g.controlledId ?? g.companies.length) &&
+            x.ref.sku === id
+          : x.name === p.name && x.maker.startsWith(g.name + " / "),
       );
   const sold = rows.reduce((n, x) => n + x.sold, 0);
   const units = listing
     ? []
-    : g.units.filter((u) => {
+    : g.units.flatMap((u) => {
         const t = u.task;
+        if (!t) return [];
+        if (isTrade(t))
+          return lines(t)
+            .filter((r) => r.item === id)
+            .map((r) => ({ u, status: tradeLineReport(u, r).status }));
         return (
-          t &&
-          (t.role === 3
+          t.role === 3
             ? t.list.includes(id)
-            : (t.role === 0 && t.name === p.name) || t.item === id)
-        );
+            : (t.role === 0 && t.name === p.name) || t.item === id
+        )
+          ? [{ u, status: u.status }]
+          : [];
       });
   return (
     <>
@@ -141,7 +148,13 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       {!!rows.length && (
         <>
           <h3>
-            前週の{listing ? "販売実績" : "自社店舗実績"}　消費者販売数シェア{" "}
+            前週の
+            {listing
+              ? "販売実績"
+              : p.own
+                ? "全販路実績（自社・他社店舗）"
+                : "自社店舗実績"}
+            　消費者販売数シェア{" "}
             {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
           </h3>
           <Table
@@ -188,9 +201,9 @@ function InventoryDetails({ id, listing }: { id: number; listing?: Product }) {
       {!!units.length && (
         <>
           <h3>担当ユニット</h3>
-          {units.map((u) => (
+          {units.map(({ u, status }) => (
             <p key={u.name}>
-              <RoleBadge role={u.role} />　{u.name}　{u.status}
+              <RoleBadge role={u.role} />　{u.name}　{status}
             </p>
           ))}
         </>

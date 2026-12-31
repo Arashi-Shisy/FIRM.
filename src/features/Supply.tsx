@@ -1,3 +1,4 @@
+import { tradeLineReport } from "./tradeReport";
 import { lines } from "../engine/portfolio";
 import { ItemOptions, ItemSelect } from "../components/ItemSelect";
 import { tradePoints, isTrade } from "../engine/types";
@@ -168,48 +169,57 @@ export function Supply({
             )}
           </span>
         </button>
-        {units.map(({ u, index }) => (
-          <span
-            key={u.name + "/" + u.task?.item}
-            className={
-              "worker " + (/不足|なし/.test(u.status || "") ? "blocked" : "")
-            }
-          >
-            <UnitLink index={index} />
-            <span>
-              {isTrade(u.task) ? (
-                <>
-                  主力 <CompanyLink id={u.task.company} />
-                  {u.task.backups?.map((id, i) => (
-                    <span key={id}>
-                      {" "}
-                      補完{i + 1} <CompanyLink id={id} />
+        {units.map(({ u, index }) => {
+          const report = isTrade(u.task)
+            ? tradeLineReport(g.units[index], u.task)
+            : undefined;
+          return (
+            <span
+              key={u.name + "/" + u.task?.item}
+              className={
+                "worker " +
+                ((report ? report.issue : /不足|なし/.test(u.status || ""))
+                  ? "blocked"
+                  : "")
+              }
+            >
+              <UnitLink index={index} />
+              <span>
+                {isTrade(u.task) ? (
+                  <>
+                    主力 <CompanyLink id={u.task.company} />
+                    {u.task.backups?.map((id, i) => (
+                      <span key={id}>
+                        {" "}
+                        補完{i + 1} <CompanyLink id={id} />
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  u.ids.length > 0 && <PersonLink id={u.ids[0]} />
+                )}
+              </span>
+              <small style={{ gridColumn: "1/-1" }}>
+                {u.task?.label}　{u.ids.length}名
+                {isTrade(u.task) &&
+                  ` ・ 週次上限${u.task.count}個/週 ・ 品目${report?.points ?? 0}pt ・ 管理 前週${u.managed ?? 0}pt / 週${tradePoints(skill(g, g.units[index]))}pt`}
+              </small>
+              <small>
+                {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
+                {report?.status ?? u.status}
+                {isTrade(u.task) &&
+                  u.trades?.map((r) => (
+                    <span key={r.company + "-" + !!r.contract}>
+                      　{g.companies[r.company]?.name}（
+                      {r.contract ? "契約" : "スポット"}）{r.count}個・
+                      {r.amount}
+                      万円 {r.reason}
                     </span>
                   ))}
-                </>
-              ) : (
-                u.ids.length > 0 && <PersonLink id={u.ids[0]} />
-              )}
+              </small>
             </span>
-            <small style={{ gridColumn: "1/-1" }}>
-              {u.task?.label}　{u.ids.length}名
-              {isTrade(u.task) &&
-                ` ・ 目標${u.task.count}個/週 ・ 品目${u.usage?.[u.task.item] ?? u.managed ?? 0}pt ・ 管理 前週${u.managed ?? 0}pt / 週${tradePoints(skill(g, g.units[index]))}pt`}
-            </small>
-            <small>
-              {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
-              {u.status}
-              {isTrade(u.task) &&
-                u.trades?.map((r) => (
-                  <span key={r.company + "-" + !!r.contract}>
-                    　{g.companies[r.company]?.name}（
-                    {r.contract ? "契約" : "スポット"}）{r.count}個・{r.amount}
-                    万円 {r.reason}
-                  </span>
-                ))}
-            </small>
-          </span>
-        ))}
+          );
+        })}
       </>
     );
   }

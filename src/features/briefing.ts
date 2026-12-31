@@ -1,5 +1,5 @@
+import { tradeLineReport } from "./tradeReport";
 import { lines } from "../engine/portfolio";
-import { isTrade } from "../engine/types";
 import type { Destination } from "../components/navigation";
 import type { Game } from "../engine/types";
 import { visibleNews, type Article } from "../engine/news";
@@ -213,22 +213,57 @@ export function briefing(g: Game): Brief[] {
       action: ["契約一覧へ", "contracts"],
     });
   }
-  const limited = g.units.find(
-    (u) =>
-      isTrade(u.task) &&
-      !u.task.buy &&
-      u.status?.startsWith("先方の") &&
-      !prior?.log.includes(u.name + "　" + u.status),
-  );
-  if (limited)
+  const problem = g.units
+    .flatMap((u, index) =>
+      lines(u.task).map((t) => ({
+        u,
+        index,
+        t,
+        report: tradeLineReport(u, t),
+      })),
+    )
+    .find(({ report }) => report.issue);
+  if (problem) {
+    const { u, index, t, report } = problem;
     list.push({
-      unit: g.units.indexOf(limited),
+      unit: index,
+      label: t.buy ? "調達" : "卸売",
+      score: 78,
+      mood: "serious",
+      text:
+        "社長、" +
+        u.name +
+        "の" +
+        g.items[t.item].name +
+        "は前週" +
+        report.qty +
+        "個（週次上限" +
+        t.count +
+        "個）、" +
+        report.reasons.join("・") +
+        "との報告です。品目別の取引実績と取引先条件をご確認ください。",
+      action: ["組織へ", "units"],
+    });
+  }
+  const legacyLimited =
+    !problem &&
+    g.units.find(
+      (u) =>
+        lines(u.task).some((t) => !t.buy) &&
+        u.status?.startsWith("先方の") &&
+        !prior?.log.includes(u.name + "　" + u.status),
+    );
+  if (legacyLimited)
+    list.push({
+      unit: g.units.indexOf(legacyLimited),
       label: "卸売",
       score: 78,
       mood: "serious",
       text:
-        limited.name +
-        "の卸売先に購入余力がありません。先方の在庫や資金に応じて、卸売先か週産上限を見直せます。",
+        legacyLimited.name +
+        "から「" +
+        legacyLimited.status +
+        "」との報告です。取引先条件をご確認ください。",
       action: ["組織へ", "units"],
     });
   if (last?.brand != null && prior?.brand != null && last.brand < prior.brand)
@@ -247,6 +282,7 @@ export function briefing(g: Game): Brief[] {
   const blocked = g.units.find(
     (u) =>
       u.task &&
+      (!problem || u !== problem.u) &&
       /不足|不成立/.test(u.status ?? "") &&
       !prior?.log.includes(u.name + "　" + u.status),
   );

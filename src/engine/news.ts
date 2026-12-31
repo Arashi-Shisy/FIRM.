@@ -1,3 +1,5 @@
+import { lines } from "./portfolio";
+import { isTrade } from "./types";
 import type { Game } from "./types";
 import { owner, shares, sharePrice } from "./stocks";
 import type { Command } from "./commands";
@@ -87,8 +89,16 @@ function editor(g: Game, week = g.week) {
   }
   for (const u of g.economy.firms[me]?.business?.units ?? g.units) {
     if (!u.task) continue;
-    for (const i of u.task.role === 3 ? u.task.list : [u.task.item]) {
-      if (i != null && g.economy.markets[i]) markets.add(i);
+    const items =
+      u.task.role === 3
+        ? u.task.list
+        : isTrade(u.task)
+          ? lines(u.task).map((r) => r.item)
+          : [u.task.item];
+    for (const i of items) {
+      if (i == null) continue;
+      const id = g.items[i]?.own ? categories.get(g.items[i].category!) : i;
+      if (id != null && g.economy.markets[id]) markets.add(id);
     }
   }
   for (const m of g.economy.markets) {

@@ -1,3 +1,4 @@
+import { tradeLineReport } from "./tradeReport";
 import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { activityText } from "./display";
@@ -13,7 +14,7 @@ import {
   Layers3,
 } from "lucide-react";
 import { Crest, Gauge } from "../components/Visual";
-import { Modal, RoleBadge, Rating, useGame } from "../components/ui";
+import { Modal, RoleBadge, Rating, Table, useGame } from "../components/ui";
 import { roles, skill, roleOrder, tradePoints } from "../engine";
 import { multiplier, limit } from "../engine/economy";
 import { Organization } from "./Personnel";
@@ -146,9 +147,32 @@ export function Units() {
         <div className="signal" data-mode={mode}>
           <i />
           {t?.role === 4 && !t.campaign && "旧調査 ・ "}
-          {activityText(u.status || "待機中")}
+          {isTrade(t) && t.more
+            ? lines(t).filter((r) => tradeLineReport(u, r).issue).length
+              ? "一部品目に取引上の課題"
+              : "品目別の前週実績"
+            : activityText(u.status || "待機中")}
           {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
         </div>
+        {isTrade(t) && t.more && (
+          <Table
+            titles="品目 上限(個/週) 契約実績(個) スポット実績(個) 管理(pt) 状況"
+            rows={lines(t).map((r) => {
+              const report = tradeLineReport(u, r);
+              return [
+                g.items[r.item].name,
+                r.count,
+                report.contract,
+                report.spot,
+                report.points,
+                <span className={report.issue ? "warn" : ""}>
+                  {report.reasons.join("・") ||
+                    (report.records.length ? "取引実績あり" : report.status)}
+                </span>,
+              ];
+            })}
+          />
+        )}
         <div className="stationOps">
           {isTrade(t) && t.more && (
             <button

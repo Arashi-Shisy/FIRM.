@@ -1,3 +1,5 @@
+import { tradeLineReport } from "./tradeReport";
+import { lines } from "../engine/portfolio";
 import { completedNotice, activityText } from "./display";
 import { managerOf } from "../engine/economy";
 import { fame } from "../engine/publicity";
@@ -21,7 +23,15 @@ export const important = (s: string) =>
     s,
   );
 export function state(u: Unit) {
-  return !u.ids.length || /不足|なし|不成立/.test(u.status ?? "")
+  const tasks = lines(u.task);
+  if (tasks.length > 1 && u.ids.length) {
+    const rows = tasks.map((t) => tradeLineReport(u, t));
+    if (rows.some((r) => r.issue)) return 2;
+    if (rows.some((r) => r.qty > 0)) return 0;
+  }
+  return !u.ids.length ||
+    /不足|なし|不成立/.test(u.status ?? "") ||
+    lines(u.task).some((t) => tradeLineReport(u, t).issue)
     ? 2
     : !u.task ||
         /次週から|休止|対案|満了|不一致|在庫充足|待機|終了済み/.test(
