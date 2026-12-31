@@ -167,6 +167,7 @@ try {
       "製品カテゴリ別",
       "広報活動の比較",
       "広報・企業評価の推移",
+      "IR・業績予想",
     ]) {
       await click(name);
       await check("財務-" + name);
@@ -187,7 +188,15 @@ try {
     await check("資本政策");
     await click("銘柄分析");
     await check("銘柄分析");
-    for (const name of ["株価推移", "株主構成", "資本関係・買収", "適時開示"])
+    for (const name of [
+      "株価推移",
+      "株主構成",
+      "資本関係・買収",
+      "適時開示",
+      "業績予想",
+      "予想推移",
+      "決算サプライズ・信頼度",
+    ])
       await optional(name);
     await click("企業実績");
     await check("企業実績");

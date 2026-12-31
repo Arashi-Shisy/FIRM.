@@ -292,3 +292,19 @@
     font-size: var(--note);
   }
 }
+
+/* Private forecast is an independent tab; keep its form inside the residual height. */
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > .forecastDraftBody {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+}
+.forecastDraftBody input[type="number"] {
+  width: 9em;
+  max-width: 100%;
+}

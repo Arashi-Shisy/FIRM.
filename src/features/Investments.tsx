@@ -1,3 +1,4 @@
+import { IRGuidanceDraft } from "./StockOutlookView";
 import { Panel, Chart, useGame, money, Table, Rating } from "../components/ui";
 import { Directory } from "../components/Directory";
 import { fame, publicityHistory } from "../engine/publicity";
@@ -91,19 +92,22 @@ export function Investments() {
   return (
     <div className="financeInvestments">
       <div className="tabs" aria-label="開発・広報の表示切替">
-        {["技術資産", "広報活動の比較", "広報・企業評価の推移"].map(
-          (label, i) => (
-            <button
-              key={label}
-              type="button"
-              className={investmentTab === i ? "on" : ""}
-              aria-pressed={investmentTab === i}
-              onClick={() => setInvestmentTab(i)}
-            >
-              {label}
-            </button>
-          ),
-        )}
+        {[
+          "技術資産",
+          "広報活動の比較",
+          "広報・企業評価の推移",
+          "IR・業績予想",
+        ].map((label, i) => (
+          <button
+            key={label}
+            type="button"
+            className={investmentTab === i ? "on" : ""}
+            aria-pressed={investmentTab === i}
+            onClick={() => setInvestmentTab(i)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       {investmentTab === 0 && (
         <>
@@ -144,6 +148,7 @@ export function Investments() {
           />
         </Panel>
       )}
+      {investmentTab === 3 && <IRGuidanceDraft />}
       {investmentTab === 2 && (
         <Panel title="広報・企業評価の推移">
           <div className="tabs">

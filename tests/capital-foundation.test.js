@@ -53,6 +53,11 @@ test("500社の初期上場構成は規模別10・24・18・3社、非上場で�
   assert.equal(listingFor(g)[0][1], 0);
   assert.equal(e.exchange.at(-1).listed, false);
   assert.equal(e.exchange.at(-1).founder, 10);
+  assert.equal(e.exchange.at(-1).outlook, undefined);
+  assert.ok(e.exchange.some((x) => x.outlook?.actuals.length >= 4));
+  for (const x of e.exchange)
+    for (const row of x.outlook?.actuals ?? [])
+      assert.ok(row.published < g.week && row.last <= row.published);
   assert.deepEqual(
     restore(JSON.parse(JSON.stringify(g))).economy.exchange,
     e.exchange,

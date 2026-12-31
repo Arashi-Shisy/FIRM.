@@ -1,0 +1,436 @@
+// Published financial forecasts, in whole 万円 for the whole issuer (not per share).
+// This module does not read Game, non-public books, or the operating RNG.
+export interface FinancialResult {
+  sales: number;
+  operating: number;
+  net: number;
+}
+export interface FiscalPeriod {
+  first: number;
+  last: number;
+}
+export interface PublicQuarter extends FiscalPeriod {
+  published: number;
+  result: FinancialResult;
+}
+export interface CompanyGuidance extends FiscalPeriod {
+  published: number;
+  result: FinancialResult;
+}
+export interface ForecastRange {
+  median: FinancialResult;
+  low: FinancialResult;
+  high: FinancialResult;
+}
+export interface ConsensusSnapshot {
+  week: number;
+  analysts: number;
+  quarter: FiscalPeriod & { range: ForecastRange };
+  fiscal?: FiscalPeriod & { range: ForecastRange };
+  forward: FiscalPeriod & { range: ForecastRange };
+}
+export interface GuidanceReview {
+  week: number;
+  score: number;
+  accuracy: number;
+  lateRevision: number;
+}
+export interface EarningsSurprise {
+  week: number;
+  first: number;
+  last: number;
+  expectedWeek: number;
+  expected: FinancialResult;
+  actual: FinancialResult;
+  difference: FinancialResult;
+  // Signed bounded response signal, not a stock return.
+  signal: number;
+}
+export interface StockOutlook {
+  actuals: PublicQuarter[];
+  guidance: CompanyGuidance[];
+  consensus: ConsensusSnapshot[];
+  reviews: GuidanceReview[];
+  surprises: EarningsSurprise[];
+}
+const keys = ["sales", "operating", "net"] as const;
+type Metric = (typeof keys)[number];
+const empty = (): FinancialResult => ({ sales: 0, operating: 0, net: 0 });
+const clamp = (n: number, min: number, max: number) =>
+  Math.max(min, Math.min(max, n));
+const map = (f: (k: Metric) => number): FinancialResult => ({
+  sales: f("sales"),
+  operating: f("operating"),
+  net: f("net"),
+});
+const rounded = (r: FinancialResult) => map((k) => Math.round(r[k]));
+export function fiscalPeriod(week: number, founded = -Infinity): FiscalPeriod {
+  const first = Math.floor((week - 1) / 52) * 52 + 1;
+  return { first: Math.max(first, founded), last: first + 51 };
+}
+export function emptyOutlook(): StockOutlook {
+  return {
+    actuals: [],
+    guidance: [],
+    consensus: [],
+    reviews: [],
+    surprises: [],
+  };
+}
+export function publishedActuals(rows: readonly PublicQuarter[], asOf: number) {
+  return rows
+    .filter(
+      (r) => r.published <= asOf && r.last <= r.published && r.last >= r.first,
+    )
+    .slice()
+    .sort((a, b) => a.first - b.first || a.published - b.published);
+}
+// A complete period only. Gaps, overlap, or unpublished quarters are not replaced by zero.
+export function actualPeriod(
+  rows: readonly PublicQuarter[],
+  period: FiscalPeriod,
+  asOf: number,
+): FinancialResult | undefined {
+  const relevant = publishedActuals(rows, asOf).filter(
+    (r) => r.first >= period.first && r.last <= period.last,
+  );
+  let next = period.first;
+  const result = empty();
+  for (const r of relevant) {
+    if (r.first !== next) return;
+    for (const k of keys) result[k] += r.result[k];
+    next = r.last + 1;
+  }
+  return next === period.last + 1 ? result : undefined;
+}
+export function guidanceAt(
+  rows: readonly CompanyGuidance[],
+  period: FiscalPeriod,
+  asOf: number,
+) {
+  return rows
+    .filter(
+      (r) =>
+        r.first === period.first &&
+        r.last === period.last &&
+        r.published <= asOf,
+    )
+    .reduce<CompanyGuidance | undefined>(
+      (best, r) => (!best || r.published >= best.published ? r : best),
+      undefined,
+    );
+}
+export function validGuidance(r: CompanyGuidance) {
+  return (
+    Number.isSafeInteger(r.first) &&
+    Number.isSafeInteger(r.last) &&
+    Number.isSafeInteger(r.published) &&
+    r.first <= r.published &&
+    r.published <= r.last &&
+    r.last - r.first < 52 &&
+    r.last % 52 === 0 &&
+    r.result.sales >= 0 &&
+    keys.every((k) => Number.isSafeInteger(r.result[k]))
+  );
+}
+// Immutable append, at most one public guidance revision per fiscal period and week.
+export function recordGuidance(
+  state: StockOutlook,
+  row: CompanyGuidance,
+): StockOutlook {
+  if (!validGuidance(row)) throw Error("公表予想の対象期間・金額が不正です");
+  // A later same-week revision replaces that week's public record, not history.
+  return {
+    ...state,
+    guidance: [
+      ...state.guidance.filter(
+        (r) =>
+          !(
+            r.published === row.published &&
+            r.last === row.last &&
+            r.first === row.first
+          ),
+      ),
+      structuredClone(row),
+    ],
+  };
+}
+function stableUnit(
+  seed: number,
+  issuer: number,
+  analyst: number,
+  salt: number,
+) {
+  let n =
+    seed ^
+    Math.imul(issuer + 1, 0x9e3779b1) ^
+    Math.imul(analyst + 1, 0x85ebca6b) ^
+    salt;
+  n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
+  n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+function range(rows: FinancialResult[]): ForecastRange {
+  const sorted = (k: Metric) => rows.map((r) => r[k]).sort((a, b) => a - b);
+  return {
+    median: map((k) => {
+      const v = sorted(k),
+        i = Math.floor(v.length / 2);
+      return Math.round(v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2);
+    }),
+    low: map((k) => sorted(k)[0]),
+    high: map((k) => sorted(k).at(-1)!),
+  };
+}
+function sum(rows: readonly FinancialResult[]) {
+  return map((k) => rows.reduce((n, r) => n + r[k], 0));
+}
+export interface ConsensusInput {
+  week: number; // information available through this week
+  seed: number;
+  issuer: number;
+  analysts: number;
+  actuals: readonly PublicQuarter[];
+  guidance?: readonly CompanyGuidance[];
+  trust?: number; // 0..100, neutral 50
+  founded?: number;
+  sectorGrowth?: number; // optional public quarterly sales growth signal (ratio)
+}
+// 3..8 virtual analysts with stable bias; no per-investor x per-issuer scan.
+// Quarter and next 52 weeks are only estimated from information published at asOf.
+export function estimateConsensus(
+  input: ConsensusInput,
+): ConsensusSnapshot | undefined {
+  const { week, seed, issuer } = input;
+  const actuals = publishedActuals(input.actuals, week);
+  const last = actuals.at(-1);
+  if (!last) return;
+  const sample = actuals.slice(-4);
+  const covered = sample.reduce((n, r) => n + r.last - r.first + 1, 0);
+  const baseline = map(
+    (k) => (sum(sample.map((r) => r.result))[k] / covered) * 13,
+  );
+  const recent = map(
+    (k) => (last.result[k] * 13) / (last.last - last.first + 1),
+  );
+  const prior = sample.at(-2);
+  const prevSales =
+    prior && prior.last + 1 === last.first
+      ? (prior.result.sales * 13) / (prior.last - prior.first + 1)
+      : 0;
+  const growth =
+    prevSales > 0 ? clamp(recent.sales / prevSales - 1, -0.18, 0.18) : 0;
+  const quarterLast = (Math.floor(week / 13) + 1) * 13;
+  const fiscal = fiscalPeriod(quarterLast, input.founded);
+  // Only publish a fiscal estimate if the elapsed portion is actually public.
+  const fiscalElapsed = Math.min(fiscal.last, quarterLast - 13);
+  const ytd =
+    fiscalElapsed < fiscal.first
+      ? empty()
+      : actualPeriod(
+          actuals,
+          { first: fiscal.first, last: fiscalElapsed },
+          week,
+        );
+  const guidance = guidanceAt(input.guidance ?? [], fiscal, week);
+  const analysts = clamp(Math.round(input.analysts), 3, 8);
+  const quarters: FinancialResult[] = [],
+    years: FinancialResult[] = [],
+    forwards: FinancialResult[] = [];
+  for (let j = 0; j < analysts; j++) {
+    const bias = (stableUnit(seed, issuer, j, 37) - 0.5) * 0.16;
+    const marginBias = (stableUnit(seed, issuer, j, 97) - 0.5) * 0.06;
+    const weight =
+      guidance && ytd
+        ? 0.15 + (0.5 * clamp(input.trust ?? 50, 0, 100)) / 100
+        : 0;
+    const parts: FinancialResult[] = [];
+    for (let q = 0; q < 4; q++) {
+      const end = quarterLast + 13 * q;
+      const expectedSales = Math.max(
+        0,
+        (baseline.sales * 0.45 + recent.sales * 0.55) *
+          (1 +
+            growth * 0.65 +
+            clamp(input.sectorGrowth ?? 0, -0.12, 0.12) * 0.35 +
+            bias) *
+          (1 + growth * 0.25 * q),
+      );
+      const projected = {
+        sales: expectedSales,
+        operating:
+          baseline.operating * 0.45 +
+          recent.operating * 0.55 +
+          (expectedSales - recent.sales) * 0.25 +
+          marginBias * expectedSales,
+        net:
+          baseline.net * 0.45 +
+          recent.net * 0.55 +
+          (expectedSales - recent.sales) * 0.2 +
+          marginBias * expectedSales,
+      };
+      // Guidance applies only to the same fiscal period and remaining quarters.
+      if (weight && end <= fiscal.last && guidance && ytd) {
+        const remaining = (fiscal.last - quarterLast) / 13 + 1;
+        const blended = map(
+          (k) =>
+            projected[k] * (1 - weight) +
+            ((guidance.result[k] - ytd[k]) / remaining) * weight,
+        );
+        blended.sales = Math.max(0, blended.sales);
+        parts.push(rounded(blended));
+      } else parts.push(rounded(projected));
+    }
+    quarters.push(parts[0]);
+    forwards.push(sum(parts));
+    if (ytd)
+      years.push(
+        sum([ytd, ...parts.slice(0, (fiscal.last - quarterLast) / 13 + 1)]),
+      );
+  }
+  return {
+    week,
+    analysts,
+    quarter: {
+      first: quarterLast - 12,
+      last: quarterLast,
+      range: range(quarters),
+    },
+    ...(years.length ? { fiscal: { ...fiscal, range: range(years) } } : {}),
+    forward: {
+      first: quarterLast - 12,
+      last: quarterLast + 39,
+      range: range(forwards),
+    },
+  };
+}
+export function surpriseFor(
+  actual: PublicQuarter,
+  history: readonly ConsensusSnapshot[],
+): EarningsSurprise | undefined {
+  // Freeze the latest estimate available before publication for exactly this quarter.
+  const forecast = history
+    .filter(
+      (r) =>
+        r.week < actual.published &&
+        r.quarter.first === actual.first &&
+        r.quarter.last === actual.last,
+    )
+    .reduce<ConsensusSnapshot | undefined>(
+      (best, r) => (!best || r.week > best.week ? r : best),
+      undefined,
+    );
+  if (!forecast) return;
+  const expected = forecast.quarter.range.median;
+  const difference = map((k) => actual.result[k] - expected[k]);
+  const scale = Math.max(1, Math.abs(expected.net), expected.sales * 0.05);
+  return {
+    week: actual.published,
+    first: actual.first,
+    last: actual.last,
+    expectedWeek: forecast.week,
+    expected: { ...expected },
+    actual: { ...actual.result },
+    difference,
+    signal: Math.tanh(difference.net / scale),
+  };
+}
+export function reviewGuidance(
+  actual: FinancialResult,
+  period: FiscalPeriod,
+  rows: readonly CompanyGuidance[],
+  prior = 50,
+): GuidanceReview | undefined {
+  const revisions = rows
+    .filter(
+      (r) =>
+        r.first === period.first &&
+        r.last === period.last &&
+        r.published < period.last,
+    )
+    .slice()
+    .sort((a, b) => a.published - b.published);
+  const last = revisions.at(-1);
+  if (!last) return;
+  const tolerance = Math.max(1, actual.sales * 0.05, Math.abs(last.result.net));
+  const salesError =
+    Math.abs(actual.sales - last.result.sales) /
+    Math.max(1, actual.sales, last.result.sales);
+  const netError = Math.abs(actual.net - last.result.net) / tolerance;
+  const accuracy = 100 * (1 - clamp(0.4 * salesError + 0.6 * netError, 0, 1));
+  // Meaningful revisions only in the final 4 weeks incur a penalty; direction is irrelevant.
+  let lateRevision = 0;
+  for (let i = 1; i < revisions.length; i++)
+    if (period.last - revisions[i].published < 4)
+      lateRevision +=
+        clamp(
+          Math.abs(revisions[i].result.net - revisions[i - 1].result.net) /
+            tolerance,
+          0,
+          1,
+        ) * 15;
+  lateRevision = Math.min(25, lateRevision);
+  const score = Math.round(
+    clamp(prior * 0.8 + (accuracy - lateRevision) * 0.2, 0, 100),
+  );
+  return {
+    week: period.last,
+    score,
+    accuracy: Math.round(accuracy),
+    lateRevision: Math.round(lateRevision),
+  };
+}
+// Call on a genuinely published quarter only, not from restore or a UI render.
+// Idempotent per reported quarter; current pricing and operating RNG are untouched.
+export function recordPublicQuarter(
+  state: StockOutlook | undefined,
+  actual: PublicQuarter,
+  input: Omit<ConsensusInput, "actuals" | "guidance" | "trust" | "week">,
+): StockOutlook {
+  const old = state ?? emptyOutlook();
+  if (
+    old.actuals.some((r) => r.first === actual.first && r.last === actual.last)
+  )
+    return old;
+  const surprise = surpriseFor(actual, old.consensus);
+  const actuals = [...old.actuals, actual];
+  const fiscal = fiscalPeriod(actual.last, input.founded);
+  const annual =
+    actual.last === fiscal.last
+      ? actualPeriod(actuals, fiscal, actual.published)
+      : undefined;
+  const review = annual
+    ? reviewGuidance(
+        annual,
+        fiscal,
+        old.guidance,
+        old.reviews.at(-1)?.score ?? 50,
+      )
+    : undefined;
+  const reviews = review ? [...old.reviews, review] : old.reviews;
+  const snapshot = estimateConsensus({
+    ...input,
+    week: actual.published,
+    actuals,
+    guidance: old.guidance,
+    trust: reviews.at(-1)?.score,
+  });
+  return {
+    ...old,
+    actuals,
+    reviews,
+    surprises: surprise ? [...old.surprises, surprise] : old.surprises,
+    consensus: snapshot ? [...old.consensus, snapshot] : old.consensus,
+  };
+}
+export function predictedValuation(
+  price: number,
+  outstanding: number,
+  snapshot: ConsensusSnapshot | undefined,
+) {
+  const eps =
+    snapshot && outstanding > 0
+      ? snapshot.forward.range.median.net / outstanding
+      : null;
+  return { eps, per: eps != null && eps > 0 ? price / eps : null };
+}

@@ -91,6 +91,13 @@ try {
     0,
   );
   assert.equal(await p.locator("#security .candles").count(), 0);
+  assert.equal(
+    await p
+      .locator("#security")
+      .getByRole("button", { name: "業績予想", exact: true })
+      .count(),
+    0,
+  );
   await click("相対交渉を開始");
   await p
     .getByText(/交渉用参考企業価値/)
@@ -124,6 +131,17 @@ try {
     "true",
   );
   await p.locator(".candles svg").waitFor();
+  await click("業績予想");
+  await p.getByText(/市場予想更新.*分析/).waitFor();
+  await p
+    .getByText(/予想PER/)
+    .first()
+    .waitFor();
+  await click("予想推移");
+  await p.getByRole("img", { name: "同一年度の業績予想推移" }).waitFor();
+  await click("決算サプライズ・信頼度");
+  await p.getByText(/IR信頼度：未評価/).waitFor();
+  await click("株価推移");
   async function execute(label, n) {
     await click(label);
     await p.fill("dialog [name=quantity]", String(n));
@@ -165,6 +183,15 @@ try {
   await click("財務・銀行");
   await click("貸借対照表");
   await p.getByText("有価証券", { exact: true }).waitFor();
+  await click("開発・広報");
+  await click("IR・業績予想");
+  await p.getByLabel("売上高 任意試算（万円）").fill("9000");
+  await p.getByText(/未公表の社内試算/).waitFor();
+  await click("通期試算値に戻す");
+  assert.notEqual(
+    await p.getByLabel("売上高 任意試算（万円）").inputValue(),
+    "9000",
+  );
   await click("ニュース");
   await click("重要のみ");
   await p.locator(".headline").filter({ hasText: "株式を新規上場" }).waitFor();

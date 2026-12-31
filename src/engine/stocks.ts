@@ -1,3 +1,4 @@
+import { recordPublicQuarter, type StockOutlook } from "./stockOutlook";
 import { indexPosition, reweightStockIndex } from "./stockIndex";
 import { proposals } from "./capitalPolicy";
 import {
@@ -56,6 +57,7 @@ export interface Stock {
   bars: Candle[];
   publicUnits?: [number, number, number][];
   adjustment?: number;
+  outlook?: StockOutlook;
   report?: {
     week: number;
     sales: number;
@@ -838,6 +840,30 @@ export function matchStocks(g: Game, w: number) {
           );
         }
         const f = e.firms[id];
+        const actual = b.quarters.findLast((d) => d[A.Count + 1] === w);
+        if (actual && w > 0) {
+          const { sales, operating, net } = earnings(actual);
+          x.outlook = recordPublicQuarter(
+            x.outlook,
+            {
+              first: actual[A.Count],
+              last: actual[A.Count + 1],
+              published: w,
+              result: { sales, operating, net },
+            },
+            {
+              seed: e.capitalSeed ?? 0,
+              issuer: f ? id : -1, // Home slot moves when NPCs incorporate.
+              analysts:
+                x.price * outstanding(x) >= 100000
+                  ? 8
+                  : x.price * outstanding(x) >= 20000
+                    ? 5
+                    : 3,
+              founded: f ? f.foundedWeek : (g.playerFoundedWeek ?? 1),
+            },
+          );
+        }
         if (f)
           x.publicUnits = f.products.map((i) => [i, f.lastSales[i], f.sold[i]]);
         event(x, w, "四半期決算");

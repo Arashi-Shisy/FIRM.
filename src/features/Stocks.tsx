@@ -1,3 +1,4 @@
+import { StockOutlookView } from "./StockOutlookView";
 import { Hint } from "./Guide";
 import { cashPlan } from "../engine/accounting";
 import { gameDate } from "./display";
@@ -265,6 +266,19 @@ export function Candles({ x }: { x: Stock }) {
         <article>選択した期間に記録がありません。</article>
       </>
     );
+  const events = [
+    ...(x.outlook?.actuals ?? []).map((r) => ({
+      week: r.published,
+      text: "四半期決算",
+    })),
+    ...(x.outlook?.guidance ?? []).map((r) => ({
+      week: r.published,
+      text: "業績予想・修正",
+    })),
+    ...(x.ir ? [{ week: x.ir.week, text: "IR発信" }] : []),
+  ].filter((r) => r.week <= g.week);
+  const marker = (end: number) =>
+    events.filter((r) => r.week <= end && r.week > end - span);
   const max = Math.max(...bars.map((r) => r.high)),
     min = Math.min(...bars.map((r) => r.low)),
     volume = Math.max(1, ...bars.map((r) => r.volume));
@@ -294,6 +308,14 @@ export function Candles({ x }: { x: Stock }) {
               sharePrice(x, last.close)
             : "約定なし"}
           　出来高 {fmt(shares(x, last.volume))}株
+          {marker(last.week).length > 0 && (
+            <small>
+              {"　"}●{" "}
+              {Array.from(new Set(marker(last.week).map((r) => r.text))).join(
+                "・",
+              )}
+            </small>
+          )}
         </div>
         <svg viewBox="0 0 600 218" role="img" aria-label="ローソク足と出来高">
           {[max, (max + min) / 2, min].map((v, i) => (
@@ -320,6 +342,15 @@ export function Candles({ x }: { x: Stock }) {
                 transform={`translate(${(i + 0.5) * w} 0)`}
                 fill={color}
               >
+                {marker(r.week).length > 0 && (
+                  <circle cy={5} r={3} fill="var(--link)">
+                    <title>
+                      {marker(r.week)
+                        .map((e) => weekName(e.week) + " " + e.text)
+                        .join(" / ")}
+                    </title>
+                  </circle>
+                )}
                 <line y1={y(r.high)} y2={y(r.low)} stroke={color} />
                 <rect
                   x={-width / 2}
@@ -474,7 +505,7 @@ export function Details({
         </Panel>
       </div>
       <div className="tabs capitalSecurityTabs">
-        {["株価推移", "株主構成", "資本関係・買収", "適時開示"].map(
+        {["株価推移", "株主構成", "資本関係・買収", "適時開示", "業績予想"].map(
           (label, i) => (
             <button
               type="button"
@@ -513,6 +544,7 @@ export function Details({
           </Panel>
         )}
         {part === 2 && capital}
+        {part === 4 && <StockOutlookView stock={x} week={g.week} />}
         {part === 3 && (
           <Panel title="適時開示">
             <article>
