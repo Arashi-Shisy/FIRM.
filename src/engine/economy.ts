@@ -1,3 +1,9 @@
+import {
+  entrantName,
+  executiveNameGender,
+  personNamePool,
+  retirementAgeForName,
+} from "./personNaming";
 import { npcFounderSurname } from "./naming";
 import { migrateLife } from "./lifecycle";
 import { initializeBusinesses, operate, type Business } from "./business";
@@ -139,42 +145,11 @@ function startingPay(g: Game, id: number) {
 }
 export function entrant(g: Game, employer: number | null) {
   const id = g.people.length;
-  const name =
-    [
-      "三浦",
-      "上田",
-      "北村",
-      "前田",
-      "石井",
-      "中野",
-      "後藤",
-      "井上",
-      "野村",
-      "柴田",
-      "竹内",
-      "橋本",
-      "原田",
-    ][id % 13] +
-    " " +
-    [
-      "美月",
-      "樹",
-      "大輔",
-      "明日香",
-      "琴音",
-      "隼人",
-      "直樹",
-      "遥",
-      "真理",
-      "翔",
-      "悠",
-      "光",
-      "涼",
-      "里奈",
-    ][Math.floor(id / 13) % 14];
+  const gender = genderFor(id);
   g.people.push({
-    gender: genderFor(id),
-    name,
+    gender,
+    nameVersion: 2,
+    name: entrantName(g, id, gender),
     skills: newSkills(g),
     salary: 3 + random(g, 4),
   });
@@ -246,6 +221,13 @@ export function initialize(base: Omit<Game, "economy">): Game {
     const ceo = firms[i].ceo;
     firms[i].ceo = firms[j].ceo;
     firms[j].ceo = ceo;
+  }
+  const names = personNamePool(g.people.map((p) => p.name));
+  // The previous CEO names determined retirement age after this shuffle.
+  // Save that age before replacing the display label; no additional RNG draws.
+  for (const [i, f] of firms.entries()) {
+    f.ceo.retirementAge = retirementAgeForName(i, f.ceo.name);
+    f.ceo.name = names(g.seed, i, executiveNameGender(g.seed, i));
   }
   g.economy = {
     firms,

@@ -94,6 +94,7 @@ export interface Unit {
 }
 export interface Person {
   gender: "male" | "female";
+  nameVersion?: 2;
   previousSkills?: number[];
   name: string;
   skills: number[];

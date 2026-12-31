@@ -1,3 +1,4 @@
+import { legacyPersonName, retirementAgeForName } from "./personNaming";
 import type { Game } from "./types";
 import { entrant } from "./economy";
 import { field } from "./catalog";
@@ -42,10 +43,13 @@ export function restoreExecutives(g: Game) {
   }
 }
 
-function retirementAge(company: number, ceo: Executive) {
-  let hash = company;
-  for (const c of ceo.name) hash = Math.imul(hash ^ c.charCodeAt(0), 31) >>> 0;
-  return 65 + (hash % 8);
+function retirementAge(g: Game, company: number, ceo: Executive) {
+  const id = ceo.person;
+  const name =
+    id != null && g.people[id]?.nameVersion === 2
+      ? legacyPersonName(id)
+      : ceo.name;
+  return retirementAgeForName(company, name);
 }
 
 function suitable(g: Game, id: number) {
@@ -126,7 +130,7 @@ export function reviewExecutives(g: Game) {
     old.age++;
     if (old.person != null && e.profiles[old.person]?.executive === i)
       e.profiles[old.person].age = old.age;
-    old.retirementAge ??= retirementAge(i, old);
+    old.retirementAge ??= retirementAge(g, i, old);
     if (old.age < old.retirementAge) continue;
 
     const b = f.business!;
@@ -216,7 +220,7 @@ export function reviewExecutives(g: Game) {
           Number(old.person != null && staff[i].includes(old.person)),
       },
     };
-    f.ceo = { ...next, retirementAge: retirementAge(i, next) };
+    f.ceo = { ...next, retirementAge: retirementAge(g, i, next) };
     const m = (b.management ??= {
       specialty: f.products[0] == null ? "新興" : field(g.items[f.products[0]]),
       events: [],

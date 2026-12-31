@@ -1,4 +1,5 @@
 import { ownerOf } from "./portfolio";
+import { personNamePool } from "./personNaming";
 import { extendIndustry } from "./industries";
 import { founding } from "./news";
 import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
@@ -135,12 +136,11 @@ export function world(
   const expanded = settings.companies >= 300 && categories >= 50;
   expandCatalog(items, rng, Math.min(categories, 50));
   if (expanded) extendIndustry(items, rng, categories + 50);
-  let people = Array.from({ length: 48 }, (_, i) => ({
+  const names = personNamePool();
+  const people = Array.from({ length: 48 }, (_, i) => ({
     gender: genderFor(i),
-    name:
-      "佐藤 鈴木 高橋 吉田 清水 林 山本 森".split(" ")[i % 8] +
-      " " +
-      "葵 智也 玲奈 陽太 凛 結衣".split(" ")[Math.floor(i / 8)],
+    nameVersion: 2 as const,
+    name: names(rng.seed, i, genderFor(i)),
     skills: newSkills(rng),
     salary: 3 + rand(4),
   }));
