@@ -97,7 +97,13 @@ for (const count of [20, 300, 500])
         assert.ok(m.demand > 0 && m.supply > 0, item.name);
         assert.ok(g.companies.some((c) => c.buys.includes(id)));
       } else if (!item.mat) assert.ok(m.demand > 0);
-      if (item.mat) continue;
+      if (item.mat) {
+        assert.equal(m.demandVariation, undefined);
+        continue;
+      }
+      if (count >= 300) {
+        assert.ok(m.demandVariation >= 0.8 && m.demandVariation <= 1.2);
+      } else assert.equal(m.demandVariation, undefined);
       const sold = m.products.reduce((sum, p) => sum + p.sold, 0);
       assert.equal(sold + (m.deferred ?? 0), Math.min(m.demand, m.supply));
       if (sold)

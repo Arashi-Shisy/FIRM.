@@ -1,3 +1,4 @@
+import { consumerMarketMetrics } from "../engine/marketDiagnostics";
 import { useView } from "../components/navigation";
 import { ownMarketIds } from "./marketNavigation";
 import { ItemSelect } from "../components/ItemSelect";
@@ -97,6 +98,7 @@ export function ProductMarkets({
     if (!ranks.has(x.sold)) ranks.set(x.sold, i + 1);
   });
   const material = g.items[id].mat;
+  const competition = m && !material ? consumerMarketMetrics(m) : undefined;
   const traded = material
     ? g.economy.trades.some(
         (t) => t.week === g.week - 1 && t.item === id && t.amount,
@@ -241,6 +243,16 @@ export function ProductMarkets({
                           : "需要超過"}
                       　{Math.abs(m.supply - m.demand)} 個/週
                     </b>
+                    {competition && (
+                      <p>
+                        実売 {competition.sold} 個/週
+                        {"　"}販売率{" "}
+                        {competition.sellThrough == null
+                          ? "—"
+                          : percent(competition.sellThrough)}
+                        {"　"}売れ残り {competition.unsold} 個/週
+                      </p>
+                    )}
                     {m.material && (
                       <div>
                         <Table
@@ -280,7 +292,9 @@ export function ProductMarkets({
                       <p>
                         潜在需要の傾向　週{((m.trend ?? 0) * 100).toFixed(2)}
                         %　前週の市場変動要因　{m.driver}
-                        。実際の需要には店頭価格と季節も反映します。
+                        。実際の需要には店頭価格・季節
+                        {m.demandVariation != null ? "・短期購買変動" : ""}
+                        も反映します。
                         {m.deferred
                           ? "需要と供給が重なっても価格等で購入見送り " +
                             m.deferred +
@@ -291,7 +305,7 @@ export function ProductMarkets({
                     <small>
                       {material
                         ? "前週の企業間調達需要と供給（取引数量＋残存在庫）。潜在需要・季節等は対象外。"
-                        : "潜在需要は価格・季節補正前。前週の消費者需要と店頭販売枠の供給を表示。価格弾力性は価格への需要反応、季節指数は100%超で需要増。"}{" "}
+                        : "潜在需要は価格・季節補正前。前週の消費者需要と店頭販売枠の供給を表示。価格弾力性は価格への需要反応、季節・短期購買指数は100%超で需要増。"}{" "}
                       差は＋で供給超過、−で需要超過。無成約時は前回参考値を据え置き。
                     </small>
                     <Table
@@ -312,6 +326,33 @@ export function ProductMarkets({
                           material ? "—" : <Rating value={m.tech} />,
                         ],
                         ["季節需要指数(%)", material ? "—" : percent(m.season)],
+                        ...(competition
+                          ? [
+                              [
+                                "短期購買指数(%)",
+                                m.demandVariation == null
+                                  ? "未記録"
+                                  : percent(m.demandVariation),
+                              ],
+                              [
+                                "実売／供給(個/週)",
+                                competition.sold + " / " + competition.supply,
+                              ],
+                              [
+                                "販売率(%)",
+                                competition.sellThrough == null
+                                  ? "—"
+                                  : percent(competition.sellThrough),
+                              ],
+                              ["供給不足(個/週)", competition.unavailable],
+                              [
+                                "需給重複範囲の未購入(個/週)",
+                                competition.overlappingUnpurchased,
+                              ],
+                              ["売れ残り(個/週)", competition.unsold],
+                              ["実供給店舗数", competition.sellers],
+                            ]
+                          : []),
                       ]}
                     />
                   </div>

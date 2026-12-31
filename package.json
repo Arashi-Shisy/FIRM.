@@ -15,7 +15,8 @@
     "test:browser:group": "node --import tsx tests/group.browser.js",
     "test:browser:slots": "node tests/slots.browser.js",
     "test:browser:desk": "node tests/desk.browser.js",
-    "test:browser:viewport": "node tests/viewport.browser.js"
+    "test:browser:viewport": "node tests/viewport.browser.js",
+    "test:market-demand": "node --import tsx tests/market-demand.sim.js"
   },
   "keywords": [],
   "author": "",

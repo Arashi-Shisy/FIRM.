@@ -28,6 +28,14 @@ npm run test:strategies -- --mode=focused --companies=500 --seed=42 --market=18 
 - 指定した条件でも週次の整合性・当該シナリオの実行を検証する。ただし全市場・全戦略を対象とする合格判定は行わない。`scoped-passed` はその条件の成功のみを示す。
 - 完全検証は引数不要（従来と同じ）。条件を狭める引数との混用は禁止。
 
+市場の需給・売上固定化を調べる診断（合否判定ではない）：
+
+```powershell
+npm run test:market-demand -- --companies=500 --weeks=52 --seeds=42,7,2026
+```
+
+初期・最終週と52週ごとの品目別実績、需要/売上の変動係数、供給・販売率、生成時間を `test-results/market-demand.json` に出力する。
+
 ## 変更完了時
 
 ```powershell

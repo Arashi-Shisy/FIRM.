@@ -1,3 +1,4 @@
+import { consumerDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
 import { MARKET_WEEKS, historyGroups, type HistorySpan } from "./history";
@@ -20,6 +21,7 @@ import {
   materials,
   inputQty,
   groups,
+  field,
   motorId,
   motor,
   theaterId,
@@ -67,6 +69,7 @@ export interface Market {
   potential?: number;
   driver?: string;
   deferred?: number;
+  demandVariation?: number; // Last settled consumer week, multiplicative (1 = neutral).
   demand: number;
   supply: number;
   average: number;
@@ -729,14 +732,20 @@ export function clearMarkets(
           : e.demand >= 100
             ? "景況の強さ"
             : "景況の弱さ";
-    const demand = Math.round(
+    const baselineDemand =
       size *
-        season *
-        Math.pow(
-          bound((supply ? offered : average) / p.price, 0.65, 2),
-          -elasticity,
-        ),
-    );
+      season *
+      Math.pow(
+        bound((supply ? offered : average) / p.price, 0.65, 2),
+        -elasticity,
+      );
+    // Keep legacy small worlds unchanged. Expanded worlds use the saved
+    // capital seed as a stable key, including after save restoration.
+    const variation =
+      g.industrial && e.capitalSeed != null
+        ? consumerDemand(baselineDemand, e.capitalSeed, week, p.name, field(p))
+        : undefined;
+    const demand = variation?.demand ?? Math.round(baselineDemand);
     const m: Market = {
       id,
       size,
@@ -745,6 +754,7 @@ export function clearMarkets(
       driver,
       growth: previous ? round(100 * (size / previous.size - 1)) : 0,
       demand,
+      ...(variation ? { demandVariation: variation.factor } : {}),
       supply,
       average,
       elasticity,
