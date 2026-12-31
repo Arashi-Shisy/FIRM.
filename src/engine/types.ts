@@ -78,6 +78,12 @@ export interface Unit {
   role: Role;
   ids: number[];
   status?: string;
+  // Last settled week, keyed by inventory item ID (not the displayed store name).
+  retailSales?: {
+    week: number;
+    store: string;
+    items: Record<number, { qty: number; amount: number }>;
+  };
   managed?: number;
   usage?: Record<number, number>;
   inbound?: number; // NPC counterparty desk, assigned to one category

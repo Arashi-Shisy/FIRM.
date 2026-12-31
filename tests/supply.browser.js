@@ -361,6 +361,11 @@ try {
     await p.locator('[data-chain-node="retail"] .chainTradeRows').count(),
     0,
   );
+  const store = p.locator('[data-chain-node="retail"] .chainWorker').first();
+  assert.match(await store.innerText(), /前週販売 [0-9,]+個 \/ [0-9,]+万円/);
+  assert.match(await store.innerText(), /店舗全体の前週売上 [0-9,]+万円/);
+  assert.match(await store.innerText(), /東京店/);
+
   if (process.env.QA_SHOTS) {
     await p.setViewportSize({ width: 1506, height: 938 });
     await p.locator('[data-chain-node="wholesale"]').scrollIntoViewIfNeeded();

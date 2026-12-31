@@ -1,3 +1,4 @@
+import { prepareStockIndex } from "./stockIndex";
 import { installInvestorUniverse } from "./investors";
 import { lines, pack } from "./portfolio";
 import { migratePublicityHistory } from "./publicity";
@@ -627,7 +628,7 @@ export function restore(value: unknown): Game {
   }
   if (!g.economy) {
     upgradeCatalog(g);
-    const loaded = initialize(g);
+    const loaded = initialize(g, false);
     loaded.book ??= playerBook(loaded);
     fitOpening(loaded);
     migrateFacilityFees(loaded.book);
@@ -686,6 +687,7 @@ export function restore(value: unknown): Game {
   }
   initializeBusinesses(g);
   initializeStocks(g);
+  prepareStockIndex(g);
   installInvestorUniverse(g, "restore");
   g.economy.capitalSeed ??= g.seed;
   const legacy = !g.economy.contracts;

@@ -1,3 +1,4 @@
+import { StockIndexChart } from "./StockIndex";
 import { Capital, Investors } from "./Capital";
 import { equityRelationship } from "../engine/ownership";
 import { distributionFormat } from "../engine/industries";
@@ -242,6 +243,7 @@ export function World() {
             </span>
           }
         >
+          {pane === 0 && <StockIndexChart />}
           <article>
             {completed.length ? (
               <>

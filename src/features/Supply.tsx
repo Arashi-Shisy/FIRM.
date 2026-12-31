@@ -1,3 +1,4 @@
+import { retailReport } from "./retailReport";
 import { productionPlan } from "../engine/planning";
 import { tradeLineReport } from "./tradeReport";
 import { lines } from "../engine/portfolio";
@@ -174,6 +175,22 @@ export function Supply({
     const hasRecords = tradeReports.some((r) => r.records.length);
     const quantity = tradeReports.reduce((sum, r) => sum + r.qty, 0);
     const amount = tradeReports.reduce((sum, r) => sum + r.amount, 0);
+    const storeReports =
+      role === 3
+        ? units.map(({ u }) => retailReport(g, u, category, target, specific))
+        : [];
+    const allStoreRecords =
+      storeReports.length > 0 && storeReports.every((r) => r.selected != null);
+    const storeQty = storeReports.reduce(
+      (sum, r) => sum + (r.selected?.qty ?? 0),
+      0,
+    );
+    const storeAmount = storeReports.reduce(
+      (sum, r) => sum + (r.selected?.amount ?? 0),
+      0,
+    );
+    const displayRetail = (qty: number, amount: number) =>
+      `前週販売 ${qty.toLocaleString("ja-JP")}個 / ${amount.toLocaleString("ja-JP")}万円`;
     const issues = units.filter((u) => u.issue).length;
     return (
       <div className="chainCrew">
@@ -208,20 +225,26 @@ export function Supply({
                 ? hasRecords
                   ? `前週 ${quantity.toLocaleString("ja-JP")}個 / ${amount.toLocaleString("ja-JP")}万円`
                   : "前週取引記録なし"
-                : units[0].u.name +
-                  (units.length > 1 ? ` 他${units.length - 1}` : "")}
+                : role === 3
+                  ? allStoreRecords
+                    ? displayRetail(storeQty, storeAmount)
+                    : "前週販売 — / —"
+                  : units[0].u.name +
+                    (units.length > 1 ? ` 他${units.length - 1}` : "")}
             </span>
             <small className={issues ? "warn" : ""}>
               {issues
                 ? `要確認 ${issues}`
                 : trade
                   ? ""
-                  : units[0].reports[0].status}
-              {role === 3 && !issues ? "（店舗全体）" : ""}
+                  : role === 3
+                    ? units[0].u.name +
+                      (units.length > 1 ? ` 他${units.length - 1}` : "")
+                    : units[0].reports[0].status}
             </small>
           </div>
         )}
-        {units.map(({ u, index, reports, issue }) => (
+        {units.map(({ u, index, reports, issue }, storeIndex) => (
           <div
             key={index}
             className={"worker chainWorker " + (issue ? "blocked" : "")}
@@ -231,6 +254,9 @@ export function Supply({
               <small>{u.ids.length}名</small>
               {!trade && u.ids.length > 0 && <PersonLink id={u.ids[0]} />}
             </div>
+            {u.task?.role === 3 && u.task.name !== u.name && (
+              <small className="chainWorkerItem">店舗：{u.task.name}</small>
+            )}
             {reports.map(({ task, result, status }) => (
               <div className="chainWorkerLine" key={task.item ?? task.role}>
                 {isTrade(task) &&
@@ -241,11 +267,28 @@ export function Supply({
                   )}
                 <div className="chainWorkerResult">
                   {task.role === 0 && <Gauge value={task.progress ?? 0} />}
-                  <span title={status}>
-                    {status}
-                    {role === 3 ? "（店舗全体）" : ""}
+                  <span title={role === 3 ? "対象品目の前週販売" : status}>
+                    {role === 3
+                      ? storeReports[storeIndex].selected
+                        ? displayRetail(
+                            storeReports[storeIndex].selected!.qty,
+                            storeReports[storeIndex].selected!.amount,
+                          )
+                        : "前週販売 — / —"
+                      : status}
                   </span>
                 </div>
+                {role === 3 && (
+                  <small className="chainWorkerItem">
+                    店舗全体の前週売上{" "}
+                    {storeReports[storeIndex].total
+                      ? storeReports[storeIndex].total!.amount.toLocaleString(
+                          "ja-JP",
+                        ) + "万円"
+                      : "—"}
+                    {issue ? "・" + status : ""}
+                  </small>
+                )}
                 {isTrade(task) && (
                   <>
                     <SupplyTradeRows unit={u} task={task} />

@@ -1,3 +1,4 @@
+import { indexPosition, reweightStockIndex } from "./stockIndex";
 import { proposals } from "./capitalPolicy";
 import {
   ownershipGraph,
@@ -545,6 +546,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       "上場条件を確認してください",
     );
   } else check(x.listed, "上場が必要です");
+  const indexBefore = indexPosition(g, id);
   switch (c.type) {
     case "ipo":
     case "issue": {
@@ -650,6 +652,13 @@ function dealing(g: Game, id: number, c: StockCommand) {
       break;
     }
   }
+  if (c.type !== "dividend")
+    reweightStockIndex(
+      g,
+      id,
+      indexBefore,
+      c.type === "split" || c.type === "merge",
+    );
   sync(g, id);
 }
 function capacity(
@@ -735,6 +744,7 @@ export function stockOrder(state: Game, c: StockCommand) {
       firms: old.firms.slice(),
       investors: old.investors.map((i) => ({ ...i })),
       exchange: old.exchange!.slice(),
+      ...(old.stockIndex ? { stockIndex: { ...old.stockIndex } } : {}),
     },
   };
   const e = g.economy;
@@ -762,9 +772,11 @@ export function stockOrder(state: Game, c: StockCommand) {
     !x.listed &&
     id === g.companies.length
   ) {
+    const before = indexPosition(g, id);
     x.listed = true;
     x.funds = e.investors.map((i) => i.shares);
     x.issued = x.founder + total(x.funds);
+    reweightStockIndex(g, id, before);
   }
   dealing(g, id, c);
   e.investors.forEach((v, i) => (v.shares = e.exchange!.at(-1)!.funds[i]));

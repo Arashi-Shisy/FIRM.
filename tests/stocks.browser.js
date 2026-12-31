@@ -36,6 +36,20 @@ try {
   await click("ロードゲーム");
   await p.locator("dialog .saveList section button").first().click();
   await click("企業・IPO");
+  await p.getByText("株価指数（時価総額加重）", { exact: true }).waitFor();
+  const indexChart = p.locator(".stockIndexChart");
+  assert.match(await indexChart.innerText(), /前週比/);
+  await indexChart.getByText("指数チャート・期間選択", { exact: true }).click();
+  await indexChart.getByRole("button", { name: "1年", exact: true }).click();
+  assert.equal(
+    await indexChart
+      .getByRole("button", { name: "1年", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  await indexChart.getByRole("button", { name: "全期間", exact: true }).click();
+  await indexChart.locator("svg").first().waitFor();
+  await indexChart.getByText("指数チャート・期間選択", { exact: true }).click();
   const privateId = g.economy.exchange.findIndex(
     (x, i) =>
       i < g.companies.length &&

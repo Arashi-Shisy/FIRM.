@@ -563,6 +563,16 @@ export function clearMarkets(
   const trades = e.trades.filter((t) => t.week === week);
   for (const c of all) {
     const a = c.state;
+    for (const u of a.units) {
+      if (u.role !== 3) continue;
+      if (u.task?.role !== 3) {
+        delete u.retailSales;
+        continue;
+      }
+      u.retailSales = { week, store: u.task.name, items: {} };
+      for (const item of u.task.list)
+        u.retailSales.items[item] = { qty: 0, amount: 0 };
+    }
     if (a.book?.failed != null) continue;
     const remaining = a.items.map((x) => x.qty ?? 0);
     for (const x of a.items)
@@ -647,6 +657,9 @@ export function clearMarkets(
                 recordUse(a.book!, retail, sold);
                 if (c.controller === "policy") activity(c, id).retail += sold;
               }
+              const actual = u.retailSales!.items[item];
+              actual.qty += sold;
+              actual.amount += sold * price;
               revenues.set(u, revenues.get(u)! + sold * price);
             },
           });

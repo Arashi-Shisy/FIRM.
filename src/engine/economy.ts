@@ -1,4 +1,9 @@
 import {
+  prepareStockIndex,
+  recordStockIndex,
+  type StockIndex,
+} from "./stockIndex";
+import {
   entrantName,
   executiveNameGender,
   personNamePool,
@@ -31,6 +36,7 @@ export interface Economy {
   contracts: import("./contracts").Contract[];
   sequence?: number;
   exchange?: Stock[];
+  stockIndex?: StockIndex;
   capitalSeed?: number;
   auction?: { week: number; fills: number };
   announcement?: { message: string; impact: number };
@@ -216,7 +222,10 @@ export function firm(g: Game, i: number) {
     }[],
   };
 }
-export function initialize(base: Omit<Game, "economy">): Game {
+export function initialize(
+  base: Omit<Game, "economy">,
+  seedIndex = true,
+): Game {
   const g = base as Game;
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
   const firms = g.companies.map((_, i) => firm(g, i));
@@ -266,7 +275,9 @@ export function initialize(base: Omit<Game, "economy">): Game {
   g.economy.capitalSeed = g.seed;
   migrateLife(g, true);
   for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++)
-    markets(g, w);
+    markets(g, w, false);
+  if (seedIndex) recordStockIndex(g, g.week - 1);
+  else prepareStockIndex(g);
   if (g.industrial && g.week === 1) {
     const employed = g.economy.profiles.filter(
       (p) => p.employer != null,
@@ -281,11 +292,12 @@ export function initialize(base: Omit<Game, "economy">): Game {
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
-export function markets(g: Game, week: number) {
+export function markets(g: Game, week: number, observeIndex = true) {
   const e = g.economy;
   capitalDecisions(g, week);
   operate(g, week);
   matchStocks(g, week);
+  if (observeIndex && week > 0) recordStockIndex(g, week);
   // Keep the legacy macro calendar stride fixed regardless of market size.
   for (let i = 0; i < 3; i++) random(g, 6);
   e.demand = clamp(e.demand + random(g, 9) - 4, 75, 130);
