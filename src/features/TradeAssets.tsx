@@ -365,7 +365,8 @@ export function AssetLedger() {
     Math.max(1, rows.length);
   const groups = [...holdings(b)];
   const invested = groups.reduce((n, [, a]) => n + a.cost, 0);
-  const [choice, set] = useState(retail);
+  const [choice, set] = useState(retail),
+    [assetTab, setAssetTab] = useState(0);
   return (
     <>
       <h3>設備・店舗　簿価 {money(b?.balance[A.Plant] ?? 0)}</h3>
@@ -374,11 +375,27 @@ export function AssetLedger() {
         （在庫原価に算入）　回収目安{" "}
         {cash > 0 && invested ? Math.ceil(invested / cash) + "週" : "—"}
       </p>
-      <small>
-        保有分の取得額 ÷ 直近{rows.length}
-        週の全社平均（営業利益＋償却費）。遊休中も維持費がかかります。
-      </small>
-      {!!groups.length && (
+      <details className="assetNotes">
+        <summary>維持費・回収目安の前提</summary>
+        <small>
+          保有分の取得額 ÷ 直近{rows.length}
+          週の全社平均（営業利益＋償却費）。遊休中も維持費がかかります。
+        </small>
+      </details>
+      <div className="tabs" aria-label="設備・店舗の表示切替">
+        {["保有設備", "新規取得"].map((label, i) => (
+          <button
+            type="button"
+            key={label}
+            className={assetTab === i ? "on" : ""}
+            aria-pressed={assetTab === i}
+            onClick={() => setAssetTab(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {assetTab === 0 && (
         <Table
           titles="区分 処理能力/週 前週稼働率 簿価(万円) 維持費/週 縮小・売却"
           rows={groups.map(([key, a]) => [
@@ -418,16 +435,20 @@ export function AssetLedger() {
           ])}
         />
       )}
-      <label>
-        投資対象
-        <select value={choice} onChange={(e) => set(e.target.value)}>
-          {[...new Set([retail, ...g.items.map(facility)])].map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
-      </label>
-      <Hint text={investmentTip(g, choice)} />
-      <Purchase name={choice} />
+      {assetTab === 1 && (
+        <div className="financeAssetPurchase">
+          <label>
+            投資対象
+            <select value={choice} onChange={(e) => set(e.target.value)}>
+              {[...new Set([retail, ...g.items.map(facility)])].map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </label>
+          <Hint text={investmentTip(g, choice)} />
+          <Purchase name={choice} />
+        </div>
+      )}
     </>
   );
 }

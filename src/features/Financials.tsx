@@ -117,6 +117,7 @@ export function Financials({ company = -1 }: { company?: number }) {
     [peer, compare] = useState(company < 0 ? 0 : -1),
     [query, search] = useState(""),
     [trend, plot] = useState("");
+  const [ledgerView, setLedgerView] = useState(0);
   const book = g.book ?? playerBook(g);
   const reports = (i: number) =>
     i < 0
@@ -172,9 +173,8 @@ export function Financials({ company = -1 }: { company?: number }) {
     .slice(0, missing < 0 ? trendData.length : missing)
     .reverse();
   return (
-    <Panel
-      title={name(company) + "　｜　財務諸表（万円）・経営指標は項目別単位"}
-    >
+    <section className="financialSheet" data-ledger-view={ledgerView}>
+      <h3>{name(company)}　｜　財務諸表（万円）・経営指標は項目別単位</h3>
       <div className="tabs">
         {["損益計算書", "貸借対照表", "キャッシュフロー", "経営指標"].map(
           (n, i) => (
@@ -188,12 +188,7 @@ export function Financials({ company = -1 }: { company?: number }) {
           ),
         )}
       </div>
-      <div className="directory">
-        {tab === 3 && (
-          <small title="ROIC＝営業利益×（1−仮定税率20%）÷平均投下資本">
-            ROE・ROA・ROIC・回転率は選択期間の実績（年換算なし）
-          </small>
-        )}
+      <div className="directory financePeriodControls">
         <select
           aria-label="集計単位"
           value={span}
@@ -221,6 +216,21 @@ export function Financials({ company = -1 }: { company?: number }) {
             </option>
           ))}
         </select>
+      </div>
+      <div className="tabs financeNarrowTabs" aria-label="財務諸表の表示切替">
+        {["明細", "推移", "比較設定"].map((label, i) => (
+          <button
+            key={label}
+            type="button"
+            className={ledgerView === i ? "on" : ""}
+            aria-pressed={ledgerView === i}
+            onClick={() => setLedgerView(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="directory financeComparisonControls">
         <input
           type="search"
           aria-label="比較企業を検索"
@@ -263,8 +273,8 @@ export function Financials({ company = -1 }: { company?: number }) {
         </button>
         <small>候補 {candidates.length} 社（先頭15社）</small>
       </div>
-      <div className="analysisPair ledger">
-        <div>
+      <div className="analysisPair ledger financeLedger" data-view={ledgerView}>
+        <div className="financeRows">
           <Table
             titles={[
               "項目",
@@ -303,15 +313,19 @@ export function Financials({ company = -1 }: { company?: number }) {
               format(comparison?.[label]),
             ])}
           />
-          <article>
+          <details className="financeFoot">
+            <summary>表示の前提（項目を選択すると推移を表示）</summary>
             <small>
-              項目を選択すると推移を表示します。期間が異なる比較先や算出できない値は「—」で表示します。
-              {tab === 3 &&
-                "利益率・回転率は対象期間の実績で、年換算はしていません。"}
+              期間が異なる比較先や算出できない値は「—」で表示します。
+              {tab === 3 && (
+                <span title="ROIC＝営業利益×（1−仮定税率20%）÷平均投下資本">
+                  ROE・ROA・ROIC・回転率は選択期間の実績（年換算なし）
+                </span>
+              )}
             </small>
-          </article>
+          </details>
         </div>
-        <div>
+        <div className="financeTrend">
           <h3>
             {field}　{format(current[field])}
           </h3>
@@ -350,11 +364,12 @@ export function Financials({ company = -1 }: { company?: number }) {
           )}
         </div>
       </div>
-    </Panel>
+    </section>
   );
 }
 export function Capital() {
   const { g } = useGame();
+  const [cashView, setCashView] = useState(0);
   const {
     payable,
     receivable,
@@ -378,47 +393,70 @@ export function Capital() {
     forecast,
   } = cashPlan(g);
   return (
-    <Panel title="資金計画">
-      <article>
-        <Table
-          titles="項目 金額(万円)"
-          rows={[
-            ["現在の現預金", money(g.cash)],
-            ["売掛金回収予定", money(receivable)],
-            ["買掛金支払予定", money(-payable)],
-            ["給与", money(-wages)],
-            ["利息・設備維持費", money(-interest - maintenance)],
-            ["確定支払い後の残高", money(fixedForecast)],
-            ["開発費", money(-research)],
-            ["広報費・IR", money(-advertising)],
-            ["採用活動費", money(-recruiting)],
-            ["計画支出合計", money(-activities)],
-            ["契約の即時決済見込（差引）", money(contractIn - contractOut)],
-            ["活動・契約反映後の残高", money(contractForecast)],
-            ["計画操業費（上限目安）", money(-operating)],
-            ["スポット即時仕入見込", money(-spotOut)],
-            [
-              "変動費反映後の見込残高",
-              <b className={forecast < 0 ? "warn" : ""}>{money(forecast)}</b>,
-            ],
-          ]}
-        />
-        <p className={forecast < 0 ? "warn" : ""}>
-          {fixedForecast < 0
-            ? "確定支払いに不足する見込みです。週末に現金が不足すると黒字でも倒産します。"
-            : forecast < 0
-              ? "計画支出の全額を賄えない見込みです。生産・仕入・活動の一部が休止する可能性があります。"
-              : "確定支払い、活動、契約と変動費の見込みを反映しています。"}
-          契約の即時決済は入金{money(contractIn)}・出金{money(contractOut)}
-          を全量履行と仮定します。操業費は計画数量を全量生産した場合の上限目安、スポットは担当・需要・在庫・契約と取引先条件から推計した即時仕入のみ。
-          新たな掛取引は翌週回収{money(creditIn)}・支払
-          {money(creditOut + spotCreditOut)}（うちスポット{money(spotCreditOut)}
-          ）。 スポット販売・店頭売上・税金等は含みません。
-          {unquotedItems > 0 &&
-            ` ${unquotedItems}品目で必要量の一部または全量の見積が未確認です。`}
-        </p>
-      </article>
-    </Panel>
+    <section className="financeCashPlan">
+      <h3>
+        資金計画　見込残高{" "}
+        <b className={forecast < 0 ? "warn" : ""}>{money(forecast)}</b>
+      </h3>
+      <div className="tabs financeNarrowTabs" aria-label="資金計画の表示切替">
+        {["内訳", "試算の前提"].map((label, i) => (
+          <button
+            key={label}
+            type="button"
+            className={cashView === i ? "on" : ""}
+            aria-pressed={cashView === i}
+            onClick={() => setCashView(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="analysisPair financeCashBody" data-view={cashView}>
+        <div className="financeRows">
+          <Table
+            titles="項目 金額(万円)"
+            rows={[
+              ["現在の現預金", money(g.cash)],
+              ["売掛金回収予定", money(receivable)],
+              ["買掛金支払予定", money(-payable)],
+              ["給与", money(-wages)],
+              ["利息・設備維持費", money(-interest - maintenance)],
+              ["確定支払い後の残高", money(fixedForecast)],
+              ["開発費", money(-research)],
+              ["広報費・IR", money(-advertising)],
+              ["採用活動費", money(-recruiting)],
+              ["計画支出合計", money(-activities)],
+              ["契約の即時決済見込（差引）", money(contractIn - contractOut)],
+              ["活動・契約反映後の残高", money(contractForecast)],
+              ["計画操業費（上限目安）", money(-operating)],
+              ["スポット即時仕入見込", money(-spotOut)],
+              [
+                "変動費反映後の見込残高",
+                <b className={forecast < 0 ? "warn" : ""}>{money(forecast)}</b>,
+              ],
+            ]}
+          />
+        </div>
+        <article className="financeTrend">
+          <h4>試算の前提</h4>
+          <p className={forecast < 0 ? "warn" : ""}>
+            {fixedForecast < 0
+              ? "確定支払いに不足する見込みです。週末に現金が不足すると黒字でも倒産します。"
+              : forecast < 0
+                ? "計画支出の全額を賄えない見込みです。生産・仕入・活動の一部が休止する可能性があります。"
+                : "確定支払い、活動、契約と変動費の見込みを反映しています。"}
+            契約の即時決済は入金{money(contractIn)}・出金{money(contractOut)}
+            を全量履行と仮定します。操業費は計画数量を全量生産した場合の上限目安、スポットは担当・需要・在庫・契約と取引先条件から推計した即時仕入のみ。
+            新たな掛取引は翌週回収{money(creditIn)}・支払
+            {money(creditOut + spotCreditOut)}（うちスポット
+            {money(spotCreditOut)}
+            ）。 スポット販売・店頭売上・税金等は含みません。
+            {unquotedItems > 0 &&
+              ` ${unquotedItems}品目で必要量の一部または全量の見積が未確認です。`}
+          </p>
+        </article>
+      </div>
+    </section>
   );
 }
 

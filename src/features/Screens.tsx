@@ -66,6 +66,8 @@ export function Screens({ page }: { page: number }) {
   const [partnerItem, setPartnerItem] = useView("partnerItem", 0);
   const [partnerOwn, setPartnerOwn] = useView("partnerOwn", false);
   const [partnerReset, resetPartner] = useState(0);
+  const [partnerSide, showPartnerSide] = useView("partnerSide", 0);
+  const [economyTab, showEconomyTab] = useView("economyTab", 0);
   const handled = ownMarketIds(g);
   const ownItem = (p: Item) =>
     !!p.own || (p.qty ?? 0) > 0 || handled.has(marketFor(g.items, p));
@@ -416,7 +418,7 @@ export function Screens({ page }: { page: number }) {
             <ProductMarkets advising={pane === 0} />
           </div>
           {pane === 1 && (
-            <div className="pane">
+            <div className="pane marketPartner">
               <Panel title="品目別の取引先">
                 <div className="tabs">
                   <button
@@ -445,7 +447,7 @@ export function Screens({ page }: { page: number }) {
                     品目絞り込みリセット
                   </button>
                 </div>
-                <div className="grid">
+                <div className="grid marketFilters">
                   <ItemSelect
                     key={String(scopePartner) + ":" + partnerReset}
                     items={g.items}
@@ -458,24 +460,38 @@ export function Screens({ page }: { page: number }) {
                     onChange={setPartnerItem}
                   />
                 </div>
+                <div className="tabs">
+                  {["仕入先", "卸売先"].map((name, i) => (
+                    <button
+                      type="button"
+                      key={name}
+                      className={partnerSide === i ? "on" : ""}
+                      onClick={() => showPartnerSide(i)}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
                 {activePartnerItem >= 0 && (
                   <>
-                    <h4>仕入先</h4>
-                    {g.items[activePartnerItem].own ? (
-                      "自社生産"
-                    ) : (
+                    <div className="marketOffer" hidden={partnerSide !== 0}>
+                      {g.items[activePartnerItem].own ? (
+                        <article>自社生産</article>
+                      ) : (
+                        <Prices
+                          key={"buy" + activePartnerItem}
+                          buy
+                          data={offers(g, activePartnerItem, true)}
+                        />
+                      )}
+                    </div>
+                    <div className="marketOffer" hidden={partnerSide !== 1}>
                       <Prices
-                        key={"buy" + activePartnerItem}
-                        buy
-                        data={offers(g, activePartnerItem, true)}
+                        key={"sell" + activePartnerItem}
+                        buy={false}
+                        data={offers(g, activePartnerItem, false)}
                       />
-                    )}
-                    <h4>卸売先</h4>
-                    <Prices
-                      key={"sell" + activePartnerItem}
-                      buy={false}
-                      data={offers(g, activePartnerItem, false)}
-                    />
+                    </div>
                   </>
                 )}
                 <small>
@@ -485,82 +501,111 @@ export function Screens({ page }: { page: number }) {
             </div>
           )}
           {pane === 2 && (
-            <>
-              <Panel title="取引先　｜　生成時の企業固有価格係数（固定）">
-                <Directory
-                  memoryKey="partners"
-                  data={g.companies}
-                  search={(c) => c.name}
-                  titles="企業名 価格係数(%)"
-                  row={(c) => [
-                    <>
-                      <Crest name={c.name} />
-                      {c.name}
-                    </>,
-                    c.rate + "%",
-                  ]}
-                />
-              </Panel>
-              <Panel
-                title={
-                  "株式市場　｜　" +
-                  (g.economy.listed
-                    ? "自社株価（円/株） " +
-                      sharePrice(g.economy.exchange!.at(-1)!, g.stock)
-                    : "未上場")
-                }
-                action={
-                  <button onClick={() => go("market")}>銘柄分析・売買</button>
-                }
-              >
-                <article>
-                  保有株式の時価　
-                  {money(
-                    g.economy.exchange!.reduce(
-                      (n, x) =>
-                        n +
-                        x.price *
-                          (x.holders[g.controlledId ?? g.companies.length]
-                            ?.qty ?? 0),
-                      0,
-                    ),
-                  )}
-                  　次回決算 通算{Math.ceil(g.week / 13) * 13}週末
-                </article>
-              </Panel>
-              <Investments />
-              <Panel title="市場への発信">
-                <Table
-                  titles="週 IR"
-                  rows={history.flatMap((x) =>
-                    x.log
-                      .filter(
-                        (l) =>
-                          l.includes("市場に発信") || l.includes("IR発信「"),
-                      )
-                      .map((l) => [x.week, l]),
-                  )}
-                />
-              </Panel>
-            </>
+            <div className="pane economyWorkspace">
+              <div className="tabs">
+                {["企業価格係数", "株式概況", "開発・広報", "IR履歴"].map(
+                  (name, i) => (
+                    <button
+                      key={name}
+                      className={economyTab === i ? "on" : ""}
+                      onClick={() => showEconomyTab(i)}
+                    >
+                      {name}
+                    </button>
+                  ),
+                )}
+              </div>
+              {economyTab === 0 && (
+                <Panel title="取引先　｜　生成時の企業固有価格係数（固定）">
+                  <Directory
+                    memoryKey="partners"
+                    data={g.companies}
+                    search={(c) => c.name}
+                    titles="企業名 価格係数(%)"
+                    row={(c) => [
+                      <>
+                        <Crest name={c.name} />
+                        {c.name}
+                      </>,
+                      c.rate + "%",
+                    ]}
+                  />
+                </Panel>
+              )}
+              {economyTab === 1 && (
+                <Panel
+                  title={
+                    "株式市場　｜　" +
+                    (g.economy.listed
+                      ? "自社株価（円/株） " +
+                        sharePrice(g.economy.exchange!.at(-1)!, g.stock)
+                      : "未上場")
+                  }
+                  action={
+                    <button onClick={() => go("market")}>銘柄分析・売買</button>
+                  }
+                >
+                  <article>
+                    保有株式の時価　
+                    {money(
+                      g.economy.exchange!.reduce(
+                        (n, x) =>
+                          n +
+                          x.price *
+                            (x.holders[g.controlledId ?? g.companies.length]
+                              ?.qty ?? 0),
+                        0,
+                      ),
+                    )}
+                    　次回決算 通算{Math.ceil(g.week / 13) * 13}週末
+                  </article>
+                </Panel>
+              )}
+              {economyTab === 2 && <Investments />}
+              {economyTab === 3 && (
+                <Panel title="市場への発信">
+                  <Table
+                    titles="週 IR"
+                    rows={history.flatMap((x) =>
+                      x.log
+                        .filter(
+                          (l) =>
+                            l.includes("市場に発信") || l.includes("IR発信「"),
+                        )
+                        .map((l) => [x.week, l]),
+                    )}
+                  />
+                </Panel>
+              )}
+            </div>
           )}
         </>
       );
     case 5:
       return (
         <>
-          <Liquidity
-            bank={() => {
-              chooseBankTab(0);
-              switchPane(1);
-            }}
-          />
+          <div className="liquidityPreview">
+            <Liquidity
+              bank={() => {
+                chooseBankTab(0);
+                switchPane(1);
+              }}
+            />
+          </div>
           {sections("財務分析", "銀行・設備", "資金繰り", "開発・広報")}
-          {pane === 3 && <Investments />}
+          {pane === 3 && (
+            <div className="pane">
+              <Investments />
+            </div>
+          )}
           <div className="pane" hidden={pane !== 0}>
             <Financials />
           </div>
-          {pane === 1 && <BankEquipment tab={bankTab} select={chooseBankTab} />}
+          {pane === 1 && (
+            <div className="pane">
+              <BankEquipment tab={bankTab} select={chooseBankTab} />
+            </div>
+          )}
           {pane === 2 && (
             <Panel
               title={
@@ -640,6 +685,7 @@ export function Screens({ page }: { page: number }) {
 }
 function Liquidity({ bank }: { bank: () => void }) {
   const { g } = useGame();
+  const [notes, showNotes] = useState(false);
   const {
     receivable,
     payable,
@@ -662,71 +708,92 @@ function Liquidity({ bank }: { bank: () => void }) {
     unquotedItems,
     forecast,
   } = cashPlan(g);
+  const waterfall = (
+    <div className="waterfall">
+      {[
+        g.cash,
+        receivable,
+        -payable,
+        -wages,
+        -interest - maintenance,
+        -activities + contractIn - contractOut - operating - spotOut,
+        forecast,
+      ].map((v, i) => (
+        <div key={i}>
+          <small>
+            {
+              [
+                "現預金",
+                "売掛回収",
+                "買掛支払",
+                "給与",
+                maintenance ? "利息・維持費" : "利息",
+                "計画支出・変動費・契約",
+                "見込残高",
+              ][i]
+            }
+          </small>
+          <strong className={i === 1 ? "enough" : v < 0 ? "warn" : ""}>
+            {i === 1 && v > 0 ? "+" : ""}
+            {money(v || 0)}
+          </strong>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <Panel
-      title="週末の資金見通し（万円）"
+      title={
+        <span>
+          週末の資金見通し（万円）　
+          <b className={forecast < 0 ? "warn" : "enough"}>{money(forecast)}</b>
+        </span>
+      }
       action={
-        <button onClick={bank}>
-          銀行へ <ArrowRight />
-        </button>
+        <div className="liquidityActions">
+          <button onClick={() => showNotes(true)}>試算の内訳・前提</button>
+          <button onClick={bank}>
+            銀行へ <ArrowRight />
+          </button>
+        </div>
       }
     >
-      <div className="waterfall">
-        {[
-          g.cash,
-          receivable,
-          -payable,
-          -wages,
-          -interest - maintenance,
-          -activities + contractIn - contractOut - operating - spotOut,
-          forecast,
-        ].map((v, i) => (
-          <div key={i}>
+      {waterfall}
+      {notes && (
+        <Modal
+          title="週末の資金見通し・試算の内訳・前提"
+          close={() => showNotes(false)}
+          size="medium"
+        >
+          {waterfall}
+          <div className="liquidityNotes">
             <small>
-              {
-                [
-                  "現預金",
-                  "売掛回収",
-                  "買掛支払",
-                  "給与",
-                  maintenance ? "利息・維持費" : "利息",
-                  "計画支出・変動費・契約",
-                  "見込残高",
-                ][i]
-              }
+              確定分の回収・支払と固定費、割当済み活動の予定支出を反映。契約の即時決済は入金
+              {money(contractIn)}・出金{money(contractOut)}
+              を全量履行と仮定します。操業費は計画数量を生産した場合の上限目安、スポット仕入は参考見積。
+              新たな掛取引は翌週回収{money(creditIn)}・支払
+              {money(creditOut + spotCreditOut)}（うちスポット
+              {money(spotCreditOut)}
+              ）。 スポット販売・店頭売上・税金等は除外。
             </small>
-            <strong className={i === 1 ? "enough" : v < 0 ? "warn" : ""}>
-              {i === 1 && v > 0 ? "+" : ""}
-              {money(v || 0)}
-            </strong>
+            <small>
+              確定支払い後 {money(fixedForecast)}　計画支出内訳： 開発費{" "}
+              {money(research)}　広報費・IR {money(advertising)}　採用活動費{" "}
+              {money(recruiting)}
+            </small>
+            <small>
+              活動・契約反映後 {money(contractForecast)}　変動費内訳：計画操業費{" "}
+              {money(operating)}　スポット即時仕入 {money(spotOut)}
+              {unquotedItems > 0 &&
+                `（${unquotedItems}品目の必要量に未見積あり）`}
+            </small>
           </div>
-        ))}
-      </div>
-      <details className="liquidityNotes">
-        <summary>試算の内訳・前提</summary>
-        <small>
-          確定分の回収・支払と固定費、割当済み活動の予定支出を反映。契約の即時決済は入金
-          {money(contractIn)}・出金{money(contractOut)}
-          を全量履行と仮定します。操業費は計画数量を生産した場合の上限目安、スポット仕入は参考見積。
-          新たな掛取引は翌週回収{money(creditIn)}・支払
-          {money(creditOut + spotCreditOut)}（うちスポット{money(spotCreditOut)}
-          ）。 スポット販売・店頭売上・税金等は除外。
-        </small>
-        <small>
-          確定支払い後 {money(fixedForecast)}　計画支出内訳： 開発費{" "}
-          {money(research)}　広報費・IR {money(advertising)}　採用活動費{" "}
-          {money(recruiting)}
-        </small>
-        <small>
-          活動・契約反映後 {money(contractForecast)}　変動費内訳：計画操業費{" "}
-          {money(operating)}　スポット即時仕入 {money(spotOut)}
-          {unquotedItems > 0 && `（${unquotedItems}品目の必要量に未見積あり）`}
-        </small>
-      </details>
-      {fixedForecast >= 0 && forecast < 0 && (
-        <p className="warn">
-          確定支払いは可能ですが、計画支出の全額を賄えない見込みです。生産・仕入・活動が休止する可能性があります。
-        </p>
+          {fixedForecast >= 0 && forecast < 0 && (
+            <p className="warn">
+              確定支払いは可能ですが、計画支出の全額を賄えない見込みです。生産・仕入・活動が休止する可能性があります。
+            </p>
+          )}
+        </Modal>
       )}
     </Panel>
   );

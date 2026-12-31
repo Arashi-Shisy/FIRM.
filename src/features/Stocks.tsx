@@ -3,7 +3,7 @@ import { cashPlan } from "../engine/accounting";
 import { gameDate } from "./display";
 import { Crest, Delta } from "../components/Visual";
 import { longCandles, shares, sharePrice, yen } from "../engine/stocks";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Periods } from "../components/Periods";
 import {
   historyBounds,
@@ -358,9 +358,11 @@ export function Candles({ x }: { x: Stock }) {
 export function Details({
   id,
   order,
+  capital,
 }: {
   id: number;
   order: (a: Action) => void;
+  capital: ReactNode;
 }) {
   const { g } = useGame(),
     e = g.economy,
@@ -380,119 +382,156 @@ export function Details({
     .filter((o) => o.qty)
     .sort((a, b) => b.qty - a.qty);
   const failed = e.firms[id]?.book.failed != null;
+  const [part, setPart] = useState(x.listed ? 0 : 2);
   if (!x.listed)
     return (
-      <Panel title={name + "　｜　未上場企業"}>
-        <div className="identity">
-          <Crest name={name} />
-          <div>
-            <strong>{name}</strong>未上場
-          </div>
-          <aside />
-          {id === home && (
-            <div>
-              <small>IPO参考企業価値（万円）</small>
-              <strong>{money(ipoReference(g, id) * outstanding(x))}</strong>
+      <>
+        <div className="capitalSecuritySummary">
+          <Panel title={name + "　｜　未上場企業"}>
+            <div className="identity">
+              <Crest name={name} />
+              <div>
+                <strong>{name}</strong>未上場
+              </div>
+              <aside />
+              {id === home && (
+                <div>
+                  <small>IPO参考企業価値（万円）</small>
+                  <strong>{money(ipoReference(g, id) * outstanding(x))}</strong>
+                </div>
+              )}
             </div>
-          )}
+            <article>
+              公開市場の株価・出来高・売買はありません。
+              {id === home
+                ? "公開価格は資本政策で試算できます。"
+                : "他社の非公開決算は表示しません。"}
+            </article>
+          </Panel>
         </div>
-        <article>
-          公開市場の株価・出来高・売買はありません。
-          {id === home
-            ? "公開価格は資本政策で試算できます。"
-            : "他社の非公開決算は表示しません。"}
-        </article>
-      </Panel>
+        <div className="capitalSecurityBody capitalBody">{capital}</div>
+      </>
     );
   return (
     <>
-      <Panel
-        title={failed ? "売買停止" : "銘柄分析"}
-        action={
-          id !== home &&
-          !failed && (
-            <span>
-              <button className="primary" onClick={() => order("buy")}>
-                買付
-              </button>{" "}
-              <button disabled={!h?.qty} onClick={() => order("sell")}>
-                売却
-              </button>
-            </span>
-          )
-        }
-      >
-        <div className="identity">
-          <Crest name={name} />
-          <div>
-            <strong>{name}</strong>
-            {id === home ? "自社" : e.firms[id].ceo.strategy}
+      <div className="capitalSecuritySummary">
+        <Panel
+          title={failed ? "売買停止" : "銘柄分析"}
+          action={
+            id !== home &&
+            !failed && (
+              <span>
+                <button className="primary" onClick={() => order("buy")}>
+                  買付
+                </button>{" "}
+                <button disabled={!h?.qty} onClick={() => order("sell")}>
+                  売却
+                </button>
+              </span>
+            )
+          }
+        >
+          <div className="identity">
+            <Crest name={name} />
+            <div>
+              <strong>{name}</strong>
+              {id === home ? "自社" : e.firms[id].ceo.strategy}
+            </div>
+            <aside />
+            <div>
+              <small>現在株価（円/株）</small>
+              <strong>
+                {sharePrice(x)}{" "}
+                <Delta now={x.price} prev={x.bars.at(-2)?.close} />
+              </strong>
+            </div>
           </div>
-          <aside />
-          <div>
-            <small>現在株価（円/株）</small>
-            <strong>
-              {sharePrice(x)}{" "}
-              <Delta now={x.price} prev={x.bars.at(-2)?.close} />
-            </strong>
-          </div>
-        </div>
-        <article>
-          {x.report ? "決算公表 " + weekName(x.report.week) : "初回決算待ち"}
-          　EPSは公表済み最大4四半期の年換算　BPSは開示後の資本政策を反映　利回りは直近52週実績。PERは年換算公表利益、PBR・BPSは公表純資産基準。—は未公表・算出不能
-          {h && (
-            <p>
-              保有 {fmt(shares(x, h.qty))}株　評価損益{" "}
-              {money(x.price * h.qty - h.cost)}
-              　実現損益 {money(h.realized)}
-            </p>
-          )}
-        </article>
-        <Table
-          titles="発行済株式 自己株式 時価総額(万円) PER(倍) PBR(倍) EPS BPS 実績配当利回り(%)"
-          rows={[
-            [
-              fmt(shares(x, x.issued)),
-              fmt(shares(x, x.treasury)),
-              money(v.cap),
-              fmt(v.per),
-              fmt(v.pbr),
-              v.eps == null ? "—" : sharePrice(x, v.eps),
-              v.bps == null ? "—" : sharePrice(x, v.bps),
-              fmt(v.yield) + "%",
-            ],
-          ]}
-        />
-      </Panel>
-      <div className="grid">
-        <Panel title="株価（円/株）・出来高（株）　｜　分割調整済">
-          <Candles x={x} />
-        </Panel>
-        <Panel title="株主構成　｜　自己株式を除く">
-          <Directory
-            data={owners}
-            search={(o) => o.name}
-            titles="株主 株数 持株比率"
-            row={(o) => [
-              o.name,
-              fmt(shares(x, o.qty)),
-              fmt(percent(x, o.qty)) + "%",
+          <article className="capitalQuoteNote">
+            {x.report ? "決算公表 " + weekName(x.report.week) : "初回決算待ち"}
+            {h && (
+              <span>
+                　 保有 {fmt(shares(x, h.qty))}株　評価損益{" "}
+                {money(x.price * h.qty - h.cost)}
+                　実現損益 {money(h.realized)}
+              </span>
+            )}
+          </article>
+          <Table
+            titles="発行済株式 自己株式 時価総額(万円) PER(倍) PBR(倍) EPS BPS 実績配当利回り(%)"
+            rows={[
+              [
+                fmt(shares(x, x.issued)),
+                fmt(shares(x, x.treasury)),
+                money(v.cap),
+                fmt(v.per),
+                fmt(v.pbr),
+                v.eps == null ? "—" : sharePrice(x, v.eps),
+                v.bps == null ? "—" : sharePrice(x, v.bps),
+                fmt(v.yield) + "%",
+              ],
             ]}
           />
-          <h3>適時開示</h3>
-          <article>
-            {x.ir && (
-              <p>
-                {weekName(x.ir.week)}　IR　{x.ir.message}
-              </p>
-            )}
-            {x.events.slice(0, 4).map((a, i) => (
-              <div key={i}>
-                {weekName(a.week)}　{a.text}
-              </div>
-            ))}
-          </article>
         </Panel>
+      </div>
+      <div className="tabs capitalSecurityTabs">
+        {["株価推移", "株主構成", "資本関係・買収", "適時開示"].map(
+          (label, i) => (
+            <button
+              type="button"
+              key={label}
+              className={part === i ? "on" : ""}
+              aria-pressed={part === i}
+              onClick={() => setPart(i)}
+            >
+              {label}
+            </button>
+          ),
+        )}
+      </div>
+      <div
+        className={
+          "capitalSecurityBody " + (part === 1 ? "capitalList" : "capitalBody")
+        }
+      >
+        {part === 0 && (
+          <Panel title="株価（円/株）・出来高（株）　｜　分割調整済">
+            <Candles x={x} />
+          </Panel>
+        )}
+        {part === 1 && (
+          <Panel title="株主構成　｜　自己株式を除く">
+            <Directory
+              data={owners}
+              search={(o) => o.name}
+              titles="株主 株数 持株比率"
+              row={(o) => [
+                o.name,
+                fmt(shares(x, o.qty)),
+                fmt(percent(x, o.qty)) + "%",
+              ]}
+            />
+          </Panel>
+        )}
+        {part === 2 && capital}
+        {part === 3 && (
+          <Panel title="適時開示">
+            <article>
+              <small>
+                EPSは公表済み最大4四半期の年換算。BPSは開示後の資本政策を反映。利回りは直近52週実績。PERは年換算公表利益、PBR・BPSは公表純資産基準。—は未公表・算出不能。
+              </small>
+              {x.ir && (
+                <p>
+                  {weekName(x.ir.week)}　IR　{x.ir.message}
+                </p>
+              )}
+              {x.events.slice(0, 4).map((a, i) => (
+                <div key={i}>
+                  {weekName(a.week)}　{a.text}
+                </div>
+              ))}
+            </article>
+          </Panel>
+        )}
       </div>
     </>
   );

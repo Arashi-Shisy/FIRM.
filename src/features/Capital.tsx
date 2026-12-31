@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useView } from "../components/navigation";
 import { Panel, money, useGame } from "../components/ui";
 import { Directory } from "../components/Directory";
 import {
@@ -18,7 +19,8 @@ import { fmt, weekName } from "./Stocks";
 export function Investors() {
   const { g } = useGame(),
     e = g.economy;
-  const [id, set] = useState(0),
+  const [id, set] = useView("investorId", 0),
+    [part, setPart] = useView("investorPart", 0),
     v = e.investors[id];
   const holdings = e.exchange!.flatMap((x, i) =>
     x.funds[id]
@@ -26,44 +28,71 @@ export function Investors() {
       : [],
   );
   return (
-    <>
-      <Directory
-        data={e.investors}
-        own={(_, i) => (e.exchange?.[owner(g)]?.funds[i] ?? 0) > 0}
-        ownLabel="自社株の保有者のみ"
-        search={(v) => [v.name, v.profile?.style, v.profile?.kind].join(" ")}
-        titles="投資家 区分 方針 現預金(万円)"
-        row={(v, i) => [
-          <button onClick={() => set(i)}>{v.name}</button>,
-          v.profile?.kind,
-          v.profile?.style,
-          money(v.budget),
-        ]}
-      />
-      <h3>
-        {v.name}　現預金 {money(v.budget)}　上場株式{" "}
-        {money(
-          holdings.reduce(
-            (sum, { x, q }) => sum + (x.listed ? q * x.price : 0),
-            0,
-          ),
-        )}
-      </h3>
-      <Directory
-        key={id}
-        data={holdings}
-        own={(a) => a.id === owner(g)}
-        ownLabel="自社株のみ"
-        search={(a) => a.name}
-        titles="保有銘柄 株数 持株比率 評価額(万円)"
-        row={({ name, x, q }) => [
-          name,
-          fmt(shares(x, q)),
-          fmt(percent(x, q)) + "%",
-          x.listed ? money(x.price * q) : "—",
-        ]}
-      />
-    </>
+    <div className="capitalList">
+      <div className="tabs">
+        {["投資家一覧", "保有銘柄"].map((label, i) => (
+          <button
+            key={label}
+            type="button"
+            className={part === i ? "on" : ""}
+            onClick={() => setPart(i)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {part === 0 && (
+        <Directory
+          memoryKey="investorList"
+          data={e.investors}
+          own={(_, i) => (e.exchange?.[owner(g)]?.funds[i] ?? 0) > 0}
+          ownLabel="自社株の保有者のみ"
+          search={(v) => [v.name, v.profile?.style, v.profile?.kind].join(" ")}
+          titles="投資家 区分 方針 現預金(万円)"
+          row={(v, i) => [
+            <button
+              onClick={() => {
+                set(i);
+                setPart(1);
+              }}
+            >
+              {v.name}
+            </button>,
+            v.profile?.kind,
+            v.profile?.style,
+            money(v.budget),
+          ]}
+        />
+      )}
+      {part === 1 && (
+        <>
+          <h3>
+            {v.name}　現預金 {money(v.budget)}　上場株式{" "}
+            {money(
+              holdings.reduce(
+                (sum, { x, q }) => sum + (x.listed ? q * x.price : 0),
+                0,
+              ),
+            )}
+          </h3>
+          <Directory
+            key={id}
+            memoryKey={"investorHoldings:" + id}
+            data={holdings}
+            own={(a) => a.id === owner(g)}
+            ownLabel="自社株のみ"
+            search={(a) => a.name}
+            titles="保有銘柄 株数 持株比率 評価額(万円)"
+            row={({ name, x, q }) => [
+              name,
+              fmt(shares(x, q)),
+              fmt(percent(x, q)) + "%",
+              x.listed ? money(x.price * q) : "—",
+            ]}
+          />
+        </>
+      )}
+    </div>
   );
 }
 

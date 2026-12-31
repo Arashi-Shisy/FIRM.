@@ -1,0 +1,294 @@
+/* Bounded workspaces for the finance tabs and the shared development/IR view. */
+.content[data-page="5"]
+  :is(.financialSheet, .financeCashPlan, .bankWorkspace, .assetWorkspace),
+.content:is([data-page="4"], [data-page="5"]) .financeInvestments {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.content[data-page="5"] .bankWorkspace > section,
+.content:is([data-page="4"], [data-page="5"]) .financeInvestments > section {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.content[data-page="5"]
+  :is(.financialSheet, .financeCashPlan, .bankWorkspace, .assetWorkspace)
+  > *,
+.content:is([data-page="4"], [data-page="5"]) .financeInvestments > * {
+  flex-shrink: 0;
+}
+.content[data-page="5"] :is(.financialSheet, .financeCashPlan) {
+  container-type: inline-size;
+}
+.financeNarrowTabs {
+  display: none;
+}
+.content[data-page="5"] :is(.financeLedger, .financeCashBody) {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+}
+.content[data-page="5"] .financeLedger {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.content[data-page="5"] .financeCashBody {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.content[data-page="5"] .financeRows,
+.content[data-page="5"] .financeTrend {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.content[data-page="5"] .financeRows > .scroll,
+.content[data-page="5"] .assetWorkspace > .scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+.content[data-page="5"] .financeRows > .financeFoot {
+  flex: none;
+  padding: 4px var(--s);
+}
+.content[data-page="5"] .financeTrend {
+  overflow: auto;
+}
+.content[data-page="5"] .financeTrend > * {
+  flex-shrink: 0;
+}
+.content[data-page="5"] .financeTrend .graph svg {
+  height: clamp(85px, 20dvh, 180px);
+}
+.content[data-page="5"] .financeAssetPurchase {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s);
+}
+.content[data-page="5"] .financeAssetPurchase > .hint {
+  margin: var(--s) 0;
+}
+.content[data-page="5"] .financeCashBody .financeTrend {
+  padding: var(--s);
+}
+.content[data-page="5"] .financeCashBody .financeTrend > h4,
+.content[data-page="5"] .financeCashBody .financeTrend > p {
+  margin: 0 0 var(--s);
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > :not(.scroll) {
+  flex-shrink: 0;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > .scroll {
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 0;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > .scroll:has(+ h4),
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > .scroll:has(+ .directory),
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > .scroll:has(+ .scroll) {
+  flex: 0 0 auto;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > :is(h4, small) {
+  margin: 4px var(--s);
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  .financePublicityTrend {
+  flex: none;
+}
+.content:is([data-page="4"], [data-page="5"]) .financePublicityTrend .graph {
+  height: clamp(72px, 16dvh, 148px);
+}
+.content:is([data-page="4"], [data-page="5"]) .financePublicityTrend small {
+  display: block;
+  padding: 4px var(--s);
+}
+@container (max-width: 720px) {
+  .content[data-page="5"] .financialSheet > .financeNarrowTabs,
+  .content[data-page="5"] .financeCashPlan > .financeNarrowTabs {
+    display: flex;
+  }
+  .content[data-page="5"] :is(.financeLedger, .financeCashBody) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .content[data-page="5"]
+    :is(.financeLedger, .financeCashBody)
+    > div
+    + :is(div, article) {
+    border-left: 0;
+  }
+  .content[data-page="5"]
+    :is(.financeLedger, .financeCashBody)[data-view="0"]
+    > .financeTrend,
+  .content[data-page="5"]
+    :is(.financeLedger, .financeCashBody)[data-view="1"]
+    > .financeRows {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .content[data-page="5"] .financialSheet > .directory {
+    gap: 4px;
+    padding: 4px;
+  }
+  .content[data-page="5"] .financialSheet > .directory > :is(input, select) {
+    flex: 1 1 40%;
+    width: 0;
+  }
+  .content[data-page="5"] .financeRows > .financeFoot {
+    font-size: var(--note);
+  }
+  .content[data-page="5"] .bankWorkspace > .bankTabs {
+    gap: 4px;
+  }
+  .content[data-page="5"]
+    .bankWorkspace
+    > section:not(.financeCashPlan):not(.assetWorkspace) {
+    overflow: auto;
+  }
+  .content:is([data-page="4"], [data-page="5"])
+    .financeInvestments
+    .financePublicityTrend {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+}
+
+/* Keep the publicity graph and period records in independently bounded panes. */
+.content:is([data-page="4"], [data-page="5"]) .financeInvestments {
+  container-type: inline-size;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financeInvestments
+  > section
+  > .financePublicityBody {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  overflow: hidden;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financePublicityBody
+  > .financeRows {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financePublicityBody
+  .financeRows
+  > .scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financePublicityBody
+  > .financePublicityTrend {
+  overflow: auto;
+}
+.content:is([data-page="4"], [data-page="5"]) .financePublicityTrend .graph {
+  height: auto;
+}
+.content:is([data-page="4"], [data-page="5"])
+  .financePublicityTrend
+  .graph
+  svg {
+  height: clamp(72px, 16dvh, 148px);
+}
+@container (max-width: 720px) {
+  .content:is([data-page="4"], [data-page="5"])
+    .financeInvestments
+    .financeNarrowTabs {
+    display: flex;
+  }
+  .content:is([data-page="4"], [data-page="5"])
+    .financeInvestments
+    > section
+    > .financePublicityBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .content:is([data-page="4"], [data-page="5"])
+    .financePublicityBody[data-view="0"]
+    > .financeRows,
+  .content:is([data-page="4"], [data-page="5"])
+    .financePublicityBody[data-view="1"]
+    > .financePublicityTrend {
+    display: none;
+  }
+}
+
+.content[data-page="5"] .financeRows > .financeFoot {
+  max-height: 30%;
+  overflow: auto;
+}
+.content[data-page="5"] .assetWorkspace > .assetNotes {
+  margin: 0 var(--s);
+  max-height: 25%;
+  overflow: auto;
+}
+.content[data-page="5"] .bankWorkspace > .bankTabs {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+@container (max-width: 720px) {
+  .content[data-page="5"]
+    .financialSheet:not([data-ledger-view="2"])
+    > .financeComparisonControls,
+  .content[data-page="5"]
+    .financialSheet[data-ledger-view="2"]
+    > .financeLedger {
+    display: none;
+  }
+  .content[data-page="5"]
+    .financialSheet[data-ledger-view="2"]
+    > .financeComparisonControls {
+    flex: 1 1 0;
+    min-height: 0;
+    align-content: start;
+    overflow: auto;
+  }
+  .content[data-page="5"] .financialSheet > .financePeriodControls {
+    flex-wrap: nowrap;
+  }
+  .content[data-page="5"] .financialSheet > .financePeriodControls > select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .content[data-page="5"] .financeFoot summary {
+    font-size: var(--note);
+  }
+}

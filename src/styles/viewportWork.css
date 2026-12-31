@@ -1,0 +1,232 @@
+/* The three dense analytical screens retain their controls and fill the space
+   below the game header, page title and advisory area. Scroll belongs to the
+   active content panel/table, never to the page or the whole specialist view. */
+.content:is([data-page="4"], [data-page="5"], [data-page="8"]) {
+  overflow: hidden;
+}
+.viewportWork,
+.viewportWork > .pane:not([hidden]),
+.viewportPanel,
+.viewportWork > section,
+.viewportWork > .pane:not([hidden]) > section,
+.viewportWork .marketList,
+.viewportWork .partner-list,
+.viewportWork .marketOffer:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--s);
+  overflow: hidden;
+}
+.viewportWork > .pane[hidden],
+.viewportWork .marketOffer[hidden] {
+  display: none;
+}
+.viewportWork > section,
+.viewportWork > .pane:not([hidden]) > section,
+.viewportPanel {
+  gap: 0;
+}
+.viewportWork > .tabs,
+.viewportWork .pane > .tabs,
+.viewportWork > .workspaceTabs,
+.viewportWork .viewportPanel > .tabs,
+.viewportWork > section > .tabs,
+.viewportWork .pane > section > .tabs {
+  flex: none;
+  position: static;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.viewportWork .tabs > button {
+  flex-shrink: 0;
+}
+.viewportWork
+  :is(section, .viewportPanel, .marketList, .partner-list)
+  > :is(h3, h4, .directory, .tabs, .filters, .comparison-tools) {
+  flex: none;
+}
+.viewportWork
+  :is(section, .viewportPanel, .marketList, .partner-list)
+  > .scroll,
+.viewportWork .comparison-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+.viewportBody {
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.viewportWork .marketFilters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--s);
+  flex: none;
+}
+.viewportWork .marketFilters label {
+  min-width: 0;
+  margin: 0;
+}
+.viewportWork .marketFilters select {
+  width: 100%;
+}
+.viewportWork .marketOffer {
+  margin: 0 var(--s);
+}
+.viewportWork .marketOffer > div,
+.viewportWork .marketOffer .comparison {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.viewportWork .marketOffer .comparison-tools {
+  flex: none;
+}
+.viewportWork .marketOffer > div > section {
+  flex: 0 1 40%;
+  min-height: 0;
+  overflow: auto;
+}
+.viewportWork .marketOffer small,
+.viewportWork .marketPartner > section > small {
+  flex: none;
+  padding: 2px var(--s);
+}
+.viewportWork .marketDemand {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  overflow: hidden;
+}
+.viewportWork .marketDemand > div {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.viewportWork .marketDemandInfo > article {
+  padding: var(--s);
+}
+.viewportWork .marketMetricDetails {
+  padding: 0 var(--s) var(--s);
+}
+.viewportWork .marketMetricDetails .scroll {
+  max-height: none;
+}
+.viewportWork .marketMetricDetails p {
+  margin-block: var(--s);
+}
+.viewportWork .marketGraphInfo > .tabs {
+  flex-wrap: wrap;
+}
+.marketNarrowTabs {
+  display: none;
+}
+.viewportWork .marketList {
+  gap: 2px;
+}
+.viewportWork .marketList > :not(.scroll, .partner-list) {
+  flex-shrink: 0;
+}
+.viewportWork .marketList > small {
+  padding-inline: var(--s);
+}
+.viewportWork .liquidityPreview {
+  flex: none;
+  min-width: 0;
+}
+.liquidityPreview section > h3 {
+  padding-block: 3px;
+  min-height: 32px;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.liquidityActions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.liquidityActions button {
+  margin: 0;
+  padding: 3px var(--s);
+}
+.liquidityPreview .waterfall {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding-block: 4px;
+}
+.liquidityPreview .waterfall > div {
+  flex: 1 0 auto;
+}
+.liquidityPreview .waterfall strong {
+  line-height: 1.2;
+  font-size: var(--section);
+}
+.viewportWork {
+  container-type: inline-size;
+}
+@container (max-width: 720px) {
+  .viewportWork .marketNarrowTabs {
+    display: flex;
+    flex: none;
+  }
+  .viewportWork .marketDemand {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .viewportWork .marketDemand[data-demand-tab="0"] > .marketGraphInfo,
+  .viewportWork .marketDemand[data-demand-tab="1"] > .marketDemandInfo {
+    display: none;
+  }
+  .viewportWork .marketDemand > div + div {
+    border: none;
+  }
+}
+@media (max-width: 600px) {
+  .viewportWork {
+    gap: 4px;
+  }
+  .viewportWork .marketFilters {
+    padding-block: 3px;
+  }
+  .viewportWork .marketFilters label {
+    font-size: var(--note);
+  }
+  .viewportWork .marketFilters select {
+    padding: 4px;
+  }
+  .viewportWork .marketList h3 {
+    font-size: var(--label);
+    min-height: 27px;
+    padding-block: 3px;
+  }
+  .viewportWork .marketOffer small {
+    padding: 1px 3px;
+  }
+  .liquidityPreview .waterfall > div {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 600px) {
+  /* The estimate remains available in full in 試算の内訳・前提. */
+  .liquidityPreview > section > .waterfall {
+    display: none;
+  }
+  .liquidityPreview dialog .waterfall {
+    flex-wrap: wrap;
+  }
+}

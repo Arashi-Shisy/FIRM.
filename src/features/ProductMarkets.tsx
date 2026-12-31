@@ -17,7 +17,7 @@ import { calendar } from "../engine/economy";
 import { byProduct, itemAt } from "../engine/lifecycle";
 import { ProductDetails } from "./ProductDetails";
 import type { Product } from "../engine/exchange";
-import { Delta, Mix, ProductIcon, Gauge } from "../components/Visual";
+import { Delta, Mix, ProductIcon } from "../components/Visual";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
 import {
@@ -40,6 +40,7 @@ export function ProductMarkets({
 }) {
   const { g } = useGame();
   const [selectedPage, view] = useState(0);
+  const [demandTab, setDemandTab] = useState(0);
   const [detail, show] = useState<Product>();
   const [selectorVersion, resetSelector] = useState(0);
   const own = ownMarketIds(g);
@@ -156,7 +157,7 @@ export function ProductMarkets({
           市場絞り込みリセット
         </button>
       </div>
-      <article className="grid">
+      <article className="grid marketFilters">
         <ItemSelect
           key={activeScope + ":" + selectorVersion}
           items={g.items}
@@ -191,8 +192,23 @@ export function ProductMarkets({
           </div>
           {page === 0 && (
             <>
-              <div className="analysisPair">
-                <div>
+              <div className="tabs marketNarrowTabs">
+                {["需給指標", "推移グラフ"].map((name, i) => (
+                  <button
+                    type="button"
+                    key={name}
+                    className={demandTab === i ? "on" : ""}
+                    onClick={() => setDemandTab(i)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div
+                className="analysisPair marketDemand"
+                data-demand-tab={demandTab}
+              >
+                <div className="marketDemandInfo">
                   <div className="identity">
                     <ProductIcon p={g.items[id]} />
                     <div>
@@ -259,9 +275,48 @@ export function ProductMarkets({
                       </p>
                     )}
                   </article>
+                  <div className="marketMetricDetails">
+                    {m.driver && (
+                      <p>
+                        潜在需要の傾向　週{((m.trend ?? 0) * 100).toFixed(2)}
+                        %　前週の市場変動要因　{m.driver}
+                        。実際の需要には店頭価格と季節も反映します。
+                        {m.deferred
+                          ? "需要と供給が重なっても価格等で購入見送り " +
+                            m.deferred +
+                            "個/週が未購入。"
+                          : ""}
+                      </p>
+                    )}
+                    <small>
+                      {material
+                        ? "前週の企業間調達需要と供給（取引数量＋残存在庫）。潜在需要・季節等は対象外。"
+                        : "潜在需要は価格・季節補正前。前週の消費者需要と店頭販売枠の供給を表示。価格弾力性は価格への需要反応、季節指数は100%超で需要増。"}{" "}
+                      差は＋で供給超過、−で需要超過。無成約時は前回参考値を据え置き。
+                    </small>
+                    <Table
+                      titles="指標 値"
+                      rows={[
+                        ["潜在需要(個/週)", material ? "対象外" : m.size],
+                        ["潜在需要前週比(%)", material ? "—" : m.growth + "%"],
+                        ["前週需要(個/週)", m.demand],
+                        ["前週供給(個/週)", m.supply],
+                        ["供給−需要(個/週)", m.supply - m.demand],
+                        ["平均成約単価(万円/個)", money(m.average)],
+                        [
+                          "価格弾力性(倍)",
+                          material ? "—" : m.elasticity.toFixed(2),
+                        ],
+                        [
+                          "市場最高性能(点)",
+                          material ? "—" : <Rating value={m.tech} />,
+                        ],
+                        ["季節需要指数(%)", material ? "—" : percent(m.season)],
+                      ]}
+                    />
+                  </div>
                 </div>
-                <div>
-                  {" "}
+                <div className="marketGraphInfo">
                   <div className="tabs">
                     {[
                       (span === 1
@@ -319,58 +374,12 @@ export function ProductMarkets({
                   )}
                 </div>
               </div>
-              {m.driver && (
-                <p>
-                  潜在需要の傾向　週{((m.trend ?? 0) * 100).toFixed(2)}
-                  %　前週の市場変動要因　{m.driver}
-                  。実際の需要には店頭価格と季節も反映します。
-                  {m.deferred
-                    ? "需要と供給が重なっても価格等で購入見送り " +
-                      m.deferred +
-                      "個/週が未購入。"
-                    : ""}
-                </p>
-              )}
-              <small>
-                {material
-                  ? "前週の企業間調達需要と供給（取引数量＋残存在庫）。潜在需要・季節等は対象外。"
-                  : "潜在需要は価格・季節補正前。前週の消費者需要と店頭販売枠の供給を表示。価格弾力性は価格への需要反応、季節指数は100%超で需要増。"}{" "}
-                差は＋で供給超過、−で需要超過。無成約時は前回参考値を据え置き。
-              </small>
-              <Table
-                titles="潜在需要(個/週) 潜在需要前週比(%) 前週需要(個/週) 前週供給(個/週) 供給−需要(個/週) 平均成約単価(万円/個) 価格弾力性(倍) 市場最高性能(点) 季節需要指数(%)"
-                rows={[
-                  [
-                    material ? "対象外" : m.size,
-                    g.items[id].mat ? "—" : m.growth + "%",
-                    <>
-                      <Gauge
-                        value={m.demand}
-                        max={Math.max(m.demand, m.supply)}
-                      />
-                      {m.demand}
-                    </>,
-                    <>
-                      <Gauge
-                        value={m.supply}
-                        max={Math.max(m.demand, m.supply)}
-                      />
-                      {m.supply}
-                    </>,
-                    m.supply - m.demand,
-                    money(m.average),
-                    g.items[id].mat ? "—" : m.elasticity.toFixed(2),
-                    g.items[id].mat ? "—" : <Rating value={m.tech} />,
-                    g.items[id].mat ? "—" : percent(m.season),
-                  ],
-                ]}
-              />
             </>
           )}
           {!g.items[id].mat && (
             <>
               {page === 1 && (
-                <>
+                <div className="marketList">
                   <h3>
                     前週の消費者販売数シェア（全成約個数比）　｜　販売計 {sold}{" "}
                     個
@@ -457,10 +466,10 @@ export function ProductMarkets({
                       ),
                     ]}
                   />
-                </>
+                </div>
               )}
               {page === 2 && (
-                <>
+                <div className="marketList">
                   <h3>購買層別需要構成（%）</h3>
                   <Mix
                     parts={segments.map((s, i) => [
@@ -484,12 +493,12 @@ export function ProductMarkets({
                       ...p.bySegment,
                     ]}
                   />
-                </>
+                </div>
               )}
             </>
           )}
           {page === 3 && (
-            <>
+            <div className="marketList">
               <h3>企業間取引（直近13週）</h3>
               <div className="partner-list">
                 <Directory
@@ -520,7 +529,7 @@ export function ProductMarkets({
                   ]}
                 />
               </div>
-            </>
+            </div>
           )}
         </>
       )}

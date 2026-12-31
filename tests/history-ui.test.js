@@ -39,7 +39,7 @@ test("履歴を持つ各主要画面で共通期間選択を描画し、未記�
         ["company", 0],
       ]),
     ),
-    render(Investments),
+    render(Investments, {}, new Map([["investmentTab", 2]])),
   ]) {
     assert.match(markup, /表示期間/);
     assert.match(markup, /5年/);

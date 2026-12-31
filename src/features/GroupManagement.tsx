@@ -196,139 +196,148 @@ export function GroupManagement({ choose }: { choose: (id: number) => void }) {
           </button>
         ))}
       </div>
-      {tab === 4 && <GroupDesk companies={open} />}
-      {tab === 5 && <GroupFinance companies={open} />}
-      {tab === 0 && (
-        <>
-          <small className="groupLegend">
-            線は直接の過半数支配。本社持分は支配経路上の持分の積。全経路が100%の場合のみ直接経営候補です。
-          </small>
-          {root && (
-            <div className="groupChart">
-              <div className="tabs">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCollapsed(
-                      Object.fromEntries(companies.map((c) => [c.id, false])),
-                    )
-                  }
-                >
-                  すべて展開
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCollapsed(
-                      Object.fromEntries(
-                        companies.map((c) => [c.id, c.id !== home]),
-                      ),
-                    )
-                  }
-                >
-                  第1階層のみ
-                </button>
+      <div
+        className={
+          "capitalGroupBody " +
+          (tab === 0 || tab === 1 || tab === 2 || tab === 5
+            ? "capitalList"
+            : "capitalBody")
+        }
+      >
+        {tab === 4 && <GroupDesk companies={open} />}
+        {tab === 5 && <GroupFinance companies={open} />}
+        {tab === 0 && (
+          <>
+            <small className="groupLegend">
+              線は直接の過半数支配。本社持分は支配経路上の持分の積。全経路が100%の場合のみ直接経営候補です。
+            </small>
+            {root && (
+              <div className="groupChart">
+                <div className="tabs">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsed(
+                        Object.fromEntries(companies.map((c) => [c.id, false])),
+                      )
+                    }
+                  >
+                    すべて展開
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollapsed(
+                        Object.fromEntries(
+                          companies.map((c) => [c.id, c.id !== home]),
+                        ),
+                      )
+                    }
+                  >
+                    第1階層のみ
+                  </button>
+                </div>
+                <ul className="groupTree groupTreeRoot">
+                  <Branch
+                    company={root}
+                    childrenOf={childrenOf}
+                    collapsed={collapsed}
+                    toggle={toggle}
+                    choose={choose}
+                  />
+                </ul>
               </div>
-              <ul className="groupTree groupTreeRoot">
-                <Branch
-                  company={root}
-                  childrenOf={childrenOf}
-                  collapsed={collapsed}
-                  toggle={toggle}
-                  choose={choose}
-                />
-              </ul>
-            </div>
-          )}
-          {companies.length <= 1 && (
-            <p>
-              子会社がまだありません。企業の議決権を50%超取得すると、ここに資本関係が表示されます。
-            </p>
-          )}
-        </>
-      )}
-      {tab === 1 && (
-        <>
-          <small>
-            各社単体。売上・純利益は前週確定分（万円）、現預金は現在（万円）、従業員数はCEOを除く。内部取引を消去した連結決算ではありません。
-          </small>
-          <Directory
-            memoryKey="groupCompanies"
-            data={companies}
-            titles="企業 親会社 直接持分(%) 本社持分(%) 経営権限候補 上場区分 CEO 従業員(人) 前週売上(万円) 前週純利益(万円) 現預金(万円)"
-            search={(c) =>
-              [
+            )}
+            {companies.length <= 1 && (
+              <p>
+                子会社がまだありません。企業の議決権を50%超取得すると、ここに資本関係が表示されます。
+              </p>
+            )}
+          </>
+        )}
+        {tab === 1 && (
+          <>
+            <small>
+              各社単体。売上・純利益は前週確定分（万円）、現預金は現在（万円）、従業員数はCEOを除く。内部取引を消去した連結決算ではありません。
+            </small>
+            <Directory
+              memoryKey="groupCompanies"
+              data={companies}
+              titles="企業 親会社 直接持分(%) 本社持分(%) 経営権限候補 上場区分 CEO 従業員(人) 前週売上(万円) 前週純利益(万円) 現預金(万円)"
+              search={(c) =>
+                [
+                  c.name,
+                  c.ceo,
+                  accessLabel[c.authority.access],
+                  c.parent == null ? "" : name(c.parent),
+                ].join(" ")
+              }
+              values={(c) => [
                 c.name,
-                c.ceo,
+                c.parent == null ? null : name(c.parent),
+                c.parent == null ? null : c.directStake * 100,
+                c.authority.effectiveStake * 100,
                 accessLabel[c.authority.access],
-                c.parent == null ? "" : name(c.parent),
-              ].join(" ")
-            }
-            values={(c) => [
-              c.name,
-              c.parent == null ? null : name(c.parent),
-              c.parent == null ? null : c.directStake * 100,
-              c.authority.effectiveStake * 100,
-              accessLabel[c.authority.access],
-              c.listed ? "上場" : "非上場",
-              c.ceo,
-              c.employees,
-              c.lastSales,
-              c.lastNet,
-              c.cash,
-            ]}
-            row={(c) => [
-              link(c.id),
-              c.parent == null ? "—" : link(c.parent),
-              c.parent == null ? "—" : percentage(c.directStake),
-              percentage(c.authority.effectiveStake),
-              accessLabel[c.authority.access],
-              c.listed ? "上場" : "非上場",
-              c.ceo ?? "—",
-              c.employees ?? "—",
-              amount(c.lastSales),
-              amount(c.lastNet),
-              amount(c.cash),
-            ]}
-          />
-        </>
-      )}
-      {tab === 3 && <Reorganization />}
-      {tab === 2 && (
-        <>
-          <small>
-            支配関係以外の法人持分を保有者別に表示します。複数社の持分は合算せず、非上場・未公表の財務は表示しません。
-          </small>
-          <Directory
-            memoryKey="groupInvestments"
-            data={investments}
-            search={(v) =>
-              [name(v.holder), name(v.target), v.relationship].join(" ")
-            }
-            titles="保有企業 出資先 直接持分(%) 関係 上場区分 公表四半期売上(万円) 公表期末純資産(万円) 公表期末(通算週)"
-            values={(v) => [
-              name(v.holder),
-              name(v.target),
-              v.stake * 100,
-              v.relationship,
-              v.listed ? "上場" : "非上場",
-              v.report?.sales,
-              v.report?.equity,
-              v.report?.week,
-            ]}
-            row={(v) => [
-              link(v.holder),
-              link(v.target),
-              percentage(v.stake),
-              v.relationship,
-              v.listed ? "上場" : "非上場",
-              v.report ? money(v.report.sales) : "未公表",
-              v.report ? money(v.report.equity) : "未公表",
-              v.report?.week ?? "—",
-            ]}
-          />
-        </>
-      )}
+                c.listed ? "上場" : "非上場",
+                c.ceo,
+                c.employees,
+                c.lastSales,
+                c.lastNet,
+                c.cash,
+              ]}
+              row={(c) => [
+                link(c.id),
+                c.parent == null ? "—" : link(c.parent),
+                c.parent == null ? "—" : percentage(c.directStake),
+                percentage(c.authority.effectiveStake),
+                accessLabel[c.authority.access],
+                c.listed ? "上場" : "非上場",
+                c.ceo ?? "—",
+                c.employees ?? "—",
+                amount(c.lastSales),
+                amount(c.lastNet),
+                amount(c.cash),
+              ]}
+            />
+          </>
+        )}
+        {tab === 3 && <Reorganization />}
+        {tab === 2 && (
+          <>
+            <small>
+              支配関係以外の法人持分を保有者別に表示します。複数社の持分は合算せず、非上場・未公表の財務は表示しません。
+            </small>
+            <Directory
+              memoryKey="groupInvestments"
+              data={investments}
+              search={(v) =>
+                [name(v.holder), name(v.target), v.relationship].join(" ")
+              }
+              titles="保有企業 出資先 直接持分(%) 関係 上場区分 公表四半期売上(万円) 公表期末純資産(万円) 公表期末(通算週)"
+              values={(v) => [
+                name(v.holder),
+                name(v.target),
+                v.stake * 100,
+                v.relationship,
+                v.listed ? "上場" : "非上場",
+                v.report?.sales,
+                v.report?.equity,
+                v.report?.week,
+              ]}
+              row={(v) => [
+                link(v.holder),
+                link(v.target),
+                percentage(v.stake),
+                v.relationship,
+                v.listed ? "上場" : "非上場",
+                v.report ? money(v.report.sales) : "未公表",
+                v.report ? money(v.report.equity) : "未公表",
+                v.report?.week ?? "—",
+              ]}
+            />
+          </>
+        )}
+      </div>
     </Panel>
   );
 }

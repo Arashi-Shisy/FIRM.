@@ -6,7 +6,7 @@
     "test": "node --import tsx --test",
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
-    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node --import tsx tests/group.browser.js && node tests/slots.browser.js && node tests/desk.browser.js",
+    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node --import tsx tests/group.browser.js && node tests/slots.browser.js && node tests/desk.browser.js && node tests/viewport.browser.js",
     "test:strategies": "node --import tsx tests/strategies.sim.js",
     "test:world": "node --import tsx tests/world.sim.js",
     "test:scale": "node --import tsx tests/scale.browser.js",
@@ -14,7 +14,8 @@
     "test:browser:stocks": "node --import tsx tests/stocks.browser.js",
     "test:browser:group": "node --import tsx tests/group.browser.js",
     "test:browser:slots": "node tests/slots.browser.js",
-    "test:browser:desk": "node tests/desk.browser.js"
+    "test:browser:desk": "node tests/desk.browser.js",
+    "test:browser:viewport": "node tests/viewport.browser.js"
   },
   "keywords": [],
   "author": "",

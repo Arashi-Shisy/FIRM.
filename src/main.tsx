@@ -13,6 +13,9 @@ import { World } from "./features/World";
 import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import "./styles/desk.css";
+import "./styles/viewportWork.css";
+import "./styles/financeViewport.css";
+import "./styles/capitalViewport.css";
 import "./styles/orgCompact.css";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -342,7 +345,11 @@ function App() {
             <button onClick={() => go("bank")}>資金計画を確認</button>
           </p>
         )}
-        {screen(page)}
+        {[4, 5, 8].includes(page) ? (
+          <div className="viewportWork">{screen(page)}</div>
+        ) : (
+          screen(page)
+        )}
       </Page>
     );
   }

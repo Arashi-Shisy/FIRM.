@@ -1,0 +1,187 @@
+/* Corporate screens use the residual viewport; only the active data region scrolls. */
+.capitalViewport,
+.capitalViewport .pane:not([hidden]),
+.capitalMarket > section,
+.capitalList,
+.capitalList > section,
+.capitalGroup,
+.capitalGroup > section,
+.capitalCompany,
+.capitalCompanyBody,
+.capitalSecurity {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.capitalViewport {
+  gap: var(--s);
+}
+.capitalViewport [hidden] {
+  display: none !important;
+}
+.capitalViewport > .workspaceTabs,
+.capitalViewport .tabs,
+.capitalViewport .identity,
+.capitalViewport .directory,
+.capitalViewport h3,
+.capitalViewport .capitalCompanySummary {
+  flex: 0 0 auto;
+}
+.capitalViewport .tabs {
+  flex-wrap: wrap;
+}
+.capitalViewport
+  .capitalList
+  > :not(.scroll, .capitalList, section, .capitalBody) {
+  flex: 0 0 auto;
+}
+.capitalViewport .capitalList > .scroll,
+.capitalViewport .capitalList > section > .scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior-y: contain;
+}
+.capitalViewport .capitalList > section > :not(.scroll) {
+  flex: 0 0 auto;
+}
+.capitalViewport .capitalBody {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+}
+.capitalViewport .capitalPolicy > section {
+  min-height: 0;
+  overflow: auto;
+}
+.capitalMarketSummary,
+.capitalQuoteNote {
+  padding: var(--s);
+  margin: 0;
+  flex: 0 0 auto;
+  font-size: var(--label);
+}
+.capitalViewport .stockIndexChart {
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+.capitalViewport .stockIndexChart:has(details[open]) {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+.capitalViewport .stockIndexChart > .directory {
+  padding-block: calc(var(--s) / 2);
+}
+.capitalViewport .stockIndexChart details {
+  margin: 0 var(--s) calc(var(--s) / 2);
+}
+.capitalViewport .capitalSecurity {
+  gap: var(--s);
+}
+.capitalSecuritySummary {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.capitalSecuritySummary .scroll {
+  max-height: none !important;
+}
+.capitalSecuritySummary .scroll :is(td, th) {
+  padding-block: calc(var(--s) / 2);
+}
+.capitalViewport .capitalCompany {
+  gap: var(--s);
+}
+.capitalViewport .capitalCompanySummary {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--label);
+}
+.capitalViewport .capitalCompanyBody {
+  overflow: auto;
+  overscroll-behavior-y: contain;
+}
+.capitalViewport .capitalCompanyBody > .capitalList {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.capitalViewport .capitalCompanyBody > section:has(> .scroll) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.capitalViewport .capitalCompanyBody > section:has(> .scroll) > .scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+}
+.capitalViewport .capitalCompanyBody > section:has(> .scroll) > :not(.scroll) {
+  flex: 0 0 auto;
+}
+.capitalViewport .groupChart {
+  min-width: 0;
+}
+.capitalViewport .capitalGroupBody {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.capitalViewport .capitalGroupBody > .scroll {
+  min-height: 0;
+  max-height: none;
+}
+.capitalViewport .capitalGroupBody label {
+  flex: 0 0 auto;
+}
+@media (max-width: 980px), (max-height: 540px) {
+  .capitalViewport > .workspaceTabs,
+  .capitalViewport .capitalSecurityTabs,
+  .capitalViewport .capitalMarket > section > .tabs,
+  .capitalViewport .capitalGroup > section > .tabs,
+  .capitalViewport .capitalCompany > .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .capitalViewport .tabs > button {
+    flex: 0 0 auto;
+  }
+  .capitalViewport .capitalSecuritySummary .identity {
+    flex-wrap: nowrap;
+    gap: calc(var(--s) / 2);
+  }
+  .capitalViewport .capitalSecuritySummary .identity > .crest {
+    width: 30px;
+    height: 30px;
+  }
+  .capitalViewport .capitalSecuritySummary .identity strong {
+    font-size: var(--body);
+  }
+  .capitalViewport .capitalSecuritySummary .identity aside {
+    flex: 1 0 0;
+  }
+  .capitalViewport .capitalMarketSummary,
+  .capitalViewport .capitalQuoteNote {
+    padding: calc(var(--s) / 2) var(--s);
+  }
+}
+
+/* Keep the group graph controls visible while scrolling individual branches. */
+.capitalViewport .capitalGroupBody > .groupChart {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.capitalViewport .groupChart > .groupTreeRoot {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}

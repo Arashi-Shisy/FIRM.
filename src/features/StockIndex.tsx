@@ -9,7 +9,13 @@ import {
   spanLabel,
 } from "../engine/history";
 
-export function StockIndexChart() {
+export function StockIndexChart({
+  expanded,
+  onExpand,
+}: {
+  expanded?: boolean;
+  onExpand?: (value: boolean) => void;
+}) {
   const { g } = useGame();
   const [range, set] = useView("stockIndexRange", 13),
     [end, setEnd] = useView<number | undefined>("stockIndexEnd", undefined);
@@ -60,7 +66,10 @@ export function StockIndexChart() {
           <small>指数は次回の実測週末から記録します。</small>
         )}
       </div>
-      <details>
+      <details
+        open={expanded}
+        onToggle={(e) => onExpand?.(e.currentTarget.open)}
+      >
         <summary>指数チャート・期間選択</summary>
         <article>
           <small>

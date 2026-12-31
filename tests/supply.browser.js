@@ -701,6 +701,7 @@ try {
     .first()
     .waitFor();
   await click("販売・取引");
+  await click("取引履歴");
   await click("社長室");
   await click("企業・IPO");
   await p.getByText(name + "　取引履歴", { exact: false }).waitFor();
