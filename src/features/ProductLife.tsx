@@ -4,6 +4,13 @@ import { ProductIcon } from "../components/Visual";
 import { PersonLink } from "./Personnel";
 import { CompanyLink } from "./Connections";
 import { Periods } from "../components/Periods";
+import {
+  historyBounds,
+  historyGroups,
+  historySpan,
+  historyWindow,
+  spanLabel,
+} from "../engine/history";
 import { productPeriod } from "../engine/lifecycle";
 import { useState, type ReactNode } from "react";
 import { Chart, Table, useGame, money, Rating } from "../components/ui";
@@ -234,6 +241,7 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
   const data = own ? l : l.published;
   const rows = own ? l.rows : l.rows.filter((r) => r[0] <= cutoff(g.week));
   const [period, change] = useState(13);
+  const [end, setEnd] = useState<number>();
   const weekly = index >= 6 ? l.rows : rows;
   const quarters = (l.quarters ?? []).filter(
     (r) => own || index >= 6 || r[0] <= cutoff(g.week),
@@ -241,9 +249,21 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
   const current = weekly.filter(
     (r) => r[0] > (quarters.at(-1)?.[0] ?? -Infinity),
   );
-  const history = period
-    ? weekly.slice(-period)
-    : [...quarters, ...(current.length ? [productPeriod(current)] : [])];
+  const long = [
+    ...quarters,
+    ...historyGroups(current, (r) => r[0], 13).map(productPeriod),
+  ];
+  const latest = weekly.at(-1)?.[0] ?? long.at(-1)?.[0] ?? g.week;
+  const first = Math.min(weekly[0]?.[0] ?? latest, long[0]?.[0] ?? latest);
+  const bounds = historyBounds(period, first, latest, end);
+  const span = historySpan(period, bounds, weekly[0]?.[0] ?? Infinity);
+  const records =
+    span === 1
+      ? weekly
+      : span === 13
+        ? long
+        : historyGroups(long, (r) => r[0], 52).map(productPeriod);
+  const history = historyWindow(records, (r) => r[0], bounds);
   const values = history.filter((r) => r[index] != null);
   const last = history.at(-1);
   const toValue = (r: Row) => (index === 7 ? -r[index]! : r[index]!);
@@ -283,7 +303,16 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
       <h3>
         {metrics[index]}　{display(last?.[index], index)}
       </h3>
-      <Periods value={period} onChange={change} weeks={[13, 52, 104]} />
+      <Periods
+        value={period}
+        onChange={change}
+        first={first}
+        last={latest}
+        end={end}
+        onEnd={setEnd}
+        grain={spanLabel(span)}
+        longLabel={latest - first + 1 > 260 ? "全期間・年度" : "全期間・四半期"}
+      />
       {values.length > 1 ? (
         <Chart
           data={values.map(toValue)}
@@ -298,12 +327,12 @@ function Results({ life: l, own }: { life: Life; own: boolean }) {
         <p>記録が2期分揃うと推移を表示します。</p>
       )}
       <small>
-        在庫は時点残高、順位は最高順位。販売は法人向け卸売と消費者向け店頭販売の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。—は未集計・非公開または対象外。四半期は数量・金額を合計し、在庫は期末、シェアは週平均、順位は期間最高位を表示。
+        在庫は時点残高、順位は最高順位。販売は法人向け卸売と消費者向け店頭販売の合計。シェア・順位は消費者への販売数で集計。累計シェアは集計期間全体の販売数比。—は未集計・非公開または対象外。四半期・年度は数量・金額を合計し、在庫は期末、順位は期間最高位を表示。四半期シェアは週平均、年度シェアは保存された四半期値の平均（加重シェアではない）。
       </small>
       <Directory
         limit={6}
         data={history.slice().reverse()}
-        titles={(period ? "対象週 " : "集計末週 ") + metrics[index]}
+        titles={(span === 1 ? "対象週 " : "集計末週 ") + metrics[index]}
         search={(r) => date(r[0])}
         row={(r) => [date(r[0]), display(r[index], index)]}
       />

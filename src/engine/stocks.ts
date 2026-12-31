@@ -181,9 +181,11 @@ export function addCandle(history: Candle[], next: Candle, span = 13) {
   last.close = next.close;
   last.volume += next.volume;
 }
-export function longCandles(x: Stock) {
+export function longCandles(
+  x: Stock,
+  span = (x.archive?.length ?? 0) > 92 ? 52 : 13,
+) {
   const result: Candle[] = [];
-  const span = (x.archive?.length ?? 0) > 92 ? 52 : 13;
   for (const bar of [...(x.archive ?? []), ...x.bars])
     addCandle(result, bar, span);
   return result;

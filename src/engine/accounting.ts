@@ -249,7 +249,7 @@ function append(
     last[A.Count + 1] = week;
   }
 }
-export function closeBook(b: Book, week: number) {
+export function closeBook(b: Book, week: number, weeklyLimit = 104) {
   for (const lot of b.equipment) {
     if (!lot[1]) continue;
     const s = lot[2];
@@ -264,10 +264,10 @@ export function closeBook(b: Book, week: number) {
   b.equipment = b.equipment.filter((x) => x[1] > 0 || !!x[2]);
   const tax = Math.max(0, Math.floor(earnings(b.delta).ordinary * 0.2));
   post(b, A.Tax, A.Cash, tax);
-  return finish(b, week);
+  return finish(b, week, weeklyLimit);
 }
 // A failed company still clears the final week's credit trades. No new operating expenses.
-export function windDown(b: Book, week: number) {
+export function windDown(b: Book, week: number, weeklyLimit = 104) {
   if (
     b.failed == null ||
     b.failed >= week ||
@@ -275,16 +275,16 @@ export function windDown(b: Book, week: number) {
   )
     return;
   settle(b);
-  finish(b, week);
+  finish(b, week, weeklyLimit);
 }
-function finish(b: Book, week: number) {
+function finish(b: Book, week: number, weeklyLimit: number) {
   const short = -b.balance[A.Cash];
   if (short > 0) {
     post(b, A.Cash, A.Unpaid, short);
     b.failed ??= week;
   }
   const result = earnings(b.delta);
-  append(b.weeks, b.delta, week, 1, 104);
+  append(b.weeks, b.delta, week, 1, weeklyLimit);
   append(b.quarters, b.delta, week, 13, Infinity);
   b.balance[A.Retained] += b.delta[A.Dividend] - result.net;
   b.balance.fill(0, A.Sales, A.Securities);
@@ -360,6 +360,19 @@ export function statements(b: Book, span: Period, current?: number) {
     };
   });
   return reports;
+}
+// Read historical charts from finalized entries only, without altering the
+// current open week's ledger or discarding earlier closed weeks in its quarter.
+export function closedStatements(b: Book, span: Period) {
+  if (!b.delta.some(Boolean)) return statements(b, span);
+  return statements(
+    {
+      ...b,
+      balance: b.balance.map((v, i) => v - (b.delta[i] ?? 0)),
+      delta: zeros(),
+    },
+    span,
+  );
 }
 export type Statement = ReturnType<typeof statements>[number];
 const ratio = (a: number, b: number, k = 100) => (b > 0 ? (a * k) / b : null);

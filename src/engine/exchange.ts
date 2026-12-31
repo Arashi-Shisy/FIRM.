@@ -1,4 +1,5 @@
 import { activity } from "./workforce";
+import { MARKET_WEEKS, historyGroups, type HistorySpan } from "./history";
 import { operatingCost, recordUse, retail } from "./facilities";
 import { awareness, fame } from "./publicity";
 import { relationKey } from "./indexes";
@@ -766,7 +767,7 @@ export function clearMarkets(
         }
       }
     }
-    m.history = [...(previous?.history ?? []), m.average].slice(-52);
+    m.history = [...(previous?.history ?? []), m.average].slice(-MARKET_WEEKS);
     m.closes = previous?.closes ?? [];
     m.quantities = previous?.quantities;
     m.quarterVolumes = previous?.quarterVolumes;
@@ -811,7 +812,7 @@ export function clearMarkets(
         tech: 60,
         products: [],
         preference: [],
-        history: [...(prev?.history ?? []), average].slice(-52),
+        history: [...(prev?.history ?? []), average].slice(-MARKET_WEEKS),
         closes: prev?.closes ?? [],
         quantities: prev?.quantities,
         quarterVolumes: prev?.quarterVolumes,
@@ -821,7 +822,7 @@ export function clearMarkets(
     if (!p.own) {
       const recent = (market.quantities ??= []);
       recent.push([week, market.demand, market.supply]);
-      if (recent.length > 52) recent.shift();
+      if (recent.length > MARKET_WEEKS) recent.shift();
       if (week % 13 === 0) {
         market.closes!.push([week, market.average]);
         const rows = recent.slice(-13);
@@ -881,4 +882,39 @@ export function clearMarkets(
         }
       }
   }
+}
+
+// Display-only market history, using recorded quarter totals and closing prices.
+export function marketHistory(
+  m: Market | undefined,
+  metric: number,
+  span: HistorySpan,
+  lastWeek: number,
+) {
+  if (!m) return [];
+  if (span === 1) {
+    if (metric)
+      return (m.quantities ?? []).map((r) => ({
+        week: r[0],
+        value: r[metric as 1 | 2],
+      }));
+    const end = m.quantities?.at(-1)?.[0] ?? lastWeek;
+    return m.history.map((value, i) => ({
+      week: end - m.history.length + i + 1,
+      value,
+    }));
+  }
+  const rows = metric
+    ? (m.quarterVolumes ?? []).map((r) => ({
+        week: r[0],
+        value: r[metric as 1 | 2],
+      }))
+    : (m.closes ?? []).map((r) => ({ week: r[0], value: r[1] }));
+  if (span === 13) return rows;
+  return historyGroups(rows, (r) => r.week, 52).map((group) => ({
+    week: group.at(-1)!.week,
+    value: metric
+      ? group.reduce((sum, r) => sum + r.value, 0)
+      : group.at(-1)!.value,
+  }));
 }

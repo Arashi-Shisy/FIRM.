@@ -7,3 +7,5 @@
 - [世界の生成・長期シミュレーション・保存・画面計測](WORLD_SIMULATION.md)
 
 - [設備維持費の調整](FACILITY_MAINTENANCE.md)
+
+- [長期履歴の検証](LONG_HISTORY.md)

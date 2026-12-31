@@ -3,7 +3,14 @@ import { managerOf } from "../engine/economy";
 import { fame } from "../engine/publicity";
 import { finished } from "../engine/publicity";
 import { Periods } from "../components/Periods";
-import { statements } from "../engine/accounting";
+import {
+  historyBounds,
+  historySpan,
+  historyWindow,
+  spanLabel,
+} from "../engine/history";
+import { A } from "../engine/accounting";
+import { closedStatements } from "../engine/accounting";
 import { longCandles, yen } from "../engine/stocks";
 import { useState } from "react";
 import { Chart, Panel, useGame, money } from "../components/ui";
@@ -31,23 +38,51 @@ export function Overview() {
   const { g, go, open } = useGame();
   const [series, set] = useState(2);
   const [period, setPeriod] = useState(13);
-  const rows =
-    period || !g.book
-      ? g.history.slice(-period).filter((r) => series !== 1 || r.accrual)
-      : statements(g.book, 13, g.week)
-          .reverse()
-          .map((r) => ({
-            week: r.last,
-            sales: r.sales,
-            net: r.net,
-            cash: r.end[0],
-          }));
+  const [end, setEnd] = useState<number>();
   const stock = g.economy.exchange!.at(-1)!;
-  const bars = period ? stock.bars.slice(-period) : longCandles(stock);
-  const data =
-    series === 3
-      ? bars.map((b) => yen(stock, b.close))
-      : rows.map((r) => [r.sales, r.net, r.cash][series]);
+  const isStock = series === 3;
+  const first = isStock
+    ? (stock.archive?.[0]?.week ?? stock.bars[0]?.week ?? g.week)
+    : (g.book?.quarters[0]?.[A.Count] ?? g.history[0]?.week ?? g.week);
+  const last = isStock
+    ? (stock.bars.at(-1)?.week ?? g.week)
+    : (g.book?.weeks.at(-1)?.[A.Count + 1] ?? g.history.at(-1)?.week ?? g.week);
+  const bounds = historyBounds(period, first, last, end);
+  const weeklyFirst = isStock
+    ? (stock.bars[0]?.week ?? Infinity)
+    : (g.book?.weeks[0]?.[A.Count] ?? g.history[0]?.week ?? Infinity);
+  const span =
+    !g.book && !isStock ? 1 : historySpan(period, bounds, weeklyFirst);
+  const rows = isStock
+    ? []
+    : g.book
+      ? historyWindow(
+          closedStatements(g.book, span)
+            .reverse()
+            .map((r) => ({
+              week: r.last,
+              sales: r.sales,
+              net: r.net,
+              cash: r.end[A.Cash],
+            })),
+          (r) => r.week,
+          bounds,
+        )
+      : historyWindow(
+          g.history.filter((r) => series !== 1 || r.accrual),
+          (r) => r.week,
+          bounds,
+        );
+  const bars = isStock
+    ? historyWindow(
+        span === 1 ? stock.bars : longCandles(stock, span),
+        (b) => b.week,
+        bounds,
+      )
+    : [];
+  const data = isStock
+    ? bars.map((b) => yen(stock, b.close))
+    : rows.map((r) => [r.sales, r.net, r.cash][series]);
   const counts = [0, 0, 0];
   for (const u of g.units) counts[state(u)]++;
   const changes = g.history.at(-1)?.log.filter(important) ?? [];
@@ -67,15 +102,18 @@ export function Overview() {
       >
         <div className="tabs">
           {[
-            period || !g.book ? "週次売上高(万円/週)" : "四半期売上高(万円)",
-            period || !g.book ? "純利益(万円/週)" : "四半期純利益(万円)",
+            spanLabel(span) + "売上高(万円)",
+            spanLabel(span) + "純利益(万円)",
             "期末現預金(万円)",
             ...(g.economy.listed ? ["株価（円/株）"] : []),
           ].map((s, i) => (
             <button
               key={i}
               className={series === i ? "on" : ""}
-              onClick={() => set(i)}
+              onClick={() => {
+                set(i);
+                setEnd(undefined);
+              }}
             >
               {s}
             </button>
@@ -84,11 +122,12 @@ export function Overview() {
         <Periods
           value={period}
           onChange={setPeriod}
-          longLabel={
-            series === 3 && (stock.archive?.length ?? 0) > 92
-              ? "全期間・年足"
-              : "全期間・四半期"
-          }
+          first={first}
+          last={last}
+          end={end}
+          onEnd={setEnd}
+          grain={spanLabel(span)}
+          longLabel={last - first + 1 > 260 ? "全期間・年度" : "全期間・四半期"}
         />
         {data.length > 1 ? (
           <Chart

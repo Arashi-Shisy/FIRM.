@@ -3,6 +3,13 @@ import { Hint } from "./Guide";
 import { createPortal } from "react-dom";
 import { CompanyLink } from "./Connections";
 import { Periods } from "../components/Periods";
+import {
+  historyBounds,
+  historySpan,
+  historyWindow,
+  spanLabel,
+} from "../engine/history";
+import { marketHistory } from "../engine/exchange";
 import { calendar } from "../engine/economy";
 import { byProduct, itemAt } from "../engine/lifecycle";
 import { ProductDetails } from "./ProductDetails";
@@ -38,12 +45,22 @@ export function ProductMarkets({
   const m = g.economy.markets[id];
   const [period, change] = useState(13);
   const [metric, plot] = useState(0);
-  const closes = metric ? (m?.quarterVolumes ?? []) : (m?.closes ?? []);
-  const prices = period
-    ? metric
-      ? (m?.quantities ?? []).slice(-period).map((r) => r[metric])
-      : (m?.history.slice(-period) ?? [])
-    : closes.map((r) => r[metric || 1]!);
+  const [end, setEnd] = useState<number>();
+  const latest = g.week - 1;
+  const weekly = marketHistory(m, metric, 1, latest);
+  const quarterly = marketHistory(m, metric, 13, latest);
+  const first = Math.min(
+    weekly[0]?.week ?? latest,
+    quarterly[0]?.week ?? latest,
+  );
+  const bounds = historyBounds(period, first, latest, end);
+  const span = historySpan(period, bounds, weekly[0]?.week ?? Infinity);
+  const chartRows = historyWindow(
+    marketHistory(m, metric, span, latest),
+    (r) => r.week,
+    bounds,
+  );
+  const prices = chartRows.map((r) => r.value);
   const sold = m?.products.reduce((sum, p) => sum + p.sold, 0) ?? 0;
   const ranked = byProduct(m?.products ?? []).sort((a, b) => b.sold - a.sold);
   const maker = (p: Product) =>
@@ -60,7 +77,8 @@ export function ProductMarkets({
         (t) => t.week === g.week - 1 && t.item === id && t.amount,
       )
     : sold > 0;
-  const volumeUnit = period ? "個/週" : "個/四半期";
+  const volumeUnit =
+    span === 1 ? "個/週" : span === 13 ? "個/四半期" : "個/年度";
   const leaders = ranked.slice(0, 4);
   return (
     <Panel title="市場分析　｜　前週の成約実績">
@@ -175,8 +193,9 @@ export function ProductMarkets({
                   {" "}
                   <div className="tabs">
                     {[
-                      (period ? "平均成約単価" : "四半期末平均成約単価") +
-                        "（万円/個）",
+                      (span === 1
+                        ? "平均成約単価"
+                        : spanLabel(span) + "末平均成約単価") + "（万円/個）",
                       "需要（" + volumeUnit + "）",
                       "供給（" + volumeUnit + "）",
                     ].map((label, i) => (
@@ -192,19 +211,30 @@ export function ProductMarkets({
                   <Periods
                     value={period}
                     onChange={change}
-                    longLabel={metric ? "全期間・四半期計" : "全期間・期末価格"}
+                    first={first}
+                    last={latest}
+                    end={end}
+                    onEnd={setEnd}
+                    grain={spanLabel(span)}
+                    longLabel={
+                      latest - first + 1 > 260
+                        ? "全期間・年度"
+                        : "全期間・四半期"
+                    }
                   />
                   {prices.length > 1 ? (
                     <Chart
                       data={prices}
-                      labels={
-                        period
-                          ? [prices.length + "週前", "前週"]
-                          : [
-                              calendar(closes[0][0]),
-                              calendar(closes.at(-1)![0]),
-                            ]
-                      }
+                      labels={[
+                        calendar(chartRows[0].week) +
+                          "・通算" +
+                          chartRows[0].week +
+                          "週",
+                        calendar(chartRows.at(-1)!.week) +
+                          "・通算" +
+                          chartRows.at(-1)!.week +
+                          "週",
+                      ]}
                     />
                   ) : (
                     <article>

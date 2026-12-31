@@ -1,3 +1,4 @@
+import { migratePublicityHistory } from "./publicity";
 import { isTrade } from "./types";
 import { propose, respond, type Response, type Terms, live } from "./contracts";
 import {
@@ -574,6 +575,7 @@ export function restore(value: unknown): Game {
     loaded.book ??= playerBook(loaded);
     fitOpening(loaded);
     migrateFacilityFees(loaded.book);
+    migratePublicityHistory(loaded.publicity);
     return loaded;
   }
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
@@ -638,6 +640,7 @@ export function restore(value: unknown): Game {
     if (legacy || f.book.equipment.some((x) => !x[2]))
       fitOpening(firmState(g, i));
   migrateFacilityFees(g.book);
+  migratePublicityHistory(g.publicity);
   for (const f of g.economy.firms) migrateFacilityFees(f.book);
   migrateLife(g);
   migratePlans(g.units);

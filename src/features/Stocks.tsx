@@ -4,6 +4,13 @@ import { gameDate } from "./display";
 import { Crest, Delta } from "../components/Visual";
 import { longCandles, shares, sharePrice, yen } from "../engine/stocks";
 import { useState } from "react";
+import { Periods } from "../components/Periods";
+import {
+  historyBounds,
+  historySpan,
+  historyWindow,
+  spanLabel,
+} from "../engine/history";
 import { Panel, Table, Modal, useGame, money } from "../components/ui";
 import { Directory } from "../components/Directory";
 import { equity, assets, playerBook } from "../engine/accounting";
@@ -213,11 +220,44 @@ export function Order({
 
 export function Candles({ x }: { x: Stock }) {
   const { g } = useGame();
-  const [span, set] = useState(13),
+  const [range, set] = useState(13),
+    [end, setEnd] = useState<number>(),
     [selected, pick] = useState<number>();
-  const bars = span ? x.bars.slice(-span) : longCandles(x),
+  const latest = x.bars.at(-1)?.week ?? g.week;
+  const first = x.archive?.[0]?.week ?? x.bars[0]?.week ?? latest;
+  const bounds = historyBounds(range, first, latest, end);
+  const span = historySpan(range, bounds, x.bars[0]?.week ?? Infinity);
+  const bars = historyWindow(
+      span === 1 ? x.bars : longCandles(x, span),
+      (r) => r.week,
+      bounds,
+    ),
     last = bars.find((r) => r.week === selected) ?? bars.at(-1);
-  if (!last) return <article>約定後にチャートを表示します。</article>;
+  const controls = (
+    <Periods
+      value={range}
+      onChange={(n) => {
+        set(n);
+        pick(undefined);
+      }}
+      first={first}
+      last={latest}
+      end={end}
+      onEnd={(n) => {
+        setEnd(n);
+        pick(undefined);
+      }}
+      grain={spanLabel(span)}
+      longLabel={latest - first + 1 > 260 ? "全期間・年足" : "全期間・四半期足"}
+    />
+  );
+  if (!last)
+    return (
+      <>
+        {controls}
+        <article>選択した期間に記録がありません。</article>
+      </>
+    );
   const max = Math.max(...bars.map((r) => r.high)),
     min = Math.min(...bars.map((r) => r.low)),
     volume = Math.max(1, ...bars.map((r) => r.volume));
@@ -226,28 +266,16 @@ export function Candles({ x }: { x: Stock }) {
     w = 534 / bars.length;
   return (
     <>
-      <div className="tabs">
-        {[13, 26, 52, 104, 0].map((n) => (
-          <button
-            key={n}
-            className={n === span ? "on" : ""}
-            onClick={() => {
-              set(n);
-              pick(undefined);
-            }}
-          >
-            {n
-              ? n + "週"
-              : (x.archive?.length ?? 0) > 92
-                ? "全期間・年足"
-                : "全期間・四半期足"}
-          </button>
-        ))}
-      </div>
+      {controls}
       <article className="candles">
         <div>
           {weekName(last.week)}
-          {last.week === g.week ? "・今週途中" : "・確定"}　
+          {span === 1
+            ? last.week === g.week
+              ? "・今週途中"
+              : "・確定"
+            : "・集計末週"}
+          　
           {last.volume
             ? "始 " +
               sharePrice(x, last.open) +

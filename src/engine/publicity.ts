@@ -1,5 +1,11 @@
 import { A, earnings, playerPost } from "./accounting";
 import { skill } from "./catalog";
+import {
+  PUBLICITY_WEEKS,
+  historyGroups,
+  periodStart,
+  type HistorySpan,
+} from "./history";
 import type { Company } from "./business";
 import type { Game, Task, Item } from "./types";
 import { available } from "./lifecycle";
@@ -15,10 +21,21 @@ export type Campaign = {
   lastRun?: number;
 };
 type Media = Extract<Task, { role: 5 }>;
+export type PublicityWeek = [number, number, number, number, number];
+export type PublicityPeriod = {
+  first: number;
+  last: number;
+  weeks: number;
+  spent: number;
+  fame: number;
+  brand: number;
+  sales: number;
+};
 export type Publicity = {
   fame: number;
   released?: Record<string, number>;
-  history?: [number, number, number, number, number][];
+  history?: PublicityWeek[];
+  quarters?: PublicityPeriod[];
   campaigns?: {
     week: number;
     label: string;
@@ -201,12 +218,62 @@ export function runMedia(all: Company[]) {
   for (const action of actions) action();
   for (const announce of announcements) announce();
 }
+function publicityPeriod(rows: PublicityWeek[]): PublicityPeriod {
+  const end = rows.at(-1)!;
+  return {
+    first: rows[0][0],
+    last: end[0],
+    weeks: rows.length,
+    spent: rows.reduce((sum, r) => sum + r[1], 0),
+    fame: end[2],
+    brand: end[3],
+    sales: rows.reduce((sum, r) => sum + r[4], 0),
+  };
+}
+export function migratePublicityHistory(pr?: Publicity) {
+  if (!pr?.history?.length || pr.quarters) return;
+  pr.quarters = historyGroups(pr.history ?? [], (r) => r[0], 13).map(
+    publicityPeriod,
+  );
+}
+export function publicityHistory(
+  pr: Publicity | undefined,
+  span: HistorySpan,
+): PublicityPeriod[] {
+  if (!pr) return [];
+  if (span === 1) return (pr.history ?? []).map((r) => publicityPeriod([r]));
+  const quarters =
+    pr.quarters ??
+    historyGroups(pr.history ?? [], (r) => r[0], 13).map(publicityPeriod);
+  if (span === 13) return quarters;
+  return historyGroups(quarters, (r) => r.last, 52).map((group) => {
+    const end = group.at(-1)!;
+    return {
+      first: group[0].first,
+      last: end.last,
+      weeks: group.reduce((sum, r) => sum + r.weeks, 0),
+      spent: group.reduce((sum, r) => sum + r.spent, 0),
+      fame: end.fame,
+      brand: end.brand,
+      sales: group.reduce((sum, r) => sum + r.sales, 0),
+    };
+  });
+}
 export function results(g: Game, sales: number, ads: number, player: boolean) {
   const pr = profile(g);
   if (player) {
     const history = (pr.history ??= []);
+    migratePublicityHistory(pr);
     history.push([g.week, ads, Math.round(pr.fame), g.brand, sales]);
-    if (history.length > 52) history.shift();
+    const start = periodStart(g.week, 13);
+    const row = publicityPeriod(
+      history.filter((r) => r[0] >= start && r[0] <= g.week),
+    );
+    const quarters = (pr.quarters ??= []);
+    if (quarters.length && periodStart(quarters.at(-1)!.last, 13) === start)
+      quarters[quarters.length - 1] = row;
+    else quarters.push(row);
+    if (history.length > PUBLICITY_WEEKS) history.shift();
   }
   for (const u of g.units) {
     const t = u.task;

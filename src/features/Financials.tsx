@@ -1,3 +1,5 @@
+import { Periods } from "../components/Periods";
+import { historyBounds, historyWindow, spanLabel } from "../engine/history";
 import { AssetLedger } from "./TradeAssets";
 import { gameDate } from "./display";
 import { useView } from "../components/navigation";
@@ -105,7 +107,7 @@ const format = (n?: number | null) =>
     : (n || 0).toLocaleString("ja-JP", { maximumFractionDigits: 2 });
 export function Financials({ company = -1 }: { company?: number }) {
   const { g } = useGame();
-  const [full, expand] = useState(false);
+  const [range, setRange] = useState(company < 0 ? 13 : 104);
   const [span, setSpan] = useView<Period>(
       company < 0 ? "span" : undefined,
       company < 0 ? 1 : 13,
@@ -152,9 +154,14 @@ export function Financials({ company = -1 }: { company?: number }) {
   const candidates = [-1, ...g.companies.map((_, i) => i)].filter(
     (i) => i !== company && name(i).includes(query.trim()),
   );
-  const trendData = series
-    .slice(index, full ? undefined : index + 13)
-    .map((x, i) => ({ r: x, v: lines(x, tab, series[index + i + 1])[field] }));
+  const first = series.at(-1)!.last,
+    latest = series[0].last;
+  const bounds = historyBounds(range, first, r.last, r.last);
+  const trendData = historyWindow(
+    series.slice(index),
+    (x) => x.last,
+    bounds,
+  ).map((x, i) => ({ r: x, v: lines(x, tab, series[index + i + 1])[field] }));
   const missing = trendData.findIndex((p) => p.v == null);
   const points = trendData
     .slice(0, missing < 0 ? trendData.length : missing)
@@ -187,7 +194,9 @@ export function Financials({ company = -1 }: { company?: number }) {
           value={span}
           onChange={(e) => {
             setSpan(+e.target.value as Period);
-            if (+e.target.value === 1) expand(false);
+            setRange(
+              +e.target.value === 1 ? 13 : +e.target.value === 13 ? 104 : 520,
+            );
             pick(undefined);
           }}
         >
@@ -278,25 +287,35 @@ export function Financials({ company = -1 }: { company?: number }) {
         <div>
           <h3>
             {field}　{format(current[field])}
-            <button
-              type="button"
-              onClick={() => {
-                if (!full && span === 1) {
-                  setSpan(13);
-                  pick(undefined);
-                }
-                expand(!full);
-              }}
-            >
-              {full ? "直近13期へ" : "全期間・四半期表示へ"}
-            </button>
           </h3>
+          <Periods
+            value={range}
+            onChange={setRange}
+            first={first}
+            last={latest}
+            end={r.last}
+            onEnd={(end) =>
+              pick(
+                end == null
+                  ? undefined
+                  : (series.find((x) => x.last <= end)?.first ??
+                      series.at(-1)!.first),
+              )
+            }
+            grain={spanLabel(span)}
+            longLabel={"全期間・" + spanLabel(span)}
+          />
+          <small>
+            週次の保存範囲より前は、四半期・年度を選択してください。
+          </small>
           {points.length > 1 && points.every((p) => p.v != null) ? (
             <Chart
               data={points.map((p) => p.v!)}
               labels={[
                 periodName(points[0].r, span) + "　" + format(points[0].v),
-                periodName(r, span) + "　" + format(current[field]),
+                periodName(points.at(-1)!.r, span) +
+                  "　" +
+                  format(points.at(-1)!.v),
               ]}
             />
           ) : (

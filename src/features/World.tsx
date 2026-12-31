@@ -1,3 +1,11 @@
+import { Periods } from "../components/Periods";
+import {
+  historyBounds,
+  historySpan,
+  historyWindow,
+  historyGroups,
+  spanLabel,
+} from "../engine/history";
 import { gameDate } from "./display";
 import { Assets } from "./Investments";
 import { useView } from "../components/navigation";
@@ -66,21 +74,38 @@ export function World() {
   );
   const value = positions.reduce((n, { x, h }) => n + x.price * h.qty, 0),
     cost = positions.reduce((n, { h }) => n + h.cost, 0);
-  const [full, expand] = useState(false);
-  const series = f
-    ? statements(f.book, 13, g.week)
-        .filter((r) => r.last <= cutoff(g.week))
-        .slice(0, full ? undefined : 8)
-        .reverse()
-    : [];
+  const [range, setRange] = useState(104),
+    [end, setEnd] = useState<number>();
   const [pane, view] = useView("pane", 0);
   const [part, detail] = useView("part", 0);
+  const quarters =
+    f && pane === 3 && part === 1
+      ? statements(f.book, 13, g.week)
+          .filter((r) => r.last <= cutoff(g.week))
+          .reverse()
+      : [];
+  const latest = quarters.at(-1)?.last ?? cutoff(g.week);
+  const first = quarters[0]?.last ?? latest;
+  const bounds = historyBounds(range, first, latest, end);
+  const span = historySpan(range, bounds, Infinity);
+  const series = historyWindow(
+    span === 52
+      ? historyGroups(quarters, (r) => r.last, 52).map((group) => ({
+          last: group.at(-1)!.last,
+          sales: group.reduce((sum, r) => sum + r.sales, 0),
+          net: group.reduce((sum, r) => sum + r.net, 0),
+        }))
+      : quarters.map((r) => ({ last: r.last, sales: r.sales, net: r.net })),
+    (r) => r.last,
+    bounds,
+  );
   const through = cutoff(g.week);
   const choose = (i: number) => (
     <button
       className={i === id ? "on" : ""}
       onClick={() => {
         set(i);
+        setEnd(undefined);
         view(2);
       }}
     >
@@ -408,20 +433,30 @@ export function World() {
           {part === 1 && (
             <>
               {series.length < 2 && (
-                <p>公表済みの四半期が2期揃うと推移を表示します。</p>
+                <p>選択した期間に公表済みの記録が2期揃うと推移を表示します。</p>
               )}
-              {series.length > 1 && (
-                <button onClick={() => expand(!full)}>
-                  {full ? "直近8四半期" : "公表業績・全期間"}
-                </button>
-              )}
+              <Periods
+                value={range}
+                onChange={setRange}
+                first={first}
+                last={latest}
+                end={end}
+                onEnd={setEnd}
+                grain={spanLabel(span)}
+                longLabel={
+                  latest - first + 1 > 260 ? "全期間・年度" : "全期間・四半期"
+                }
+              />
               {series.length > 1 && (
                 <div className="grid">
                   {(["sales", "net"] as const).map((k, i) => (
                     <Panel
                       key={k}
                       title={
-                        "公表済み四半期" + (i ? "純利益" : "売上") + "（万円）"
+                        "公表済み" +
+                        spanLabel(span) +
+                        (i ? "純利益" : "売上") +
+                        "（万円）"
                       }
                     >
                       <Chart

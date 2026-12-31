@@ -107,7 +107,7 @@ test("仕入れ交渉は営業能力と需給に応じて変動し、履歴は�
   assert.ok(negotiate(g, t).price < scarce);
   for (let i = 0; i < 110; i++) advance(g);
   assert.equal(g.history.length, 104);
-  assert.equal(g.economy.markets[item].history.length, 52);
+  assert.equal(g.economy.markets[item].history.length, 104);
   assert.ok(g.economy.trades.every((t) => t.week >= g.week - 13));
 });
 test("圧縮クラウド保存と従来のJSONを同じ状態に復元する", async () => {

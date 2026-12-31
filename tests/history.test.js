@@ -29,7 +29,7 @@ test("週足の保存範囲をまたいでも四半期足・出来高・需給�
     (p) => p.own,
   ).life;
   const original = structuredClone(life.quarters[0]);
-  for (let i = 0; i < 110; i++) advance(g);
+  for (let i = 0; i < 270; i++) advance(g);
   assert.equal(stock.bars.length, 104);
   assert.ok(stock.archive.length);
   assert.equal(longCandles(stock)[0].week, first + 12);
@@ -39,8 +39,18 @@ test("週足の保存範囲をまたいでも四半期足・出来高・需給�
   const saved = restore(JSON.parse(JSON.stringify(g)));
   const market = saved.economy.markets[0];
   assert.deepEqual(market.closes[0], start);
-  assert.equal(market.quarterVolumes.at(-1)[0], 104);
-  assert.equal(market.quantities.length, 52);
+  assert.equal(market.quarterVolumes.at(-1)[0], 260);
+  assert.equal(market.quantities.length, 104);
+  assert.equal(saved.book.weeks.length, 260);
+  assert.ok(
+    saved.economy.firms.every(
+      (f) => f.book.weeks.length <= 104 && f.history.length <= 52,
+    ),
+  );
+  assert.equal(saved.history.length, 104);
+  assert.equal(saved.publicity.history.length, 104);
+  assert.equal(saved.publicity.quarters[0].first, 1);
+  assert.equal(saved.publicity.quarters.at(-1).last, 270);
   assert.deepEqual(longCandles(saved.economy.exchange[0]), longCandles(stock));
   assert.ok(
     saved.economy.profiles.some(

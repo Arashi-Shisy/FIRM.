@@ -1,6 +1,14 @@
-import { Panel, Table, useGame, money } from "../components/ui";
+import { Panel, Chart, useGame, money } from "../components/ui";
 import { Directory } from "../components/Directory";
-import { fame } from "../engine/publicity";
+import { fame, publicityHistory } from "../engine/publicity";
+import { useState } from "react";
+import { Periods } from "../components/Periods";
+import {
+  historyBounds,
+  historySpan,
+  historyWindow,
+  spanLabel,
+} from "../engine/history";
 import type { Game } from "../engine";
 
 export function Assets({
@@ -35,6 +43,32 @@ export function Assets({
 export function Investments() {
   const { g } = useGame();
   const campaigns = g.publicity?.campaigns ?? [];
+  const [range, setRange] = useState(13),
+    [end, setEnd] = useState<number>();
+  const [metric, setMetric] = useState<"spent" | "fame" | "brand" | "sales">(
+    "brand",
+  );
+  const weekly = publicityHistory(g.publicity, 1);
+  const quarters = publicityHistory(g.publicity, 13);
+  const latest = weekly.at(-1)?.last ?? quarters.at(-1)?.last ?? g.week;
+  const first = quarters[0]?.first ?? weekly[0]?.first ?? latest;
+  const bounds = historyBounds(range, first, latest, end);
+  const span = historySpan(range, bounds, weekly[0]?.first ?? Infinity);
+  const records = historyWindow(
+    publicityHistory(g.publicity, span),
+    (r) => r.last,
+    bounds,
+  );
+  const metrics = {
+    spent: "広報費（万円）",
+    fame: "企業知名度（点）",
+    brand: "企業ブランド（点）",
+    sales: "売上高（万円）",
+  };
+  const period = (r: (typeof records)[number]) =>
+    r.first === r.last
+      ? "通算" + r.last + "週"
+      : "通算" + r.first + "〜" + r.last + "週（" + r.weeks + "週分）";
   return (
     <>
       <Assets company={g} />
@@ -57,13 +91,52 @@ export function Investments() {
           ]}
         />
       </Panel>
-      <Panel title="直近13週の推移（評価上限100点）">
-        <Table
-          titles="通算週 週次広報費(万円) 企業知名度(点) 企業ブランド(点) 週次売上高(万円)"
-          rows={(g.publicity?.history ?? [])
-            .slice(-13)
-            .reverse()
-            .map(([w, c, f, b, s]) => [w, money(c), f, b, money(s)])}
+      <Panel title="広報・企業評価の推移">
+        <div className="tabs">
+          {(Object.keys(metrics) as (keyof typeof metrics)[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={metric === key ? "on" : ""}
+              onClick={() => setMetric(key)}
+            >
+              {metrics[key]}
+            </button>
+          ))}
+        </div>
+        <Periods
+          value={range}
+          onChange={setRange}
+          first={first}
+          last={latest}
+          end={end}
+          onEnd={setEnd}
+          grain={spanLabel(span)}
+          longLabel={
+            latest - first + 1 > 260 ? "全期間・年度" : "全期間・四半期"
+          }
+        />
+        {records.length > 1 && (
+          <Chart
+            data={records.map((r) => r[metric])}
+            labels={[period(records[0]), period(records.at(-1)!)]}
+          />
+        )}
+        <small>
+          広報費・売上は記録分の合計、知名度・ブランドは期末値。欠落した過去の実績を補いません。
+        </small>
+        <Directory
+          data={records.slice().reverse()}
+          limit={15}
+          titles="記録期間 広報費(万円) 企業知名度(点) 企業ブランド(点) 売上高(万円)"
+          search={(r) => period(r)}
+          row={(r) => [
+            period(r),
+            money(r.spent),
+            r.fame,
+            r.brand,
+            money(r.sales),
+          ]}
         />
       </Panel>
     </>
