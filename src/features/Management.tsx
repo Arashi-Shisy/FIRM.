@@ -13,7 +13,6 @@ import {
   holdings,
 } from "../engine/facilities";
 import { InvestmentChoice } from "./TradeAssets";
-import { CompanyLink } from "./Connections";
 import {
   forecast,
   maxPerformance,
@@ -24,24 +23,32 @@ import {
   type Effort,
   throughput,
 } from "../engine/design";
-import { Directory } from "../components/Directory";
+import { ChoiceTable } from "../components/Comparison";
+import { OfferComparison, OfferDetails } from "./OfferComparison";
 import { visible, managerOf } from "../engine/economy";
 import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { groups, roles, skill, type Task, type Role } from "../engine";
+import {
+  groups,
+  roles,
+  roleOrder,
+  skill,
+  type Task,
+  type Role,
+} from "../engine";
 import {
   useGame,
   Modal,
   Select,
-  Checks,
   Rating,
+  Table,
   Field,
   money,
   type Popup,
   type Step,
 } from "../components/ui";
 import { bill } from "./Screens";
-import { offers, tradingRecord } from "../engine/partners";
+import { offers } from "../engine/partners";
 function ids(f: FormData) {
   return f.getAll("ids").map(Number);
 }
@@ -91,16 +98,9 @@ function Pick({ step }: { step: Step }) {
               <b>
                 {step.buy ? "仕入先（生産・卸売企業）" : "卸売先（買取企業）"}
               </b>
-              <Directory
-                data={offers(g, step.target, !!step.buy)}
-                titles="取引先 参考単価(万円/個) 推計(個/週) 取引実績・評価"
-                search={(c) => c.name}
-                row={(c) => [
-                  <CompanyLink id={c.company} />,
-                  money(c.price) + " / 個",
-                  c.capacity,
-                  tradingRecord(c),
-                ]}
+              <OfferComparison
+                rows={offers(g, step.target, !!step.buy)}
+                buy={!!step.buy}
               />
             </div>
           )}
@@ -229,19 +229,6 @@ export function Management({ popup }: { popup: Popup }) {
   }
   if (kind === "team") {
     const u = index == null ? undefined : g.units[index];
-    const list = g.people.map((p, id) =>
-      p.hired && !managerOf(g, id) && (!p.unit || p.unit === u?.name) ? (
-        <>
-          {p.name}　
-          {p.skills.map((_, i) => (
-            <span key={i}>
-              {i > 0 && " / "}
-              <Rating value={visible(g, id, i)} />
-            </span>
-          ))}
-        </>
-      ) : null,
-    );
     return (
       <Modal
         title={
@@ -267,21 +254,14 @@ export function Management({ popup }: { popup: Popup }) {
           else close();
         }}
       >
-        {!u &&
-          (step ? (
-            roles[step.role] + "部門"
-          ) : (
-            <Select name="role" label="部門" options={roles} />
-          ))}
         <label>
           ユニット名（空欄で自動命名）
           <input name="unitName" maxLength={30} defaultValue={u?.name} />
         </label>
-        <p>メンバー　｜　{roles.join(" / ")}</p>
         <p>
           0人でも保存できます。全員を外すと割当が解除され、進行中の開発は進捗を失います。
         </p>
-        <Checks options={list} chosen={u?.ids} />
+        <TeamMembers unit={u} step={step} />
       </Modal>
     );
   }
@@ -309,6 +289,72 @@ export function Management({ popup }: { popup: Popup }) {
       )}
     </Modal>
   );
+}
+function TeamMembers({
+  unit,
+  step,
+}: {
+  unit?: import("../engine").Unit;
+  step?: Step;
+}) {
+  const { g } = useGame();
+  const [role, setRole] = useState(unit?.role ?? step?.role ?? 0);
+  const rows = g.people.flatMap((p, id) =>
+    p.hired && !managerOf(g, id) && (!p.unit || p.unit === unit?.name)
+      ? [{ p, id }]
+      : [],
+  );
+  return (
+    <>
+      {!unit &&
+        (step ? (
+          <p>{roles[step.role]}部門</p>
+        ) : (
+          <Select
+            name="role"
+            label="部門"
+            options={roles}
+            value={role}
+            onChange={(n) => setRole(n as Role)}
+          />
+        ))}
+      <ChoiceTable
+        rows={rows}
+        keyOf={(r) => r.id}
+        search={(r) => r.p.name}
+        label="メンバー"
+        name="ids"
+        initial={unit?.ids}
+        multiple
+        columns={[
+          { label: "氏名", left: true, value: (r) => r.p.name },
+          ...roleOrder.map((i) => ({
+            label: roles[i],
+            value: (r: (typeof rows)[number]) => visible(g, r.id, i),
+            cell: (r: (typeof rows)[number]) => (
+              <Rating value={visible(g, r.id, i)} />
+            ),
+            emphasis: i === role,
+          })),
+          { label: "年収(万円)", value: (r) => r.p.salary * 52 },
+        ]}
+      />
+    </>
+  );
+}
+function storePrices(
+  p: import("../engine").Item,
+  rate: number,
+  g: import("../engine").Game,
+) {
+  if (p.life?.price) return [p.life.price, p.life.price];
+  const prices = p.origins?.length
+    ? p.origins.map((l) => itemAt(g, l)?.price ?? p.price)
+    : [p.price];
+  const applied = prices.map((base) =>
+    Math.max(1, Math.round((Math.max(base, p.cost ?? 0) * rate) / 100)),
+  );
+  return [Math.min(...applied), Math.max(...applied)];
 }
 function Assignment({ index, step }: { index: number; step?: Step }) {
   const { g, open, dispatch } = useGame();
@@ -365,27 +411,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       return null;
     if (role === 3) {
       if (p.mat) return null;
-      if (p.life?.price)
-        return label + " ・ " + money(p.life.price) + "/個（直販優先）";
-      // Different purchased lots can carry different design prices.
-      const prices = p.origins?.length
-        ? p.origins.map((l) => itemAt(g, l)?.price ?? p.price)
-        : [p.price];
-      const applied = prices.map((base) =>
-        Math.max(
-          1,
-          Math.round((Math.max(base, p.cost ?? 0) * Number(storeRate)) / 100),
-        ),
-      );
-      const low = Math.min(...applied),
-        high = Math.max(...applied);
-      return (
-        label +
-        " ・ " +
-        money(low) +
-        (high > low ? "〜" + money(high) : "") +
-        "/個"
-      );
+      return p.name; // price and stock are shown in separate comparison columns.
     }
     if (role === 0)
       return (predecessor == null || p.name === items[predecessor].category) &&
@@ -455,10 +481,6 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
   const secondary = backups.filter(
     (id): id is number =>
       id != null && id !== company && candidates.some((c) => c.company === id),
-  );
-  const first = Math.max(
-    0,
-    Math.floor(candidates.findIndex((c) => c.company === company) / 15) * 15,
   );
   const deal = candidates.find((c) => c.company === company);
   const desk = useContext(Desk);
@@ -690,19 +712,25 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           {spec && (
             <>
               <p>
-                {spec.kind} ・ {stage(keep ? dev?.progress : 0)}　進捗{" "}
-                {keep ? (dev?.progress ?? 0) : 0}%　難易度(点) {difficulty(p)}
-                　実効技術(関連込み・0〜100点) {Math.round(spec.tech)}
-                <br />
-                必要開発工数 {spec.required} pt ・ 処理能力 {spec.pace}{" "}
-                pt/週（内部ポイント）
-                <br />
-                設計能力（平均専門能力・0〜100点）{" "}
-                {Math.round(spec.qualityAbility)}
-                <small>
-                  　人数は主に処理速度、専門性は性能・設計効率に影響します。
-                </small>
+                {spec.kind} ・ {stage(keep ? dev?.progress : 0)}
               </p>
+              <Table
+                titles="開発指標 値"
+                rows={[
+                  ["進捗", (keep ? (dev?.progress ?? 0) : 0) + "%"],
+                  ["難易度(点)", difficulty(p)],
+                  ["実効技術(関連込み・0〜100点)", Math.round(spec.tech)],
+                  ["必要開発工数(pt)", spec.required],
+                  ["処理能力(pt/週)", spec.pace],
+                  [
+                    "設計能力（平均専門能力・0〜100点）",
+                    Math.round(spec.qualityAbility),
+                  ],
+                ]}
+              />
+              <small>
+                人数は主に処理速度、専門性は性能・設計効率に影響します。ptは内部ポイントです。
+              </small>
               <div className="design-focus">
                 <div>
                   <span>
@@ -832,11 +860,14 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           </p>
           {p && (
             <>
-              <p>
-                生産数量倍率 {Math.round((p.efficiency ?? 1) * 100)}%　人員上限{" "}
-                {throughput(p, skill(g, unit), 0)}個/週 ・ 操業費{" "}
-                {money(operatingCost(p))}/個
-              </p>
+              <Table
+                titles="生産指標 値"
+                rows={[
+                  ["生産数量倍率", Math.round((p.efficiency ?? 1) * 100) + "%"],
+                  ["人員上限(個/週)", throughput(p, skill(g, unit), 0)],
+                  ["操業費(万円/個)", operatingCost(p)],
+                ]}
+              />
               <InvestmentChoice
                 name={facility(p)}
                 onInstall={setInstall}
@@ -908,75 +939,17 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               </option>
             </select>
           </label>
-          <label>
-            {buy ? "仕入先（生産・卸売企業）" : "卸売先（買取企業）"}　
-            {candidates.length}社
-            <select
-              required
-              name="company"
-              value={company}
-              onChange={(e) => {
-                const id = +e.target.value;
-                setCompany(id);
-                setBackups(secondary.filter((i) => i !== id));
-              }}
-            >
-              {candidates.slice(first, first + 15).map((c) => (
-                <option key={c.company} value={c.company}>
-                  {c.name}　{money(c.price)} / 個・推計{c.capacity}個/週　
-                  {tradingRecord(c)} {!c.accepted && "（条件不一致）"}
-                </option>
-              ))}
-            </select>
-          </label>
-          {candidates.length > 15 && (
-            <div>
-              <button
-                type="button"
-                disabled={!first}
-                onClick={() => setCompany(candidates[first - 15].company)}
-              >
-                前へ
-              </button>{" "}
-              {first + 1}–{Math.min(first + 15, candidates.length)} /{" "}
-              {candidates.length}{" "}
-              <button
-                type="button"
-                disabled={first + 15 >= candidates.length}
-                onClick={() => setCompany(candidates[first + 15].company)}
-              >
-                次へ
-              </button>
-            </div>
-          )}
-          {[0, 1].map((i) => (
-            <label key={i}>
-              補完先 第{i + 1}順位
-              <select
-                name={"backup" + i}
-                value={secondary[i] ?? ""}
-                onChange={(e) => {
-                  const next = secondary.slice();
-                  if (e.target.value === "") next.splice(i, 1);
-                  else next[i] = +e.target.value;
-                  setBackups(next.filter(Number.isInteger));
-                }}
-              >
-                <option value="">なし</option>
-                {candidates
-                  .filter(
-                    (c) =>
-                      c.company !== company && c.company !== secondary[1 - i],
-                  )
-                  .map((c) => (
-                    <option key={c.company} value={c.company}>
-                      {c.name}　{c.price}万円・推計{c.capacity}個/週　
-                      {tradingRecord(c)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          ))}
+          <OfferComparison
+            rows={candidates}
+            buy={!!buy}
+            company={company}
+            backups={secondary}
+            onMain={(id) => {
+              setCompany(id);
+              setBackups(secondary.filter((i) => i !== id));
+            }}
+            onBackups={setBackups}
+          />
           <label>
             スポット{buy ? "仕入上限" : "販売下限"}（万円/個）
             <input
@@ -1035,39 +1008,46 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             </label>
           )}
           {deal && (
-            <p>
-              見込成約単価 {money(deal.price)} / 個　
-              {!deal.accepted
-                ? "条件不一致"
-                : deal.capacity <= 0
-                  ? "数量余力未確認"
-                  : deal.staffing.candidates
-                    ? "数量・価格条件適合"
-                    : "数量・価格条件適合／先方の新規取引候補なし"}
-              <br />
-              管理能力 {tradePoints(skill(g, unit))}
-              pt/週（商談3・契約1・スポット1社2） ・{" "}
-              {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
-              <br />
-              {tradingRecord(deal)}
-              。数量推計と担当配置は別の指標です。新規取引候補は配置時点の目安で、契約や先行取引により変動します。成立時は同週移動。
-              {buy ? (
-                <>供給元の在庫・製品品質を参照</>
-              ) : (
-                <>
-                  平均在庫原価{" "}
-                  {p.cost == null
-                    ? "未確定"
-                    : money(p.cost) +
-                      "/個 ・ 見込粗利 " +
-                      money(deal.price - p.cost) +
-                      "/個（" +
-                      (((deal.price - p.cost) * 100) / deal.price).toFixed(1) +
-                      "%）"}
-                  。先方の生産計画・販売実績・在庫・資金で取引枠が変わります。
-                </>
-              )}
-            </p>
+            <>
+              <p>
+                見込成約単価 {money(deal.price)} / 個　
+                {!deal.accepted
+                  ? "条件不一致"
+                  : deal.capacity <= 0
+                    ? "数量余力未確認"
+                    : deal.staffing.candidates
+                      ? "数量・価格条件適合"
+                      : "数量・価格条件適合／先方の新規取引候補なし"}
+                <br />
+                管理能力 {tradePoints(skill(g, unit))}
+                pt/週（商談3・契約1・スポット1社2） ・{" "}
+                {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
+                <br />
+                数量推計と担当配置は別の指標です。新規取引候補は配置時点の目安で、契約や先行取引により変動します。成立時は同週移動。
+                {buy ? (
+                  <>供給元の在庫・製品品質を参照</>
+                ) : (
+                  <>
+                    平均在庫原価{" "}
+                    {p.cost == null
+                      ? "未確定"
+                      : money(p.cost) +
+                        "/個 ・ 見込粗利 " +
+                        money(deal.price - p.cost) +
+                        "/個（" +
+                        (((deal.price - p.cost) * 100) / deal.price).toFixed(
+                          1,
+                        ) +
+                        "%）"}
+                    。先方の生産計画・販売実績・在庫・資金で取引枠が変わります。
+                  </>
+                )}
+              </p>
+              <details>
+                <summary>選択中の取引先：{deal.name} の評価・担当配置</summary>
+                <OfferDetails offer={deal} />
+              </details>
+            </>
           )}
         </>
       )}
@@ -1096,9 +1076,29 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             個/週。在庫のある商品に販売枠を均等に配分します。
           </p>
           <p>取扱商品と適用売価（複数選択可・製品の直販価格優先）</p>
-          <Checks
-            options={options}
-            chosen={store?.list ?? (step ? [step.target] : [])}
+          <ChoiceTable
+            rows={items.flatMap((p, i) =>
+              options[i] != null ? [{ p, i }] : [],
+            )}
+            keyOf={(r) => r.i}
+            search={(r) => r.p.name + " " + (r.p.category ?? "")}
+            name="ids"
+            label="取扱商品"
+            multiple
+            initial={store?.list ?? (step ? [step.target] : [])}
+            columns={[
+              { label: "商品", left: true, value: (r) => r.p.name },
+              { label: "在庫(個)", value: (r) => r.p.qty || 0 },
+              {
+                label: "適用売価(万円/個)",
+                value: (r) => storePrices(r.p, Number(storeRate), g)[0],
+                cell: (r) => {
+                  const [low, high] = storePrices(r.p, Number(storeRate), g);
+                  return low === high ? low : low + "〜" + high;
+                },
+              },
+              { label: "平均原価(万円/個)", value: (r) => r.p.cost },
+            ]}
           />
         </>
       )}

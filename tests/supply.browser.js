@@ -147,7 +147,25 @@ try {
   };
   await editPurchase();
   const supplier = await p.inputValue("[name=company]");
-  const [backup] = await p.selectOption("[name=backup0]", { index: 1 });
+  // Numeric column sorting must not replace the selected main supplier.
+  await p
+    .locator("dialog .comparison th")
+    .filter({ hasText: "推計余力(個/週)" })
+    .getByRole("button")
+    .click();
+  const capacities = await p
+    .locator('dialog table[aria-label="仕入先"] tbody tr td:nth-child(6)')
+    .allTextContents();
+  assert.deepEqual(
+    capacities,
+    capacities.slice().sort((a, b) => +b - +a),
+  );
+  assert.equal(await p.inputValue("[name=company]"), supplier);
+  const backupRadio = p
+    .locator('dialog input[aria-label$="を補完1にする"]:not([disabled])')
+    .first();
+  const backup = await backupRadio.inputValue();
+  await backupRadio.check();
   assert.notEqual(backup, supplier);
   await p.fill("[name=priceLimit]", "100");
   assert.match(await p.innerText("dialog"), /安定性/);

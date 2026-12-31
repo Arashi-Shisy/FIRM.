@@ -1,4 +1,4 @@
-import { Panel, Chart, useGame, money } from "../components/ui";
+import { Panel, Chart, useGame, money, Table, Rating } from "../components/ui";
 import { Directory } from "../components/Directory";
 import { fame, publicityHistory } from "../engine/publicity";
 import { useState } from "react";
@@ -19,22 +19,31 @@ export function Assets({
   const tech = company.technology;
   return (
     <Panel title="技術資産・企業評価">
-      <p>
-        企業認知度（知名度） <b>{Math.round(fame(company))}</b>　ブランド{" "}
-        <b>{company.brand}</b>
-      </p>
-      <p>
-        信頼度（ブランド）・知名度は各0〜100点。分野別技術　
-        {Object.entries(tech?.fields ?? {})
-          .map(([name, n]) => name + " " + n)
-          .join("　") || "開発実績なし"}
-      </p>
+      <Table
+        titles="指標 評価(0〜100点)"
+        rows={[
+          [
+            "企業認知度（知名度）",
+            <Rating value={Math.round(fame(company))} />,
+          ],
+          ["信頼度（ブランド）", <Rating value={company.brand} />],
+        ]}
+      />
+      <h4>分野別技術</h4>
+      <Directory
+        data={Object.entries(tech?.fields ?? {})}
+        titles="分野 技術蓄積(0〜100点)"
+        search={([name]) => name}
+        values={([name, n]) => [name, n]}
+        row={([name, n]) => [name, <Rating value={n} />]}
+      />
       {tech && (
         <Directory
           data={Object.entries(tech.categories)}
           titles="製品カテゴリ カテゴリ技術蓄積(0〜100点)"
           search={([name]) => name}
-          row={([name, n]) => [name, n]}
+          values={([name, n]) => [name, n]}
+          row={([name, n]) => [name, <Rating value={n} />]}
         />
       )}
     </Panel>

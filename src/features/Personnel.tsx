@@ -6,6 +6,7 @@ import { CompanyLink } from "./Connections";
 import { createPortal } from "react-dom";
 import { ProductLinks } from "./ProductDetails";
 import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
+import { ChoiceTable } from "../components/Comparison";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { roles, roleOrder } from "../engine";
@@ -403,27 +404,59 @@ export function Organization({
         options={children}
         chosen={current?.children}
       />
-      <label>
-        専任管理職
-        <select name="manager" defaultValue={current?.manager ?? -1}>
-          <option value={-1}>未配置</option>
-          {g.people.map(
-            (p, i) =>
-              p.hired &&
-              (!managerOf(g, i) || current?.manager === i) && (
-                <option key={i} value={i}>
-                  {p.name}　{p.unit || "専任可"}　
-                  {p.known
-                    ? "管理 " +
-                      profiles[i].management +
-                      " / 上限 " +
-                      limit(profiles[i])
-                    : "未評価"}
-                </option>
-              ),
-          )}
-        </select>
-      </label>
+      <h4>専任管理職</h4>
+      <ChoiceTable
+        rows={[
+          -1,
+          ...g.people.flatMap((p, i) =>
+            p.hired && (!managerOf(g, i) || current?.manager === i) ? [i] : [],
+          ),
+        ]}
+        keyOf={(i) => i}
+        search={(i) =>
+          i < 0
+            ? "未配置"
+            : g.people[i].name + " " + (g.people[i].unit || "専任可")
+        }
+        label="管理職候補"
+        name="manager"
+        initial={[current?.manager ?? -1]}
+        columns={[
+          {
+            label: "氏名",
+            left: true,
+            value: (i) => (i < 0 ? "未配置" : g.people[i].name),
+          },
+          {
+            label: "現所属",
+            left: true,
+            value: (i) => (i < 0 ? "—" : g.people[i].unit || "専任可"),
+          },
+          {
+            label: "管理能力",
+            value: (i) =>
+              i >= 0 && g.people[i].known ? profiles[i].management : undefined,
+            cell: (i) => (
+              <Rating
+                value={
+                  i >= 0 && g.people[i].known
+                    ? profiles[i].management
+                    : undefined
+                }
+              />
+            ),
+          },
+          {
+            label: "推奨管理数",
+            value: (i) =>
+              i >= 0 && g.people[i].known ? limit(profiles[i]) : undefined,
+          },
+          {
+            label: "年収(万円)",
+            value: (i) => (i < 0 ? undefined : g.people[i].salary * 52),
+          },
+        ]}
+      />
       <p>
         任命時にユニットを離れます。人事の評価で管理能力と適性が判明します。部門と事業部の倍率は乗算。推奨管理数を超えると配下1組織につき補正が12ポイント下がります。
       </p>

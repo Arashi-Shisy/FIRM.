@@ -5,6 +5,7 @@ import { assignmentTip, investmentTip } from "./advice";
 import { Hint } from "./Guide";
 import { useState } from "react";
 import { Panel, Modal, Table, money, useGame } from "../components/ui";
+import { ChoiceTable, Comparison } from "../components/Comparison";
 import { Directory } from "../components/Directory";
 import { CompanyLink } from "./Connections";
 import { A, earnings } from "../engine/accounting";
@@ -42,35 +43,53 @@ export function InvestmentChoice({
   const { g } = useGame();
   const owned = holdings(g.book).get(name)?.capacity ?? 0;
   const gap = Math.max(0, requirement(g, name, unit) + load - owned);
+  const choices = [
+    {
+      size: "" as const,
+      label: "追加なし" + (!owned ? "（取得まで休止）" : ""),
+      capacity: 0,
+      cost: 0,
+      fee: 0,
+      life: undefined,
+    },
+    ...([false, true] as const).map((large) => ({
+      ...packageFor(name, large),
+      size: large ? ("large" as const) : ("small" as const),
+      label: large ? "大規模" : "小規模",
+    })),
+  ];
   return (
-    <label>
-      {name}　保有 {owned}個/週 ・ 全社不足 {gap}個/週
+    <div>
+      <h4>
+        {name}　保有 {owned}個/週 ・ 全社不足 {gap}個/週
+      </h4>
       {gap > 0 && (
         <small>
           小規模で不足分を補う場合{" "}
           {money(Math.ceil(gap / 10) * packageFor(name).cost)}
         </small>
       )}
-      <select
+      <ChoiceTable
         key={name}
+        rows={choices}
+        keyOf={(s) => s.size}
+        search={(s) => s.label}
+        label="設備取得"
         name="install"
-        defaultValue={owned ? "" : "small"}
-        onChange={(e) => onInstall?.(e.target.value as "small" | "large" | "")}
-      >
-        <option value="">追加なし{!owned ? "（設備取得まで休止）" : ""}</option>
-        {[false, true].map((large) => {
-          const s = packageFor(name, large);
-          return (
-            <option key={s.capacity} value={large ? "large" : "small"}>
-              同時取得 ＋{s.capacity}個/週 ・ {money(s.cost)} ・ 維持 {s.fee}
-              万円/週
-            </option>
-          );
-        })}
-      </select>
-    </label>
+        initial={[owned ? "" : "small"]}
+        onChange={(ids) => onInstall?.(ids[0] as "small" | "large" | "")}
+        columns={[
+          { label: "規模", left: true, value: (s) => s.label },
+          { label: "追加能力(個/週)", value: (s) => s.capacity },
+          { label: "投資額(万円)", value: (s) => s.cost },
+          { label: "維持費(万円/週)", value: (s) => s.fee },
+          { label: "償却(週)", value: (s) => s.life },
+        ]}
+      />
+    </div>
   );
 }
+
 function Purchase({ name }: { name: string }) {
   const { g, dispatch } = useGame();
   const owned = holdings(g.book).get(name);
@@ -80,25 +99,44 @@ function Purchase({ name }: { name: string }) {
       <p>
         <b>{name}</b>　週 {owned?.capacity ?? 0}個 ・ 不足 {gap}個
       </p>
-      {[false, true].map((large) => {
-        const s = packageFor(name, large);
-        return (
-          <p key={s.capacity}>
-            <button
-              type="button"
-              disabled={
-                !!g.book?.failed ||
-                g.cash < s.cost ||
-                (owned?.capacity ?? 0) + s.capacity > 999
-              }
-              onClick={() => dispatch({ type: "invest", key: name, large })}
-            >
-              ＋{s.capacity}個/週　{money(s.cost)}で取得
-            </button>
-            　維持 {s.fee}万円/週 ・ {s.life}週償却
-          </p>
-        );
-      })}
+      <Comparison
+        rows={[false, true].map((large) => ({
+          ...packageFor(name, large),
+          large,
+        }))}
+        keyOf={(s) => Number(s.large)}
+        search={(s) => (s.large ? "大規模" : "小規模")}
+        label="設備投資"
+        columns={[
+          {
+            label: "規模",
+            left: true,
+            value: (s) => (s.large ? "大規模" : "小規模"),
+          },
+          { label: "追加能力(個/週)", value: (s) => s.capacity },
+          { label: "投資額(万円)", value: (s) => s.cost },
+          { label: "維持費(万円/週)", value: (s) => s.fee },
+          { label: "償却(週)", value: (s) => s.life },
+          {
+            label: "操作",
+            cell: (s) => (
+              <button
+                type="button"
+                disabled={
+                  !!g.book?.failed ||
+                  g.cash < s.cost ||
+                  (owned?.capacity ?? 0) + s.capacity > 999
+                }
+                onClick={() =>
+                  dispatch({ type: "invest", key: name, large: s.large })
+                }
+              >
+                ＋{s.capacity}個/週　{money(s.cost)}で取得
+              </button>
+            ),
+          },
+        ]}
+      />
     </>
   );
 }
@@ -404,7 +442,7 @@ export function Contracts() {
           search={(d) =>
             g.companies[partner(d)].name + product(d) + labels[d.status]
           }
-          titles="取引先 品目 進捗 対応 単価(万円) 総目標/契約/直近スポット(個/週) 決済 残期間・満了 履行率 取引額(万円) 自社売上/粗利(万円) 未達理由・数量"
+          titles="取引先 品目 進捗 対応 単価(万円) 総目標(個/週) 契約(個/週) 直近スポット(個/週) 決済 残期間・満了 履行率 取引額(万円) 自社売上(万円) 自社粗利(万円) 未達理由・数量"
           row={(d) => {
             const action = (action: "close" | "accept" | "renew") => {
               try {
@@ -440,11 +478,16 @@ export function Contracts() {
                 ) && <button onClick={() => action("close")}>終了</button>}
               </>,
               d.price,
+              revisionDraft(g, d)?.task.count ?? "—",
+              d.count,
               (() => {
                 const link = revisionDraft(g, d);
                 return link
-                  ? `${link.task.count} / ${d.count} / ${g.units[link.index].trades?.reduce((n, r) => n + (r.contract ? 0 : r.count), 0) ?? 0}`
-                  : `— / ${d.count} / —`;
+                  ? (g.units[link.index].trades?.reduce(
+                      (n, r) => n + (r.contract ? 0 : r.count),
+                      0,
+                    ) ?? 0)
+                  : "—";
               })(),
               d.credit ? "翌週" : "即時",
               d.end
@@ -459,7 +502,8 @@ export function Contracts() {
                   ")"
                 : "—",
               d.amount,
-              d.seller === mine ? d.amount + " / " + d.profit : "—",
+              d.seller === mine ? d.amount : "—",
+              d.seller === mine ? d.profit : "—",
               <>
                 {Object.entries(d.misses)
                   .map(([k, n]) => k + n + "個")

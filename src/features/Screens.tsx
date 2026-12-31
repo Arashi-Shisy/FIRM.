@@ -39,35 +39,18 @@ import {
   RoleBadge,
   Rating,
   Modal,
+  Select,
 } from "../components/ui";
-import { offers, tradingRecord } from "../engine/partners";
-function Prices({ data }: { data: ReturnType<typeof offers> }) {
-  const [start, move] = useState(0);
-  return (
-    <>
-      {data.slice(start, start + 8).map((c) => (
-        <div key={c.company}>
-          <Crest name={c.name} />
-          {c.name}　<b>{c.price}</b>　推計{c.capacity}個/週{" "}
-          <small>{tradingRecord(c)}</small>
-        </div>
-      ))}
-      {data.length > 8 && (
-        <div>
-          <button disabled={!start} onClick={() => move(start - 8)}>
-            前へ
-          </button>{" "}
-          {start + 1}–{Math.min(start + 8, data.length)} / {data.length}{" "}
-          <button
-            disabled={start + 8 >= data.length}
-            onClick={() => move(start + 8)}
-          >
-            次へ
-          </button>
-        </div>
-      )}
-    </>
-  );
+import { offers } from "../engine/partners";
+import { OfferComparison } from "./OfferComparison";
+function Prices({
+  data,
+  buy,
+}: {
+  data: ReturnType<typeof offers>;
+  buy: boolean;
+}) {
+  return <OfferComparison rows={data} buy={buy} />;
 }
 export const bill = (p: Item) =>
   materials(p)
@@ -79,6 +62,11 @@ export function Screens({ page }: { page: number }) {
   const [range, scope] = useView("range", 0);
   const selected = detail == null ? undefined : g.items[detail];
   const [pane, switchPane] = useView("pane", 0);
+  const [partnerItem, setPartnerItem] = useView("partnerItem", 0);
+  const activePartnerItem =
+    g.items[partnerItem]?.life?.salesEnd == null && g.items[partnerItem]
+      ? partnerItem
+      : g.items.findIndex((p) => p.life?.salesEnd == null);
   const [week, setWeek] = useView<number | undefined>("week", undefined);
   const sections = (...names: string[]) => (
     <div className="tabs workspaceTabs">
@@ -263,7 +251,7 @@ export function Screens({ page }: { page: number }) {
               {!selected.own && (
                 <>
                   <h3>仕入先・参考交渉単価（万円/個）</h3>
-                  <Prices data={offers(g, detail, true)} />
+                  <Prices buy data={offers(g, detail, true)} />
                 </>
               )}
               {!selected.own && (
@@ -299,7 +287,7 @@ export function Screens({ page }: { page: number }) {
                     )}
                   </div>
                   <h3>法人向け卸売先・参考交渉単価（万円/個）</h3>
-                  <Prices data={offers(g, detail, false)} />
+                  <Prices buy={false} data={offers(g, detail, false)} />
                 </>
               )}
             </Modal>
@@ -410,33 +398,44 @@ export function Screens({ page }: { page: number }) {
           <div className="pane" hidden={pane !== 0}>
             <ProductMarkets advising={pane === 0} />
           </div>
-          <div className="pane" hidden={pane !== 1}>
-            <Panel title="品目別の取引先　｜　参考単価（万円 / 個）・数量推計（能力60）・担当配置（確約なし）">
-              <div className="partner-list">
-                <Directory
-                  memoryKey="items"
-                  data={g.items}
-                  include={(p) => p.life?.salesEnd == null}
-                  limit={6}
-                  search={(p) => p.name}
-                  titles="品目 仕入先（生産企業・安い順） 卸売先（買取企業・高い順）"
-                  row={(p, i) => [
-                    <>
-                      <ProductIcon p={p} />
-                      {p.name}
-                    </>,
-                    ...[true, false].map((buy) =>
-                      p.own && buy ? (
-                        "自社生産"
-                      ) : (
-                        <Prices key={i + "-" + buy} data={offers(g, i, buy)} />
-                      ),
-                    ),
-                  ]}
+          {pane === 1 && (
+            <div className="pane">
+              <Panel title="品目別の取引先">
+                <Select
+                  name="partnerItem"
+                  label="品目"
+                  options={g.items.map((p) =>
+                    p.life?.salesEnd == null ? p.name : null,
+                  )}
+                  value={activePartnerItem}
+                  onChange={setPartnerItem}
                 />
-              </div>
-            </Panel>
-          </div>
+                {activePartnerItem >= 0 && (
+                  <>
+                    <h4>仕入先</h4>
+                    {g.items[activePartnerItem].own ? (
+                      "自社生産"
+                    ) : (
+                      <Prices
+                        key={"buy" + activePartnerItem}
+                        buy
+                        data={offers(g, activePartnerItem, true)}
+                      />
+                    )}
+                    <h4>卸売先</h4>
+                    <Prices
+                      key={"sell" + activePartnerItem}
+                      buy={false}
+                      data={offers(g, activePartnerItem, false)}
+                    />
+                  </>
+                )}
+                <small>
+                  参考単価・数量推計は能力60を基準とし、取引成立を確約しません。
+                </small>
+              </Panel>
+            </div>
+          )}
           {pane === 2 && (
             <>
               <Panel title="取引先　｜　生成時の企業固有価格係数（固定）">

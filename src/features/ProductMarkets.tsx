@@ -165,15 +165,25 @@ export function ProductMarkets({
                       　{Math.abs(m.supply - m.demand)} 個/週
                     </b>
                     {m.material && (
-                      <small>
-                        生産後・取引前の推計（個/週）　外部需要のうち契約{" "}
-                        {m.material.contractDemand}、販売可能供給は契約確保{" "}
-                        {m.material.contractSupply}＋スポット余力{" "}
-                        {m.material.spotSupply}
-                        。社内使用・転売分の重複を除外。週内実績　延べ取引{" "}
-                        {m.material.traded}、最終需要への納入{" "}
-                        {m.material.fulfilled}、推計未充足 {m.material.unmet}。
-                      </small>
+                      <div>
+                        <Table
+                          titles="生産後・取引前の推計 個/週"
+                          rows={[
+                            ["外部契約需要", m.material.contractDemand],
+                            ["契約確保供給", m.material.contractSupply],
+                            ["スポット供給余力", m.material.spotSupply],
+                          ]}
+                        />
+                        <Table
+                          titles="週内実績 個/週"
+                          rows={[
+                            ["延べ取引", m.material.traded],
+                            ["最終需要への納入", m.material.fulfilled],
+                            ["推計未充足", m.material.unmet],
+                          ]}
+                        />
+                        <small>社内使用・転売分の重複を除外。</small>
+                      </div>
                     )}
                     {sold > 0 && leaders[0] && !g.items[id].mat && (
                       <p>

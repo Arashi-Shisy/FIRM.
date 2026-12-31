@@ -1,7 +1,9 @@
 import { hiring } from "./advice";
 import { Hint } from "./Guide";
 import { useState } from "react";
-import { Modal, Select, useGame } from "../components/ui";
+import { Comparison, ChoiceTable } from "../components/Comparison";
+import { visible } from "../engine/economy";
+import { Modal, Select, Rating, Table, useGame } from "../components/ui";
 import { roles, roleOrder, skill } from "../engine";
 import { minimum } from "../engine/careers";
 import {
@@ -44,7 +46,6 @@ export function Recruitment({
       ? allocate(+goal, weights)
       : null;
   const [chosen, choose] = useState(target ?? c?.target);
-  const [query, search] = useState("");
   const [annual, setAnnual] = useState(
     String(
       (target != null ? minimum(g, target, job) + 1 : (c?.pay ?? e.wage)) * 52,
@@ -54,13 +55,7 @@ export function Recruitment({
   const candidates =
     mode === 2
       ? e.profiles.flatMap((p, i) =>
-          p.employer != null &&
-          !p.retired &&
-          !p.founder &&
-          p.executive == null &&
-          (g.people[i].name + g.companies[p.employer].name).includes(
-            query.trim(),
-          )
+          p.employer != null && !p.retired && !p.founder && p.executive == null
             ? [i]
             : [],
         )
@@ -111,21 +106,16 @@ export function Recruitment({
             {c.target != null && " ・ " + g.people[c.target].name}
           </p>
           {c.mode === 1 && c.shares && (
-            <p>
-              {c.result ? "入社 / 目標" : "配属目標"}　
-              {allocate(c.goal, c.shares)
-                .map((n, j) =>
-                  c.shares![j]
-                    ? roles[j] +
-                      " " +
-                      (c.result ? (c.placements?.[j] ?? 0) + "/" : "") +
-                      n +
-                      "名"
-                    : null,
-                )
-                .filter(Boolean)
-                .join(" ・ ")}
-            </p>
+            <Table
+              titles={c.result ? "職種 入社(名) 目標(名)" : "職種 配属目標(名)"}
+              rows={roleOrder
+                .filter((j) => c.shares![j])
+                .map((j) => [
+                  roles[j],
+                  ...(c.result ? [c.placements?.[j] ?? 0] : []),
+                  allocate(c.goal, c.shares!)[j],
+                ])}
+            />
           )}
           {c.hires.map((i) => (
             <PersonLink key={i} id={i} />
@@ -138,33 +128,50 @@ export function Recruitment({
                   条件に合う応募者を探しています。他社への入社や希望条件の変更で応募を取り下げる場合があります。
                 </p>
               )}
-              {applicants.map((i) => {
-                const p = g.people[i],
-                  a = e.profiles[i];
-                return (
-                  <div key={i} className="tabs">
-                    <PersonLink id={i} />
-                    <span>
-                      {a.age}歳 ・ 志向 {roles[a.preference]} ・{" "}
-                      {p.known
-                        ? roles[c.job] +
-                          " " +
-                          p.skills[c.job] +
-                          " / 成長性 " +
-                          a.growth
-                        : "調査中"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dispatch({ type: "hire", id: i, campaign: index })
-                      }
-                    >
-                      採用する
-                    </button>
-                  </div>
-                );
-              })}
+              <Comparison
+                rows={applicants}
+                keyOf={(i) => i}
+                search={(i) => g.people[i].name}
+                label="応募者"
+                columns={[
+                  {
+                    label: "氏名",
+                    left: true,
+                    value: (i) => g.people[i].name,
+                    cell: (i) => <PersonLink id={i} />,
+                  },
+                  { label: "年齢", value: (i) => e.profiles[i].age },
+                  {
+                    label: "志向",
+                    left: true,
+                    value: (i) => roles[e.profiles[i].preference],
+                  },
+                  {
+                    label: roles[c.job] + "能力",
+                    value: (i) => visible(g, i, c.job),
+                    cell: (i) => <Rating value={visible(g, i, c.job)} />,
+                    emphasis: true,
+                  },
+                  {
+                    label: "成長性",
+                    value: (i) =>
+                      g.people[i].known ? e.profiles[i].growth : undefined,
+                  },
+                  {
+                    label: "操作",
+                    cell: (i) => (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatch({ type: "hire", id: i, campaign: index })
+                        }
+                      >
+                        採用する
+                      </button>
+                    ),
+                  },
+                ]}
+              />
             </>
           )}
           <h4>次の募集条件</h4>
@@ -239,37 +246,37 @@ export function Recruitment({
         </label>
       ) : (
         <>
-          <label>
-            氏名・勤務先で絞り込み
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
-          <label>
-            交渉相手（先頭30名）
-            <select
-              required
-              value={selected ?? ""}
-              onChange={(e) => choose(+e.target.value)}
-            >
-              <option value="" disabled>
-                指名してください
-              </option>
-              {[
-                ...new Set([
-                  ...(selected != null ? [selected] : []),
-                  ...candidates.slice(0, 30),
-                ]),
-              ].map((i) => (
-                <option key={i} value={i}>
-                  {g.people[i].name} ・{" "}
-                  {g.companies[e.profiles[i].employer!].name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <h4>交渉相手</h4>
+          <ChoiceTable
+            rows={candidates}
+            keyOf={(i) => i}
+            search={(i) =>
+              g.people[i].name + " " + g.companies[e.profiles[i].employer!].name
+            }
+            label="引き抜き候補"
+            selected={selected == null ? [] : [selected]}
+            onChange={(ids) => choose(Number(ids[0]))}
+            columns={[
+              { label: "氏名", left: true, value: (i) => g.people[i].name },
+              {
+                label: "勤務先",
+                left: true,
+                value: (i) => g.companies[e.profiles[i].employer!].name,
+              },
+              { label: "年収(万円)", value: (i) => g.people[i].salary * 52 },
+              {
+                label: "志向",
+                left: true,
+                value: (i) => roles[e.profiles[i].preference],
+              },
+              ...roleOrder.map((r) => ({
+                label: roles[r],
+                value: (i: number) => visible(g, i, r),
+                cell: (i: number) => <Rating value={visible(g, i, r)} />,
+                emphasis: r === job,
+              })),
+            ]}
+          />
           {selected != null && (
             <p>
               現年収 {g.people[selected].salary * 52}万円 ・{" "}
