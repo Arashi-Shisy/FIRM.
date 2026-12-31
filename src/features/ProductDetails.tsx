@@ -229,7 +229,7 @@ export function ProductDetails({
     source ??
     listing?.ref ??
     (!listing && g.items[id]?.own
-      ? { company: g.companies.length, sku: id }
+      ? { company: g.controlledId ?? g.companies.length, sku: id }
       : undefined);
   const [other, set] = useState<Ref>();
   const current = other ?? root;
@@ -253,7 +253,7 @@ export function ProductDetails({
         <InventoryDetails id={id} listing={listing} />
       </>
     );
-  const own = current.company === g.companies.length;
+  const own = current.company === (g.controlledId ?? g.companies.length);
   return (
     <>
       {marketLink}

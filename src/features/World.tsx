@@ -389,31 +389,47 @@ export function World() {
                     c.ceo.name,
                     c.ceo.strategy,
                     scale(c.plants),
-                    stocks[i].listed ? "上場" : "未上場",
+                    e.firms[i]?.business?.absorbed
+                      ? "吸収合併済"
+                      : stocks[i].listed
+                        ? "上場"
+                        : "未上場",
                     g.companies[i].channel,
                     c.business?.management?.specialty,
                     ...c.products.map((j) => g.items[j].name),
                   ].join(" ")
                 }
-                order={{ 公表売上順: (_, i) => stocks[i].report?.sales ?? 0 }}
+                order={{
+                  公表売上順: (_, i) =>
+                    (stocks[i].listed ? stocks[i].report?.sales : undefined) ??
+                    0,
+                }}
                 values={(c, i) => [
                   g.companies[i].name,
-                  stocks[i].listed ? "上場" : "未上場",
+                  e.firms[i]?.business?.absorbed
+                    ? "吸収合併済"
+                    : stocks[i].listed
+                      ? "上場"
+                      : "未上場",
                   c.ceo.name,
                   c.founded,
                   staffCount(g, i),
                   c.tech,
                   c.book.equipment.length,
-                  stocks[i].report?.sales,
-                  stocks[i].report?.equity,
-                  stocks[i].report?.week,
+                  stocks[i].listed ? stocks[i].report?.sales : undefined,
+                  stocks[i].listed ? stocks[i].report?.equity : undefined,
+                  stocks[i].listed ? stocks[i].report?.week : undefined,
                 ]}
                 titles="企業 上場区分 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
                 row={(c, i) => {
-                  const r = stocks[i].report;
+                  const r = stocks[i].listed ? stocks[i].report : undefined;
                   return [
                     choose(i),
-                    stocks[i].listed ? "上場" : "未上場",
+                    e.firms[i]?.business?.absorbed
+                      ? "吸収合併済"
+                      : stocks[i].listed
+                        ? "上場"
+                        : "未上場",
                     c.ceo.name,
                     c.founded,
                     staffCount(g, i),

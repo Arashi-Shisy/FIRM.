@@ -1,3 +1,10 @@
+import {
+  groupAction,
+  revoke,
+  directView,
+  type GroupCommand,
+} from "./groupControl";
+import { syncGroup } from "./consolidation";
 import { prepareStockIndex } from "./stockIndex";
 import { installInvestorUniverse } from "./investors";
 import { lines, pack } from "./portfolio";
@@ -210,7 +217,7 @@ function relocate(
   });
 }
 // Project the selected company's roster only on interactive commands.
-export type Command = LocalCommand | StockCommand;
+export type Command = LocalCommand | StockCommand | GroupCommand;
 function financial(c: Command): c is StockCommand {
   return [
     "acquire",
@@ -226,9 +233,36 @@ function financial(c: Command): c is StockCommand {
   ].includes(c.type);
 }
 export function apply(state: Game, c: Command): Game {
-  return commandNews(state, executeCommand(state, c), c);
+  if (c.type === "groupAction") return groupAction(state, c);
+  const focus = state.group?.focus;
+  if (focus != null && !financial(c)) {
+    directView(state);
+    const projected = { ...state, controlledId: focus };
+    const next = commandNews(projected, executeCommand(projected, c), c);
+    next.controlledId = state.companies.length;
+    return next;
+  }
+  const next = commandNews(state, executeCommand(state, c), c);
+  if (financial(c) && next.controlledId === next.companies.length) {
+    if (state.group) {
+      next.economy.firms = next.economy.firms.map((f, i) =>
+        state.group?.basis[i]
+          ? {
+              ...f,
+              business: {
+                ...f.business!,
+                inventory: structuredClone(f.business!.inventory),
+              },
+            }
+          : f,
+      );
+    }
+    syncGroup(next);
+    revoke(next);
+  }
+  return next;
 }
-function executeCommand(state: Game, c: Command): Game {
+function executeCommand(state: Game, c: LocalCommand | StockCommand): Game {
   if (financial(c)) return stockOrder(state, c);
   if (c.type === "hire" && state.industrial && !seeking(state, c.id))
     throw Error("在籍者は採用ユニットで交渉してください");
@@ -240,6 +274,25 @@ function executeCommand(state: Game, c: Command): Game {
   const b = f.business;
   if (c.type === "hire") {
     const draft = structuredClone(state);
+    if (c.campaign != null) {
+      const u = draft.economy.firms[id].business!.units[c.campaign];
+      const a = u?.task?.role === 4 ? u.task.campaign : undefined;
+      if (
+        !a ||
+        a.mode !== 0 ||
+        a.result ||
+        !a.offers.includes(c.id) ||
+        !seeking(draft, c.id)
+      )
+        throw Error("応募状況が変わりました");
+      const hired = c.id;
+      a.hires.push(hired);
+      a.offers = a.offers.filter((i) => i !== hired);
+      if (a.hires.length >= a.goal)
+        a.result = "採用完了 " + a.hires.length + "名";
+      u.status = summary(a);
+      c = { ...c, job: a.job, salary: a.pay };
+    }
     join(
       draft,
       c.id,
@@ -255,7 +308,9 @@ function executeCommand(state: Game, c: Command): Game {
   const known = new Set(b.known);
   view.people = state.people.map((p, i) => ({
     ...p,
-    hired: view.economy.profiles[i].employer === id,
+    hired:
+      view.economy.profiles[i].employer === id &&
+      view.economy.profiles[i].executive == null,
     unit: units.get(i) ?? null,
     known: known.has(i),
   }));
@@ -711,5 +766,7 @@ export function restore(value: unknown): Game {
     if (f.business && !f.business.technology)
       restoreTechnology(f.business, Object.values(f.business.inventory));
   restoreExecutives(g);
+  revoke(g);
+  syncGroup(g, !g.group);
   return g;
 }

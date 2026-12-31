@@ -164,7 +164,10 @@ export function availableCash(c: Company, reserve: number) {
     g.cash +
     b.balance[A.Payable] -
     buys -
-    reserve * (payroll + interest + upkeep(b)) -
+    Math.max(
+      g.economy.firms[c.id]?.business?.reserve ?? 0,
+      reserve * (payroll + interest + upkeep(b)),
+    ) -
     spend.research -
     spend.advertising -
     spend.recruiting

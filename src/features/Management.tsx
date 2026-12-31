@@ -597,7 +597,7 @@ function Assignment({
           margin,
           credit: f.get("settle") === "credit",
           label:
-            companies[company].name +
+            (companies[company]?.name ?? "本社") +
             " / " +
             p.name +
             (buy ? " 仕入" : " 売却") +

@@ -80,7 +80,7 @@ export function ProfileView({
 }) {
   const { g } = useGame();
   const { company, sku } = source;
-  const own = company === g.companies.length,
+  const own = company === (g.controlledId ?? g.companies.length),
     p = itemAt(g, source)!,
     l = p.life!;
   const [tab, set] = useState(0);

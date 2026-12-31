@@ -516,7 +516,10 @@ export function Screens({ page }: { page: number }) {
                   {money(
                     g.economy.exchange!.reduce(
                       (n, x) =>
-                        n + x.price * (x.holders[g.companies.length]?.qty ?? 0),
+                        n +
+                        x.price *
+                          (x.holders[g.controlledId ?? g.companies.length]
+                            ?.qty ?? 0),
                       0,
                     ),
                   )}

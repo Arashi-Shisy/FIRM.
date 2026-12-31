@@ -1,3 +1,5 @@
+import { seeking } from "../engine/recruitment";
+import type { Allocation } from "../engine/restructure";
 import { useMemo, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, Network } from "lucide-react";
 import { money, RoleBadge, useGame } from "../components/ui";
@@ -234,7 +236,35 @@ function OrgTree({
 }
 
 export function Reorganization() {
-  const { g } = useGame();
+  const { g, dispatch } = useGame();
+  const [allocation, allocate] = useState<Allocation>({});
+  const [error, setError] = useState("");
+  const [confirming, confirm] = useState(false);
+  function toggle(
+    field: "products" | "contracts" | "equipment",
+    id: number,
+    label: string,
+  ) {
+    const selected = allocation[field] ?? [];
+    return (
+      <label>
+        <input
+          type="checkbox"
+          checked={selected.includes(id)}
+          onChange={(e) => {
+            confirm(false);
+            allocate({
+              ...allocation,
+              [field]: e.target.checked
+                ? [...selected, id]
+                : selected.filter((v) => v !== id),
+            });
+          }}
+        />
+        {label}
+      </label>
+    );
+  }
   const options = useMemo(() => reorganizationOptions(g), [g]);
   const initial = (
     kind: ReorganizationDraft["kind"],
@@ -259,12 +289,18 @@ export function Reorganization() {
   };
   const [details, setDetails] = useState(false);
   const [remaining, setRemaining] = useState(false);
-  const update = (p: Partial<ReorganizationDraft>) =>
+  const update = (p: Partial<ReorganizationDraft>) => {
+    confirm(false);
+    if (p.selected || p.source != null) allocate({});
     setDraft((v) => ({ ...v, ...p }));
+  };
   const choices =
     draft.kind === "establish" ? options.sources : options.absorptions;
   const preview = useMemo(() => previewReorganization(g, draft), [g, draft]);
   const start = (kind: ReorganizationDraft["kind"], source: number) => {
+    confirm(false);
+    allocate({});
+    setError("");
     setDraft(initial(kind, source));
     setMobile("source");
     setDetails(false);
@@ -296,7 +332,7 @@ export function Reorganization() {
       </div>
       <article className="groupNotice">
         <b>再編計画・プレビュー</b>
-        　実行機能は次の改修で解放予定です。この画面ではゲームの状態・資金・所属は変更しません。
+        　移管先と配下を確認し、資産・契約を選んで確定してください。
       </article>
       {choices.length === 0 ? (
         <p>
@@ -363,22 +399,38 @@ export function Reorganization() {
                   CEO候補
                   <select
                     aria-label="CEO候補"
-                    value={draft.ceo ?? ""}
-                    onChange={(e) =>
+                    value={
+                      draft.externalCEO != null
+                        ? "hire:" + draft.externalCEO
+                        : (draft.ceo ?? "")
+                    }
+                    onChange={(e) => {
+                      const value = e.target.value;
                       update({
                         ceo:
-                          e.target.value === ""
-                            ? undefined
-                            : Number(e.target.value),
-                      })
-                    }
+                          value && !value.startsWith("hire:")
+                            ? Number(value)
+                            : undefined,
+                        externalCEO: value.startsWith("hire:")
+                          ? Number(value.slice(5))
+                          : undefined,
+                      });
+                    }}
                   >
-                    <option value="">設立時に選任</option>
+                    <option value="">移管人員または求職者から選択</option>
                     {candidates.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
                       </option>
                     ))}
+                    {g.people.map(
+                      (p, i) =>
+                        seeking(g, i) && (
+                          <option key={"hire:" + i} value={"hire:" + i}>
+                            社外招へい・{p.name}（現週給 {money(p.salary)}）
+                          </option>
+                        ),
+                    )}
                   </select>
                 </label>
               </>
@@ -577,7 +629,7 @@ export function Reorganization() {
               {details && (
                 <div className="reorgAssets">
                   <p>
-                    候補は移管を確約するものではありません。数量・簿価は現在の移管元全体の保有分です。
+                    新設時は移す資産を選択してください。製品権利には完成品在庫を含みます。吸収時は全資産・負債を承継します。
                   </p>
                   {preview.book && (
                     <p>
@@ -599,6 +651,30 @@ export function Reorganization() {
                         <span>
                           {p.qty} 個／{money(p.value)}
                         </span>
+                        {draft.kind === "establish" &&
+                          (p.own
+                            ? toggle("products", p.id, "権利・在庫を移管")
+                            : p.qty > 0 && (
+                                <label>
+                                  移管数
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={p.qty}
+                                    value={allocation.inventory?.[p.id] ?? 0}
+                                    onChange={(e) => {
+                                      confirm(false);
+                                      allocate({
+                                        ...allocation,
+                                        inventory: {
+                                          ...allocation.inventory,
+                                          [p.id]: +e.target.value,
+                                        },
+                                      });
+                                    }}
+                                  />
+                                </label>
+                              ))}
                         {p.shared && <span className="warn">両社使用</span>}
                       </div>
                     ))
@@ -614,6 +690,16 @@ export function Reorganization() {
                           {f.lots.length} 件／簿価 {money(f.value)}
                         </span>
                         <small>能力 {f.capacity}</small>
+                        {draft.kind === "establish" &&
+                          f.lots.map((l) => (
+                            <span key={l.index}>
+                              {toggle(
+                                "equipment",
+                                l.index,
+                                "#" + l.index + " " + money(l.value),
+                              )}
+                            </span>
+                          ))}
                         {f.shared && <span className="warn">両社使用</span>}
                       </div>
                     ))
@@ -629,6 +715,8 @@ export function Reorganization() {
                           {nameOf(c.partner)} ／ 契約 #{c.id}
                         </small>
                         <span>{c.count} 個/週</span>
+                        {draft.kind === "establish" &&
+                          toggle("contracts", c.id, "承継")}
                         {c.shared && <span className="warn">要判断</span>}
                       </div>
                     ))
@@ -649,9 +737,63 @@ export function Reorganization() {
                 {!preview.issues.length && (
                   <b className="enough">組織案の入力確認済み</b>
                 )}
-                <small>
-                  実行前には株式・資金・在庫・債権債務・CEO・セーブ整合性の再検証が必要です。
-                </small>
+                {error && <p className="warn">{error}</p>}
+                {confirming && (
+                  <p>
+                    {preview.source.name} → {preview.right.name}　
+                    {draft.kind === "absorb"
+                      ? "全資産・負債を承継し、消滅会社の代表は退任します。"
+                      : "資本金 " +
+                        money(draft.capital) +
+                        "・権利 " +
+                        (allocation.products?.length ?? 0) +
+                        "件・在庫 " +
+                        Object.values(allocation.inventory ?? {}).reduce(
+                          (n, v) => n + v,
+                          0,
+                        ) +
+                        "個・設備 " +
+                        (allocation.equipment?.length ?? 0) +
+                        "件・契約 " +
+                        (allocation.contracts?.length ?? 0) +
+                        "件"}
+                  </p>
+                )}
+                <button
+                  className="primary"
+                  disabled={
+                    !!preview.issues.length ||
+                    (draft.kind === "establish" &&
+                      draft.ceo == null &&
+                      draft.externalCEO == null)
+                  }
+                  onClick={() => {
+                    if (!confirming) {
+                      confirm(true);
+                      return;
+                    }
+                    try {
+                      dispatch({
+                        type: "groupAction",
+                        action: "reorganize",
+                        draft,
+                        allocation,
+                      });
+                      start(
+                        "establish",
+                        options.home + Number(draft.kind === "establish"),
+                      );
+                    } catch (e) {
+                      setError((e as Error).message);
+                      confirm(false);
+                    }
+                  }}
+                >
+                  {confirming ? "再編を確定" : "再編内容を確認"}
+                </button>
+                {confirming && (
+                  <button onClick={() => confirm(false)}>戻る</button>
+                )}
               </div>
             </>
           ) : (

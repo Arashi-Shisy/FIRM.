@@ -10,6 +10,8 @@ npm run test:world -- --mode=smoke
 npm run test:strategies -- --mode=smoke
 ```
 
+グループ経営の直接操作、任免、売却、連結消去、設立・吸収、同週CF、株式数・貸借整合、保存再現は `node --import tsx --test tests/group-execution.test.js` で検証する。
+
 調達・営業の複数品目、契約と顧客配分、安全在庫は `node --import tsx --test tests/trade-network.test.js tests/trade-assets.test.js tests/markets.test.js` で検証する。割当画面の追加・解除・再表示は `tests/supply.browser.js`、長期の取引継続・管理枠不足は world の `network`、在庫回転は strategies の `turnover` に記録する。
 
 個別テストは実際の変更先に合わせて選択する。[実装索引](CODE_MAP.md) を参照。world の短期は20・500社、seed42、各13週の週次監査と500社の保存復元。strategies の短期は20社、seed42、品目5、13週で4戦略を固定・拡大従来・拡大併用の12条件で確認する。短期検証は長期の市場数・成長・黒字の判定を行わない。
@@ -39,7 +41,7 @@ npm run build
 |---|---|
 | `npm run test:browser:supply` | 創業、開発・取引・割当、主要経営画面 |
 | `npm run test:browser:stocks` | IPO・株式・資本政策 |
-| `npm run test:browser:group` | 資本関係図、グループ企業/出資一覧、組織再編案（部分選択・残存案・吸収統合・モバイル）、企業分析への遷移、製品ミニグラフの領域内表示 |
+| `npm run test:browser:group` | 直接経営への切替、グループ財務、資本関係図、グループ企業/出資一覧、組織再編案（部分選択・残存案・吸収統合・モバイル）、企業分析への遷移、製品ミニグラフの領域内表示 |
 | `npm run test:browser:slots` | クラウドセーブ、競合・復元、端末切替 |
 | `npm run test:browser:desk` | 社長室、専門画面への直接切替、表示状態の維持、秘書の助言・個別ダイアログ |
 | `npm run test:browser` | 上記5本すべて |

@@ -267,7 +267,7 @@ export function assignmentTip(
   if (!p) return "品目を選ぶと市場の状況を確認できます。";
   if (role === 0 && spec) {
     const q = (m?.products ?? [])
-      .filter((x) => x.ref?.company !== g.companies.length)
+      .filter((x) => x.ref?.company !== (g.controlledId ?? g.companies.length))
       .map((x) => x.performance)
       .sort((a, b) => a - b);
     const mid = Math.floor(q.length / 2);

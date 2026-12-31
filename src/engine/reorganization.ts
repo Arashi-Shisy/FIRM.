@@ -1,3 +1,5 @@
+import { seeking } from "./recruitment";
+import { ownershipGraph, votingRatio } from "./ownership";
 import { A, carrying, liabilities } from "./accounting";
 import { firmState } from "./business";
 import { materials } from "./catalog";
@@ -31,6 +33,7 @@ export type ReorganizationDraft = {
   capital: number;
   mode: "autonomous" | "direct";
   ceo?: number;
+  externalCEO?: number;
   selected: string[];
   /** Only absorption: keep, dissolve, or merge into an existing compatible group. */
   placement: Record<string, "keep" | "dissolve" | string>;
@@ -299,7 +302,35 @@ function dependencies(
 /** Validate and project only. No dispatch, book posting, NPC re-employment,
  * ID allocation, or saved-state mutation. The executor will revalidate fresh IDs. */
 export function previewReorganization(g: Game, draft: ReorganizationDraft) {
-  const options = reorganizationOptions(g);
+  return project(g, draft);
+}
+// The autonomous path can only project an absorption by the immediate owner.
+export function npcAbsorption(
+  g: Game,
+  draft: ReorganizationDraft,
+  parent: number,
+) {
+  const stocks = g.economy.exchange!;
+  if (
+    draft.kind !== "absorb" ||
+    !g.economy.firms[parent] ||
+    !g.economy.firms[draft.source] ||
+    g.economy.firms[parent].book.failed != null ||
+    g.economy.firms[draft.source].book.failed != null ||
+    ownershipGraph(stocks).parent.get(draft.source) !== parent ||
+    votingRatio(stocks[draft.source], parent) !== 1
+  )
+    return;
+  return project(g, draft, parent);
+}
+function project(g: Game, draft: ReorganizationDraft, parent?: number) {
+  const options =
+    parent == null
+      ? reorganizationOptions(g)
+      : {
+          sources: [{ id: draft.source }],
+          absorptions: [{ id: draft.source, parent }],
+        };
   const sourceInfo = options.sources.find((c) => c.id === draft.source);
   const absorbing = draft.kind === "absorb";
   const eligible = options.absorptions.find((c) => c.id === draft.source);
@@ -335,7 +366,14 @@ export function previewReorganization(g: Game, draft: ReorganizationDraft) {
       )
     )
       issues.push("CEO候補は移管対象の人員から選択してください");
-    if (draft.ceo == null)
+    if (
+      draft.externalCEO != null &&
+      (draft.ceo != null ||
+        !Number.isInteger(draft.externalCEO) ||
+        !seeking(g, draft.externalCEO))
+    )
+      issues.push("社外候補の所属を確認してください");
+    if (draft.ceo == null && draft.externalCEO == null)
       warnings.push("CEOは設立時に選任。既存会社のCEOは自動移管しません。");
   } else
     warnings.push(

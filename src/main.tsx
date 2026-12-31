@@ -1,3 +1,4 @@
+import { directView } from "./engine/groupControl";
 import { Desk, Guide, ContractFocus } from "./features/Guide";
 import { screenTip, productTip } from "./features/advice";
 
@@ -284,9 +285,12 @@ function App() {
       <Screens page={id} />
     );
   }
-  const liquidity = g && g.book?.failed == null ? cashPlan(g) : undefined;
+  const current =
+    g && page !== 8 && page !== 9 && page !== 0 ? directView(g) : g;
+  const liquidity =
+    current && current.book?.failed == null ? cashPlan(current) : undefined;
   const guide = page !== 0 && !wide;
-  const key = page + ":" + revision;
+  const key = page + ":" + revision + ":" + (g?.group?.focus ?? "home");
   function content() {
     if (!g) return null;
     return (
@@ -296,6 +300,23 @@ function App() {
             <Icon />
             {titles[page]}
           </h1>
+          {g.group?.focus != null && (
+            <button
+              onClick={() => {
+                setGame(
+                  apply(g, {
+                    type: "groupAction",
+                    action: "focus",
+                    id: g.companies.length,
+                  }),
+                );
+                change(true);
+              }}
+            >
+              {g.companies[g.group.focus].name} を直接経営中・本社に戻る
+            </button>
+          )}
+
           {page !== 0 && (
             <button aria-pressed={wide} onClick={() => expand(!wide)}>
               {guide ? "最大化" : "凪の助言を表示"}
@@ -333,7 +354,7 @@ function App() {
       ) : (
         <SessionContext.Provider
           value={{
-            g,
+            g: current!,
             open,
             go,
             dispatch: (c) => {
@@ -349,8 +370,8 @@ function App() {
               <header className="company-header">
                 {logo}
                 <b>
-                  <Crest name={g.name} />
-                  {g.name}
+                  <Crest name={current!.name} />
+                  {current!.name}
                 </b>
                 <aside />
                 <CalendarDays className="calendarIcon" />
@@ -358,8 +379,8 @@ function App() {
                   {calendar(g.week)} 第{((g.week - 1) % 52) + 1}週
                 </small>
                 <span className="weekTotal">通算第 {g.week} 週</span>
-                <strong className="cash" title={money(g.cash)}>
-                  {money(g.cash)}
+                <strong className="cash" title={money(current!.cash)}>
+                  {money(current!.cash)}
                 </strong>
                 <button
                   className="primary advance"
@@ -436,10 +457,10 @@ function App() {
                         tip={
                           page === 7
                             ? productTip(
-                                g,
+                                current!,
                                 selection[1] >= 0 ? selection[1] : selection[0],
                               )
-                            : screenTip(g, page)
+                            : screenTip(current!, page)
                         }
                       >
                         {content()}

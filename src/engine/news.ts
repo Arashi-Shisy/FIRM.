@@ -442,7 +442,7 @@ export function weeklyNews(g: Game, staff: Int32Array) {
         title: name + "、IR発信",
         body: x.ir.message,
       });
-    if (book.failed === week)
+    if (book.failed === week && !f?.business?.absorbed)
       add({
         key: "failed:" + id,
         section: "企業",

@@ -1,3 +1,6 @@
+import { reviewGroups } from "./groupPolicy";
+import { revoke, returns } from "./groupControl";
+import { syncGroup, closeGroup } from "./consolidation";
 import {
   prepareStockIndex,
   recordStockIndex,
@@ -295,7 +298,17 @@ export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
 export function markets(g: Game, week: number, observeIndex = true) {
   const e = g.economy;
   capitalDecisions(g, week);
+  if (week > 1 && week % 13 === 1) reviewGroups(g);
+  if (week > 0) {
+    revoke(g);
+    returns(g);
+    if (g.group || week % 13 === 1) syncGroup(g);
+  }
   operate(g, week);
+  if (week > 0) {
+    closeGroup(g, week);
+    revoke(g);
+  }
   matchStocks(g, week);
   if (observeIndex && week > 0) recordStockIndex(g, week);
   // Keep the legacy macro calendar stride fixed regardless of market size.

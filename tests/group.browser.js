@@ -197,6 +197,24 @@ try {
   await chartFits();
   if (process.env.QA_SHOTS)
     await p.screenshot({ path: "/tmp/firm-product-spark.png" });
+  await click("企業・IPO");
+  await click("グループ経営");
+  await click("経営指示");
+  await p.getByLabel("指示先").selectOption("2");
+  await click("直接経営へ");
+  await p.getByRole("button", { name: /直接経営中・本社に戻る/ }).waitFor();
+  await click("財務・銀行");
+  await p
+    .locator("header")
+    .getByText(g.companies[2].name, { exact: false })
+    .first()
+    .waitFor();
+  await p.getByRole("button", { name: /直接経営中・本社に戻る/ }).click();
+  await click("企業・IPO");
+  await click("グループ経営");
+  await click("グループ財務");
+  await p.getByLabel("集計範囲").selectOption("2");
+  await p.getByText("非支配持分", { exact: true }).first().waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

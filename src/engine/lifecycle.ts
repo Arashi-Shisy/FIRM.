@@ -49,13 +49,13 @@ export function note(l: Life, week: number, text: string, people?: number[]) {
 }
 export function itemAt(g: Game, r: Ref) {
   return r.company === g.companies.length
-    ? g.items[r.sku]
+    ? (g.homeView?.items ?? g.items)[r.sku]
     : g.economy.firms[r.company]?.business?.inventory[r.sku];
 }
 export function catalogueOf(g: Game, company: number): Ref[] {
   const source =
     company === g.companies.length
-      ? g.items
+      ? (g.homeView?.items ?? g.items)
       : g.economy.firms[company].business!.inventory;
   return Object.entries(source).flatMap(([id, p]) =>
     p.own ? [{ company, sku: +id }] : [],

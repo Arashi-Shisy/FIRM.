@@ -894,6 +894,8 @@ export function clearMarkets(
         p.value = Math.max(0, (p.value ?? p.cost ?? p.price) * (1 - decay));
         {
           p.book = Math.min(before, Math.round(p.value * p.qty));
+          if (p.deferred && p.deferred > 0)
+            p.deferred = Math.max(0, p.deferred - (before - p.book));
           playerPost(a, A.Loss, A.Inventory, before - p.book);
         }
       }

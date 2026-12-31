@@ -1,3 +1,4 @@
+import { GroupDesk, GroupFinance } from "./GroupDesk";
 import { useMemo } from "react";
 import { useView } from "../components/navigation";
 import { Panel, money, useGame } from "../components/ui";
@@ -46,6 +47,7 @@ function Branch({
   toggle,
   choose,
 }: BranchProps) {
+  const { g } = useGame();
   const children = childrenOf.get(c.id) ?? [];
   // Expand the first level; deeper branches can be explored on demand.
   const closed = collapsed[c.id] ?? c.authority.path.length > 1;
@@ -83,7 +85,11 @@ function Branch({
             </>
           )}
         </span>
-        <span className="groupMode">{accessLabel[c.authority.access]}</span>
+        <span className="groupMode">
+          {c.authority.mayDirect && g.economy.firms[c.id]?.business?.direct
+            ? "直接経営中"
+            : accessLabel[c.authority.access]}
+        </span>
         <small>
           {c.listed ? "上場" : "非上場"}
           {c.stopped ? "・倒産" : ""}　{c.ceo ?? "経営者不明"}
@@ -156,7 +162,13 @@ export function GroupManagement({ choose }: { choose: (id: number) => void }) {
           </div>
           <div>
             <small>CEO自律・監督対象</small>
-            <b>{open.length - full} 社</b>
+            <b>
+              {
+                open.filter((c) => !g.economy.firms[c.id].business?.direct)
+                  .length
+              }{" "}
+              社
+            </b>
           </div>
           <div>
             <small>その他の出資関係</small>
@@ -170,6 +182,8 @@ export function GroupManagement({ choose }: { choose: (id: number) => void }) {
           "グループ企業一覧",
           "関連会社・その他出資",
           "組織再編",
+          "経営指示",
+          "グループ財務",
         ].map((label, i) => (
           <button
             type="button"
@@ -182,11 +196,8 @@ export function GroupManagement({ choose }: { choose: (id: number) => void }) {
           </button>
         ))}
       </div>
-      {tab !== 3 && (
-        <article className="groupNotice">
-          現状は資本関係と経営権限の候補を確認できます。CEOの任免・直接操作・連結決算は次の実装で解放予定です。
-        </article>
-      )}
+      {tab === 4 && <GroupDesk companies={open} />}
+      {tab === 5 && <GroupFinance companies={open} />}
       {tab === 0 && (
         <>
           <small className="groupLegend">

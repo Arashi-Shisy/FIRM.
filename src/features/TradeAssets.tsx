@@ -445,7 +445,7 @@ export function Contracts() {
   const focus = useContext(ContractFocus);
   const [edit, set] = useState<Contract>();
   const [draft, revise] = useState<Contract>();
-  const mine = g.companies.length;
+  const mine = g.controlledId ?? g.companies.length;
   const rows = g.economy.contracts
     .filter((d) => d.buyer === mine || d.seller === mine)
     .reverse()
@@ -454,8 +454,11 @@ export function Contracts() {
   const partner = (d: Contract) => (d.buyer === mine ? d.seller : d.buyer);
   const product = (d: Contract) =>
     d.seller === mine
-      ? g.items[d.sku].name
-      : (g.economy.firms[d.seller].business?.inventory[d.sku]?.name ??
+      ? (g.items[d.sku]?.name ?? g.items[d.item]?.name ?? "旧製品")
+      : (g.economy.firms[d.seller]?.business?.inventory[d.sku]?.name ??
+        (d.seller === g.companies.length
+          ? g.homeView?.items[d.sku]?.name
+          : undefined) ??
         g.items[d.item].name);
   return (
     <Panel title="継続契約・商談">
@@ -491,7 +494,9 @@ export function Contracts() {
           data={rows}
           limit={10}
           search={(d) =>
-            g.companies[partner(d)].name + product(d) + labels[d.status]
+            (g.companies[partner(d)]?.name ?? g.homeView?.name ?? g.name) +
+            product(d) +
+            labels[d.status]
           }
           titles="取引先 品目 進捗 対応 単価(万円) 総目標(個/週) 契約(個/週) 直近スポット(個/週) 決済 残期間・満了 履行率 取引額(万円) 自社売上(万円) 自社粗利(万円) 未達理由・数量"
           row={(d) => {

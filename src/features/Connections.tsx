@@ -75,7 +75,7 @@ export function CompanyHistory({
   const events = [...(b.management?.events ?? [])];
   events.push(...(g.economy.exchange![id].capitalHistory ?? []));
   events.sort((a, b) => a.week - b.week);
-  if (f.book.failed != null)
+  if (f.book.failed != null && !b.absorbed)
     events.push({ week: f.book.failed, text: "資金不足で倒産" });
   return (
     <>
@@ -84,8 +84,12 @@ export function CompanyHistory({
         {b.management?.specialty}
       </p>
       <p>
-        {f.book.failed == null ? "現在の取扱品目" : "倒産時の取扱品目"}　
-        {goods.map((i) => g.items[i].name).join("・") || "なし"}
+        {b.absorbed
+          ? "吸収合併済み"
+          : f.book.failed == null
+            ? "現在の取扱品目"
+            : "倒産時の取扱品目"}
+        　{goods.map((i) => g.items[i].name).join("・") || "なし"}
       </p>
       {showExecutives && <ExecutiveHistory id={id} />}
       {events.length ? (
@@ -133,7 +137,7 @@ export function CompanyLink({ id }: { id: number }) {
   const { g } = useGame();
   const [shown, show] = useState(false);
   const f = g.economy.firms[id],
-    name = g.companies[id]?.name ?? g.name,
+    name = g.companies[id]?.name ?? g.homeView?.name ?? g.name,
     x = g.economy.exchange?.[id];
   return (
     <>
