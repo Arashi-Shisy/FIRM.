@@ -1,3 +1,4 @@
+import { GroupManagement } from "./GroupManagement";
 import { StockIndexChart } from "./StockIndex";
 import { Capital, Investors } from "./Capital";
 import { equityRelationship } from "../engine/ownership";
@@ -109,15 +110,13 @@ export function World() {
     bounds,
   );
   const through = cutoff(g.week);
+  const selectCompany = (i: number) => {
+    set(i);
+    setEnd(undefined);
+    view(2);
+  };
   const choose = (i: number) => (
-    <button
-      className={i === id ? "on" : ""}
-      onClick={() => {
-        set(i);
-        setEnd(undefined);
-        view(2);
-      }}
-    >
+    <button className={i === id ? "on" : ""} onClick={() => selectCompany(i)}>
       <Crest name={g.companies[i]?.name ?? g.name} />
       {g.companies[i]?.name ?? g.name}
     </button>
@@ -125,17 +124,20 @@ export function World() {
   return (
     <>
       <div className="tabs workspaceTabs">
-        {["株式市場", "資本政策", "銘柄分析", "企業実績"].map((t, i) => (
-          <button
-            key={i}
-            disabled={i === 3 && !f}
-            className={pane === i ? "on" : ""}
-            onClick={() => view(i)}
-          >
-            {t}
-          </button>
-        ))}
+        {["株式市場", "資本政策", "銘柄分析", "企業実績", "グループ経営"].map(
+          (t, i) => (
+            <button
+              key={i}
+              disabled={i === 3 && !f}
+              className={pane === i ? "on" : ""}
+              onClick={() => view(i)}
+            >
+              {t}
+            </button>
+          ),
+        )}
       </div>
+      {pane === 4 && <GroupManagement choose={selectCompany} />}
       <div className="pane" hidden={pane !== 1}>
         <Panel
           title={

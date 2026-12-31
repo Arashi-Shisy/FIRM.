@@ -1392,6 +1392,11 @@ dialog:has(.product-life) {
   width: 100%;
   height: 35px;
 }
+.strip .spark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .waterfall > div + div {
   border-left: 1px solid var(--line);
   padding-left: var(--s);
@@ -2677,4 +2682,160 @@ dialog:has(.comparison) article {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--line);
+}
+
+/* Compact capital tree: ownership branches, not the operational organization. */
+.groupMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s);
+  margin-block: var(--s);
+}
+.groupMetrics > div {
+  border: 1px solid var(--line);
+  padding: var(--s);
+  background: var(--head);
+  min-width: 0;
+}
+.groupMetrics small,
+.groupMetrics b {
+  display: block;
+}
+.groupMetrics b {
+  font-size: var(--kpi);
+}
+.groupNotice {
+  margin-block: var(--s);
+  padding: var(--s);
+  color: var(--sub);
+}
+.groupLegend {
+  display: block;
+  padding-inline: var(--s);
+}
+.groupChart {
+  margin-block: var(--s);
+  min-width: 0;
+}
+.groupTree {
+  list-style: none;
+  padding: 0 0 0 var(--s);
+  margin: 0 0 0 var(--s);
+  border-left: 1px solid var(--chart);
+}
+.groupTreeRoot {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.groupBranch {
+  position: relative;
+  padding-top: calc(var(--s) / 2);
+}
+.groupTree:not(.groupTreeRoot) > .groupBranch::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--s) * 2);
+  left: calc(-1 * var(--s));
+  width: var(--s);
+  height: 1px;
+  background: var(--chart);
+}
+.groupNode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s);
+  min-width: 0;
+  padding: calc(var(--s) / 2) var(--s);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--chart);
+  border-radius: var(--r);
+  background: var(--head);
+}
+.groupNode[data-access="home"] {
+  border-color: var(--blue);
+  background: var(--sel);
+}
+.groupNode[data-access="directEligible"] {
+  border-left-color: var(--production);
+}
+.groupNode[data-access="inactive"] {
+  border-left-color: var(--sub);
+}
+.groupName {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
+}
+.groupFold {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.groupStake {
+  font-size: var(--label);
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.groupMode {
+  font-size: var(--note);
+  color: var(--link);
+}
+.groupNode small {
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .groupMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--s) / 2);
+  }
+  .groupMetrics > div { padding: calc(var(--s) / 2) var(--s); }
+  .groupMetrics b { font-size: var(--title); }
+  .groupNotice { font-size: var(--label); }
+  .groupTree {
+    padding-left: calc(var(--s) / 2);
+    margin-left: calc(var(--s) / 2);
+  }
+  .groupTreeRoot {
+    padding-left: 0;
+    margin-left: 0;
+  }
+  .groupNode {
+    gap: calc(var(--s) / 2);
+  }
+  .groupName {
+    flex: 1 1 120px;
+  }
+  .groupStake { flex: 1 1 100%; }
+  .groupMode, .groupNode small { flex: 1 1 auto; }
+  .groupTree:not(.groupTreeRoot) > .groupBranch::before {
+    left: calc(-1 * var(--s) / 2);
+    width: calc(var(--s) / 2);
+  }
+}
+.groupTreeRoot .groupTree .groupTree .groupTree .groupTree .groupTree {
+  margin-left: 0;
+  padding-left: var(--s);
+}
+.groupTreeRoot
+  .groupTree
+  .groupTree
+  .groupTree
+  .groupTree
+  .groupTree
+  .groupTree {
+  padding-left: 0;
+  border-left: 0;
+}
+.groupTreeRoot
+  .groupTree
+  .groupTree
+  .groupTree
+  .groupTree
+  .groupTree
+  .groupTree
+  > .groupBranch::before {
+  display: none;
 }
