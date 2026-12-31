@@ -112,3 +112,113 @@ test("供給見込みがあっても営業担当不在の会社は外部調達�
   assert.equal(cost.covered, 0);
   assert.equal(cost.total, undefined);
 });
+
+const purchase = (item, count = 10) => ({
+  role: 6,
+  buy: true,
+  item,
+  count,
+  company: item,
+  label: "調達" + item,
+});
+const standardStaff = (g, id = 0) => {
+  g.people[id].salary = 16;
+  g.people[id].skills[6] = 60;
+  g.economy.profiles[id].experience = 0;
+};
+test("複数品目の調達担当は副品目でも再利用し、給与を管理負荷で配賦する", () => {
+  const g = restore(initial);
+  standardStaff(g);
+  g.units = [
+    {
+      role: 6,
+      ids: [0],
+      name: "調達ポートフォリオ",
+      task: { ...purchase(0), more: [purchase(1)] },
+    },
+  ];
+  const quote = { company: 0, price: 10, capacity: 10 };
+  const before = structuredClone(g);
+  const a = buyCost(g, 0, 10, undefined, quote);
+  const b = buyCost(g, 1, 10, undefined, quote);
+  for (const c of [a, b]) {
+    assert.equal(c.newWorkers, 0);
+    assert.equal(c.unitName, "調達ポートフォリオ");
+    assert.equal(c.totalPoints, 6);
+    assert.equal(c.reservedPoints, 2);
+    assert.equal(c.points, 4);
+    assert.equal(c.usedPoints, 2);
+    assert.equal(c.teamWages, 16);
+    assert.equal(c.wages, 8);
+    assert.equal(c.labor, 0.8);
+    assert.equal(c.total, 10.8);
+    assert.equal(c.additional, 10);
+  }
+  assert.equal(a.wages + b.wages, 16);
+  assert.deepEqual(g, before);
+});
+
+test("他品目の契約・スポット併用と直近実績の管理枠を確保する", () => {
+  const g = restore(initial);
+  standardStaff(g);
+  const unit = {
+    role: 6,
+    ids: [0],
+    name: "調達",
+    task: { ...purchase(0), contractId: 1, more: [purchase(1)] },
+  };
+  g.units = [unit];
+  g.economy.contracts = [
+    { id: 1, buyer: g.controlledId, item: 0, status: "active", count: 4 },
+  ];
+  const quote = { company: 0, price: 10, capacity: 10 };
+  const minimum = buyCost(g, 1, 10, unit, quote);
+  assert.equal(minimum.reservedPoints, 3);
+  assert.equal(minimum.points, 3);
+  unit.usage = { 0: 4, 1: 2 };
+  const recent = buyCost(g, 1, 10, unit, quote);
+  assert.equal(recent.reservedPoints, 4);
+  assert.equal(recent.points, 2);
+  assert.equal(recent.usedPoints, 2);
+  assert.equal(recent.wages, (16 * 2) / 6);
+  assert.equal(recent.additional, 10);
+  // Once the other line's contract has expired it does not reserve
+  // hypothetical future management work.
+  g.economy.contracts[0].status = "expired";
+  assert.equal(buyCost(g, 1, 10, unit, quote).reservedPoints, 0);
+});
+
+test("他品目で共有管理枠を使い切った担当を使わず、明示した担当なら不足を表示する", () => {
+  const g = restore(initial);
+  standardStaff(g);
+  const unit = {
+    role: 6,
+    ids: [0],
+    name: "飽和",
+    task: { ...purchase(0), more: [purchase(1), purchase(2), purchase(3)] },
+  };
+  g.units = [unit];
+  const quote = { company: 0, price: 10, capacity: 10 };
+  const explicit = buyCost(g, 3, 10, unit, quote);
+  assert.equal(explicit.reservedPoints, 6);
+  assert.equal(explicit.points, 0);
+  assert.equal(explicit.covered, 0);
+  assert.equal(explicit.total, undefined);
+  assert.equal(explicit.newWorkers, 0);
+  assert.match(
+    sourcingRecommendation(sourcingCost(g, 3, 10, unit, quote), g.cash),
+    /他品目の管理枠/,
+  );
+  const fresh = buyCost(g, 3, 10, undefined, quote);
+  assert.equal(fresh.newWorkers, 1);
+  assert.equal(fresh.total, 10 + g.economy.wage / 10);
+  standardStaff(g, 1);
+  g.units.push({ role: 6, ids: [1], name: "待機" });
+  const idle = buyCost(g, 3, 10, undefined, quote);
+  assert.equal(idle.unitName, "待機");
+  assert.equal(idle.newWorkers, 0);
+  assert.equal(idle.total, 11.6);
+  // An explicitly selected staffed desk is never silently replaced by
+  // another unit, even when the alternative would be more convenient.
+  assert.equal(buyCost(g, 3, 10, unit, quote).covered, 0);
+});

@@ -275,7 +275,11 @@ export function CostComparison({
         titles="比較項目 内製 外部調達"
         rows={[
           ["材料・操業／仕入", value(make.direct), value(buy?.direct)],
-          ["担当人件費", value(make.labor), value(buy?.labor)],
+          [
+            "担当人件費",
+            value(make.labor),
+            value(buy?.full ? buy.labor : undefined),
+          ],
           ["維持・償却", value(make.fixed), "0.00"],
           [
             "総コスト（万円/個）",
@@ -313,14 +317,34 @@ export function CostComparison({
               <CompanyLink id={q.company} /> {q.count}個×{q.price}万円
             </span>
           ))}
-          （{buy.points}pt/週、スポット想定）
+          （試算で使用 {buy.usedPoints}pt）
         </small>
+      )}
+      {buy && (
+        <div className="chainFactRow">
+          <span>
+            {buy.unitName ?? "新規人員"}　管理枠{" "}
+            <b>
+              {buy.points}/{buy.totalPoints}pt/週
+            </b>
+          </span>
+          <span>
+            他品目 {buy.reservedPoints}pt ・ 対象 {buy.usedPoints}pt
+          </span>
+          <span>
+            給与配賦{" "}
+            <b>
+              {value(buy.full ? buy.wages : undefined)} / {value(buy.teamWages)}
+              万円/週
+            </b>
+          </span>
+        </div>
       )}
       <p>{sourcingRecommendation(comparison, g.cash)}</p>
       <small>
         総コストは対象人員の給与と設備の維持・償却を含む管理会計上の試算です。追加負担は既存人員の給与・既存設備の固定費を除きます。
         既存設備は他製品の計画使用枠を差し引き、追加分は小型設備で試算。材料は在庫原価または市場価格（材料の調達人件費は別）。
-        既存の対象・待機ユニットを利用し、新規人員は技能60・平均賃金で試算。外部は新規取引候補のある最大3社の参考スポット見積で、全量見込めない場合は総単価を表示しません。
+        調達の管理枠は他品目の予定負荷・直近実績を確保し、対象品目に使う管理ptに応じて給与を配賦。既存の対象・待機ユニットを利用し、新規人員は技能60・平均賃金で試算。外部は新規取引候補のある最大3社の参考スポット見積で、全量見込めない場合は総単価を表示しません。
         設備取得額は別途必要、実際の契約・供給を保証するものではありません。既存給与・固定費が自動的に減るわけではありません。
       </small>
       {!compact && (

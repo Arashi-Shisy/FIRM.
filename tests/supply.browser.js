@@ -101,28 +101,45 @@ try {
   await sel("chainCategoryField", "");
   await sel("chainCategory", initialCategory);
   assert.equal(await p.inputValue("[name=chainCategory]"), initialCategory);
-  async function create(text, n = 0) {
-    await p.locator(".pick").filter({ hasText: text }).nth(n).click();
+  async function create(text, n = 0, item) {
+    const candidates = p
+      .locator(item == null ? ".pick" : ".pick[data-item='" + item + "']")
+      .filter({ hasText: text })
+      .filter({ visible: true });
+    await candidates.nth(n).click();
     await click("ユニット新設");
     await p.locator("dialog [type=checkbox]").first().check();
     await click("新設");
   }
-  await create("内製", 1);
+  await create("内製", 0, 4);
   assert.equal(await p.inputValue("[name=install]"), "small");
   await p.fill("[name=target]", "6");
   await p.fill("[name=stock]", "12");
   if ((await p.inputValue("[name=item]")) !== "4")
     throw Error("合金の選択に失敗");
   await click("割り当てる");
-  await p.locator(".pick").filter({ hasText: "内製" }).nth(1).click();
+  await p
+    .locator(".pick[data-item='4']")
+    .filter({ hasText: "内製" })
+    .filter({ visible: true })
+    .click();
   await click("割当編集");
   assert.equal(await p.inputValue("[name=target]"), "6");
   assert.equal(await p.inputValue("[name=stock]"), "12");
   await click("×");
-  await p.locator(".pick").filter({ hasText: "内製" }).nth(1).click();
+  await p
+    .locator(".pick[data-item='4']")
+    .filter({ hasText: "内製" })
+    .filter({ visible: true })
+    .click();
   await click("解除");
   await click("解除する");
-  await p.locator(".pick").filter({ hasText: "内製" }).first().click();
+  await p
+    .locator(".pick")
+    .filter({ hasText: "内製" })
+    .filter({ visible: true })
+    .first()
+    .click();
   await p.locator(".candidate").first().click();
   await click("割り当てる");
   await create("開発");
@@ -149,7 +166,7 @@ try {
   await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
   await click("サプライチェーン");
   await sel("chainProduct", 150);
-  await create("仕入", 1);
+  await create("仕入", 0, 4);
   if (
     (await p.inputValue("[name=buy]")) !== "1" ||
     (await p.inputValue("[name=item]")) !== "4"
@@ -157,7 +174,11 @@ try {
     throw Error("buy");
   await click("割り当てる");
   const editPurchase = async () => {
-    await p.locator(".pick").filter({ hasText: "仕入" }).nth(1).click();
+    await p
+      .locator(".pick[data-item='4']")
+      .filter({ hasText: "仕入" })
+      .filter({ visible: true })
+      .click();
     await click("割当編集");
   };
   await editPurchase();
@@ -244,7 +265,16 @@ try {
   await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
   await click("サプライチェーン");
   assert.equal(await p.locator(".worker").count(), 8);
-  await p.waitForSelector(".chain svg g path");
+  await p.waitForSelector(".chainStage .stageArrow path");
+  assert.equal(await p.locator(".chainStage").count(), 3);
+  assert.match(await p.locator(".chainSummary").innerText(), /自社製品在庫/);
+  assert.ok(
+    await p.evaluate(() => {
+      const el = document.querySelector('.content[data-page="7"]');
+      return el.scrollHeight <= el.clientHeight + 2;
+    }),
+    "PCでは工程内スクロールに統一",
+  );
   await click("契約一覧");
   const order = p.locator("tr").filter({ hasText: "卸売 Arc One" });
   await order.first().waitFor();

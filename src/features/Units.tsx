@@ -110,68 +110,74 @@ export function Units() {
           <GripVertical />
           <RoleBadge role={u.role} />
           <button
-            className="entity"
+            className="entity stationName"
+            title={u.name}
             onClick={() => open({ kind: "team", index })}
           >
             {u.name}
           </button>
-          <aside />
-          <small>
-            <UnitLink index={index} count />
-            　実効能力（点・100超可）{" "}
-            <Rating value={u.ids.length ? skill(g, u) : undefined} />
-          </small>
         </div>
-        <div className="mission">
-          {isTrade(t) && !t.buy
-            ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
-            : (t?.label ?? "未割当")}
-          {isTrade(t) && t.more && (
-            <small>
-              ほか{t.more.length}品目　
-              {t.more.map((r) => g.items[r.item].name).join("・")}
+        <div className="stationStats">
+          <UnitLink index={index} count />
+          <span>
+            実効能力 <Rating value={u.ids.length ? skill(g, u) : undefined} />{" "}
+            点
+          </span>
+        </div>
+        <div className="mission" title={t?.label ?? "未割当"}>
+          <span className="missionLabel">
+            {isTrade(t) && !t.buy
+              ? t.label.replace(/ 売却(?=（|$)/, " 法人向け卸売")
+              : (t?.label ?? "未割当")}
+          </span>
+          {isTrade(t) ? (
+            <small
+              title={lines(t)
+                .map((r) => g.items[r.item].name + " 上限" + r.count + "個/週")
+                .join("・")}
+            >
+              {t.more ? lines(t).length + "品目 " : "週" + t.count + "個 "}管理{" "}
+              {u.managed ?? 0}/{u.ids.length ? tradePoints(skill(g, u)) : 0}pt
             </small>
+          ) : t?.role === 0 && t.project ? (
+            <small>累計 {t.project.cost}万円</small>
+          ) : (
+            <small>&nbsp;</small>
           )}
-          {isTrade(t) &&
-            (t.contractId
-              ? "　週" + t.count + "個"
-              : "　スポット上限 週" + t.count + "個まで")}
-          {(u.role === 2 || u.role === 6) && (
-            <small>
-              　管理 {u.managed ?? 0}pt使用（前週） / 能力
-              {u.ids.length ? tradePoints(skill(g, u)) : 0}pt/週
-            </small>
-          )}
-          {t?.role === 0 && t.project && " ・ 累計" + t.project.cost + "万円"}
         </div>
         <div className="signal" data-mode={mode}>
           <i />
-          {t?.role === 4 && !t.campaign && "旧調査 ・ "}
-          {isTrade(t) && t.more
-            ? lines(t).filter((r) => tradeLineReport(u, r).issue).length
-              ? "一部品目に取引上の課題"
-              : "品目別の前週実績"
-            : activityText(u.status || "待機中")}
+          <span className="stationSignalText" title={u.status ?? "待機中"}>
+            {t?.role === 4 && !t.campaign && "旧調査 ・ "}
+            {isTrade(t) && t.more
+              ? lines(t).filter((r) => tradeLineReport(u, r).issue).length
+                ? "一部品目に取引上の課題"
+                : "品目別の前週実績"
+              : activityText(u.status || "待機中")}
+          </span>
           {t?.role === 0 && !t.done && <Gauge value={t.progress ?? 0} />}
         </div>
         {isTrade(t) && t.more && (
-          <Table
-            titles="品目 上限(個/週) 契約実績(個) スポット実績(個) 管理(pt) 状況"
-            rows={lines(t).map((r) => {
-              const report = tradeLineReport(u, r);
-              return [
-                g.items[r.item].name,
-                r.count,
-                report.contract,
-                report.spot,
-                report.points,
-                <span className={report.issue ? "warn" : ""}>
-                  {report.reasons.join("・") ||
-                    (report.records.length ? "取引実績あり" : report.status)}
-                </span>,
-              ];
-            })}
-          />
+          <details className="stationPortfolio">
+            <summary>品目別実績（{lines(t).length}品目）</summary>
+            <Table
+              titles="品目 上限(個/週) 契約実績(個) スポット実績(個) 管理(pt) 状況"
+              rows={lines(t).map((r) => {
+                const report = tradeLineReport(u, r);
+                return [
+                  g.items[r.item].name,
+                  r.count,
+                  report.contract,
+                  report.spot,
+                  report.points,
+                  <span className={report.issue ? "warn" : ""}>
+                    {report.reasons.join("・") ||
+                      (report.records.length ? "取引実績あり" : report.status)}
+                  </span>,
+                ];
+              })}
+            />
+          </details>
         )}
         <div className="stationOps">
           {isTrade(t) && t.more && (

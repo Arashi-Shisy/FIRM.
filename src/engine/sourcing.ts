@@ -11,6 +11,7 @@ import {
   packageFor,
 } from "./facilities";
 import { offers } from "./partners";
+import { lines, ownerOf } from "./portfolio";
 
 type Quote = Pick<
   ReturnType<typeof offers>[number],
@@ -83,22 +84,71 @@ export function makeCost(g: Game, id: number, volume: number) {
   };
 }
 
+// Conservative weekly estimate: other lines retain their commitments and
+// at least their basic spot/contract workload or the observed recent load.
+function otherManagement(g: Game, u: Unit, id: number) {
+  return lines(u.task).reduce((sum, t) => {
+    if (t.item === id || !t.buy) return sum;
+    const d =
+      t.contractId == null
+        ? undefined
+        : g.economy.contracts.find((x) => x.id === t.contractId);
+    let minimum: number = loadPoints.spot;
+    if (d) {
+      if (d.status === "active" || d.status === "pending")
+        minimum =
+          loadPoints.contract + (t.count > d.count ? loadPoints.spot : 0);
+      else if (d.status === "talk")
+        minimum = d.negotiated ? 0 : loadPoints.talk;
+      else return sum; // Waiting on a response, closed or expired.
+    }
+    return sum + Math.max(minimum, u.usage?.[t.item] ?? 0);
+  }, 0);
+}
+
 function procurement(g: Game, id: number, preferred?: Unit) {
-  const eligible = (u: Unit) =>
-    u.role === 6 &&
-    u.ids.length &&
-    (u.task?.role === 6
-      ? u.task.item === id
-      : !u.task && !u.vacancy && u.inbound == null);
-  const u =
-    preferred?.role === 6 && preferred.ids.length
-      ? preferred
-      : (g.units.find((u) => eligible(u) && u.task?.role === 6) ??
-        g.units.find(eligible));
-  const wages = u
-    ? u.ids.reduce((n, i) => n + g.people[i].salary, 0)
-    : g.economy.wage;
-  return { ability: u ? skill(g, u) : 60, wages, newWorkers: u ? 0 : 1 };
+  const eligible = (u: Unit) => u.role === 6 && u.ids.length > 0;
+  const info = (u?: Unit) => {
+    // An editor can supply a draft unit with the same member array but new
+    // assignments. Keep the draft's portfolio and the real unit's leadership.
+    const real =
+      u &&
+      (g.units.includes(u)
+        ? u
+        : (g.units.find((x) => x.role === u.role && x.ids === u.ids) ?? u));
+    const ability = real ? skill(g, real) : 60;
+    const totalPoints = tradePoints(ability);
+    const reservedPoints = u
+      ? Math.min(totalPoints, otherManagement(g, u, id))
+      : 0;
+    return {
+      ability,
+      totalPoints,
+      reservedPoints,
+      points: totalPoints - reservedPoints,
+      teamWages: u
+        ? u.ids.reduce((n, i) => n + g.people[i].salary, 0)
+        : g.economy.wage,
+      unitName: u?.name,
+      newWorkers: u ? 0 : 1,
+    };
+  };
+  if (preferred) {
+    const u = ownerOf(preferred);
+    if (eligible(u)) return info(u);
+  }
+  const suitable = g.units
+    .filter(
+      (u) => eligible(u) && lines(u.task).some((t) => t.buy && t.item === id),
+    )
+    .map(info)
+    .filter((x) => x.points >= loadPoints.spot)
+    .sort((a, b) => b.points - a.points || b.ability - a.ability);
+  if (suitable.length) return suitable[0];
+  const idle = g.units.find(
+    (u) => eligible(u) && !u.task && !u.vacancy && u.inbound == null,
+  );
+  return info(idle);
 }
 
 function bundle(quotes: Quote[], volume: number, partners: number) {
@@ -128,13 +178,15 @@ export function buyCost(
   if (!Number.isInteger(volume) || volume < 1)
     throw Error("週次数量を確認してください");
   const staff = procurement(g, id, preferred);
-  const points = tradePoints(staff.ability);
-  const partners = Math.min(3, Math.floor(points / loadPoints.spot));
-  const candidates = quoted
-    ? [quoted]
-    : offers(g, id, true, staff.ability, volume).filter(
-        (q) => q.accepted && q.capacity > 0 && q.staffing.candidates > 0,
-      );
+  const partners = Math.min(3, Math.floor(staff.points / loadPoints.spot));
+  const candidates =
+    partners === 0
+      ? []
+      : quoted
+        ? [quoted]
+        : offers(g, id, true, staff.ability, volume).filter(
+            (q) => q.accepted && q.capacity > 0 && q.staffing.candidates > 0,
+          );
   const sorted = [...candidates].sort(
     (a, b) => a.price - b.price || b.capacity - a.capacity,
   );
@@ -155,11 +207,19 @@ export function buyCost(
   )[0];
   const full = best.covered >= volume;
   const direct = full ? best.amount / volume : undefined;
-  const labor = staff.wages / volume;
+  const usedPoints = best.lines.length * loadPoints.spot;
+  // Management labor is shared, not charged in full to every portfolio line.
+  // The full-cost comparison allocates existing salary only; additional cost
+  // still excludes existing staff costs and includes only newly hired salary.
+  const wages = staff.reservedPoints
+    ? (staff.teamWages * usedPoints) / (usedPoints + staff.reservedPoints)
+    : staff.teamWages;
+  const labor = wages / volume;
   return {
     ...best,
     ...staff,
-    points,
+    usedPoints,
+    wages,
     full,
     direct,
     labor,
@@ -199,6 +259,8 @@ export function sourcingRecommendation(
   const { make, buy, substitute, liveContract } = c;
   if (substitute)
     return "外部は同カテゴリの別製品です。性能・ブランド差も比較してください。";
+  if (buy && buy.points < loadPoints.spot)
+    return "他品目の管理枠を確保すると、この担当では仕入に必要な枠が足りません。担当の見直し・増員を検討し、比較は保留しましょう。";
   if (buy?.total == null || buy.additional == null)
     return "全量の外部見積がなく、比較は保留しましょう。";
   if (liveContract)

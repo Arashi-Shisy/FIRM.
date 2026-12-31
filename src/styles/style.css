@@ -564,7 +564,9 @@ footer {
 [data-role="4"] {
   --role: var(--recruiting);
 }
-[data-role="6"] { --role: var(--production); }
+[data-role="6"] {
+  --role: var(--production);
+}
 [data-role="5"] {
   --role: var(--publicity);
 }
@@ -1923,4 +1925,405 @@ dialog:has(.comparison) {
 dialog:has(.comparison) article {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Specialist screens: one bounded work area, controls stay above their lists. */
+@media (min-width: 981px) and (min-height: 680px) {
+  .content:is([data-page="1"], [data-page="3"]) > section:has(> .scroll) {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .content:is([data-page="1"], [data-page="3"])
+    > section:has(> .scroll)
+    > :not(.scroll) {
+    flex-shrink: 0;
+  }
+  .content:is([data-page="1"], [data-page="3"])
+    > section:has(> .scroll)
+    > .scroll {
+    flex: 1 1 0;
+    min-height: 100px;
+    max-height: none;
+  }
+  .content[data-page="2"] .orgBoard {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .content[data-page="2"] .hierarchy {
+    flex: 1 1 0;
+    min-height: 100px;
+  }
+  .content[data-page="7"] > .chainWorkspace {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+
+/* Unit cards: names, staffing, task, status, and actions have fixed positions. */
+.station {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stationTop {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.stationTop .stationName {
+  display: block;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stationStats {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  font-size: var(--note);
+  min-height: 23px;
+  font-variant-numeric: tabular-nums;
+}
+.station .mission {
+  margin: 2px 0;
+  min-height: calc(var(--body) * var(--leading) * 2);
+  max-height: calc(var(--body) * var(--leading) * 2);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.station .signal {
+  min-height: 22px;
+  margin: 0;
+}
+.stationPortfolio {
+  font-size: var(--label);
+}
+.stationPortfolio > summary {
+  padding: 4px 0;
+  color: var(--link);
+  cursor: pointer;
+}
+.stationOps {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* Supply board: aligned stages, concise operating summaries, details on demand. */
+.chainWorkspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  container-name: supply;
+}
+.chainFilters {
+  padding: 8px;
+  gap: 8px;
+  align-items: end;
+  flex: 0 0 auto;
+}
+.chainFilters label {
+  flex: 1 1 125px;
+}
+.chainFilters button {
+  flex-shrink: 0;
+}
+.chainSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)) minmax(
+      0,
+      1.4fr
+    );
+  gap: 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--r);
+  flex: 0 0 auto;
+}
+.chainSummary > div {
+  padding: 8px 10px;
+  min-width: 0;
+  border-inline-end: 1px solid var(--line);
+}
+.chainSummary > div:last-child {
+  border-inline-end: 0;
+}
+.chainSummary small {
+  display: block;
+  color: var(--sub);
+  font-size: var(--note);
+}
+.chainSummary b {
+  display: block;
+  font-size: var(--section);
+  overflow-wrap: anywhere;
+}
+.chainBoard {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 1 1 auto;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.chainStage {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.chainStage > h3 {
+  flex: 0 0 auto;
+  background: var(--head);
+  margin: 0;
+  padding: 8px;
+  gap: 6px;
+  min-height: 36px;
+  border-bottom: 1px solid var(--line);
+}
+.chainStage > h3::before {
+  content: none !important;
+}
+.chainStage .stageArrow {
+  width: 24px;
+  height: 12px;
+  margin-left: auto;
+  color: var(--chart-tip);
+  flex-shrink: 0;
+}
+.chainFlow {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 7px;
+  gap: 7px;
+  justify-content: flex-start;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.chainFlow > section {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.chainFlow section h3 {
+  padding: 6px 8px;
+}
+.chainFlow article {
+  padding: 6px 8px;
+}
+.chainMaterialHead {
+  gap: 5px;
+}
+.chainMaterialHead .entity {
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.chainMaterialHead small,
+.chainMaterialHead b {
+  flex: 0 0 auto;
+  font-size: var(--note);
+}
+.chainFactRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 5px 8px;
+  color: var(--sub);
+  font-size: var(--note);
+  flex-wrap: wrap;
+}
+.chainFactRow b {
+  color: var(--text);
+}
+.chainFactRow .warn b {
+  color: inherit;
+}
+.chainNote {
+  display: block;
+  padding: 0 8px 5px;
+  font-size: var(--note);
+}
+.chainBreakdown {
+  padding: 3px 8px;
+  margin: 0;
+  font-size: var(--note);
+}
+.chainBreakdown > summary {
+  cursor: pointer;
+  color: var(--link);
+  padding: 3px 0;
+}
+.chainBreakdown[open] {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.chainFlow .pick {
+  padding: 5px 8px;
+  margin: 0;
+  min-height: 31px;
+}
+.chainWorker {
+  display: block;
+  padding: 5px 8px;
+  border-top: 1px solid var(--line);
+  font-size: var(--note);
+  min-width: 0;
+}
+.chainWorkerTop,
+.chainWorkerResult {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.chainWorkerTop > button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+.chainWorkerTop > small {
+  flex: 0 0 auto;
+}
+.chainWorkerTop > button:last-child:not(:first-child) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chainWorkerResult > span {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chainWorkerResult > small {
+  flex: 0 0 auto;
+}
+.chainWorker .chainBreakdown {
+  padding: 0;
+}
+.chainFlow .scroll {
+  max-height: none;
+}
+.chainFlow table {
+  font-size: var(--label);
+}
+.chainFlow :is(td, th) {
+  padding: 5px 6px;
+}
+.chainFooter {
+  color: var(--sub);
+  font-size: var(--note);
+  flex: 0 0 auto;
+}
+.chainWorkspace .stageTabs {
+  flex: 0 0 auto;
+}
+@media (min-width: 981px) and (min-height: 680px) {
+  .chainStage .chainFlow {
+    flex: 1 1 0;
+  }
+}
+@container supply (max-width: 700px) {
+  .chainWorkspace .stageTabs {
+    display: flex;
+  }
+  .chainBoard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chainBoard .chainStage[data-active="false"] {
+    display: none;
+  }
+  .chainStage .stageArrow {
+    display: none;
+  }
+  .chainSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chainSummary > div:first-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 950px), (max-height: 679px) {
+  .chainWorkspace {
+    flex: 0 0 auto;
+  }
+  .chainBoard {
+    flex: 0 0 auto;
+  }
+  .chainFlow {
+    overflow: visible;
+  }
+}
+@media (max-width: 950px) {
+  .chainBoard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chainStage .stageArrow {
+    display: none;
+  }
+}
+.station .mission {
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--body) * var(--leading) * 2);
+  min-height: calc(var(--body) * var(--leading) * 2);
+  max-height: none;
+  gap: 0;
+  overflow: visible;
+}
+.station .mission > :is(span, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 1em;
+}
+.station .signal {
+  flex-wrap: nowrap;
+}
+.stationSignalText {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.station .signal > i {
+  flex: 0 0 7px;
+}
+.chainCostLink {
+  width: calc(100% - 16px);
+  margin: 0 8px 5px;
+  padding: 4px 6px;
+  justify-content: space-between;
+  color: var(--link);
+  font-size: var(--label);
+}
+.chainCostLink svg {
+  width: 12px;
+  height: 12px;
 }

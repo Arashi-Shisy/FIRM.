@@ -112,9 +112,15 @@ export function productTip(g: Game, id: number) {
     ];
   return (
     p.name +
-    "の自社在庫は" +
-    (p.qty ?? 0) +
-    "個。" +
+    (p.own || p.mat
+      ? "の在庫は" + (p.qty ?? 0) + "個。"
+      : "の自社製品在庫は" +
+        g.items
+          .filter((x) => x.own && x.category === p.name)
+          .reduce((n, x) => n + (x.qty ?? 0), 0) +
+        "個、仕入完成品在庫は" +
+        (p.qty ?? 0) +
+        "個。") +
     (!m
       ? "市場はまだ未集計です。"
       : "前週の市場全体は需要" +
