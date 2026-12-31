@@ -541,6 +541,17 @@ export function Units() {
             page({});
           }}
         />
+        <button
+          type="button"
+          className="filterReset"
+          disabled={!query}
+          onClick={() => {
+            search("");
+            page({});
+          }}
+        >
+          絞り込みリセット
+        </button>
         <button disabled={!!term} onClick={() => setAll(false)}>
           すべて展開
         </button>
@@ -585,6 +596,7 @@ export function Units() {
       {moving && (
         <Modal
           title={title(moving) + " の移動先"}
+          size="compact"
           close={() => select(undefined)}
         >
           {[

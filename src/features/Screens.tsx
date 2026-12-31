@@ -16,12 +16,11 @@ import { ProductDetails } from "./ProductDetails";
 import { Overview, important } from "./Overview";
 import { Delta, ProductIcon, Mix, Crest } from "../components/Visual";
 import { carrying, cashPlan } from "../engine/accounting";
-import { Financials, Capital } from "./Financials";
+import { Financials, BankEquipment } from "./Financials";
 import { useState } from "react";
 import { Directory } from "../components/Directory";
 import { ProductMarkets } from "./ProductMarkets";
 import { Personnel } from "./Personnel";
-import { banks } from "../engine/economy";
 import {
   Activity,
   Building2,
@@ -44,6 +43,7 @@ import {
 } from "../components/ui";
 import { offers } from "../engine/partners";
 import { OfferComparison } from "./OfferComparison";
+import { marketFor, ownMarketIds } from "./marketNavigation";
 function Prices({
   data,
   buy,
@@ -58,17 +58,28 @@ export const bill = (p: Item) =>
     .map((x) => x.name + " × " + x.count)
     .join("、");
 export function Screens({ page }: { page: number }) {
-  const { g, open, go, dispatch } = useGame();
+  const { g, open, go } = useGame();
   const [detail, show] = useState<number>();
   const [range, scope] = useView("range", 0);
   const selected = detail == null ? undefined : g.items[detail];
   const [pane, switchPane] = useView("pane", 0);
   const [partnerItem, setPartnerItem] = useView("partnerItem", 0);
+  const [partnerOwn, setPartnerOwn] = useView("partnerOwn", false);
+  const [partnerReset, resetPartner] = useState(0);
+  const handled = ownMarketIds(g);
+  const ownItem = (p: Item) =>
+    !!p.own || (p.qty ?? 0) > 0 || handled.has(marketFor(g.items, p));
+  const available = (p: Item) => p.life?.salesEnd == null;
+  const hasOwn = g.items.some((p) => available(p) && ownItem(p));
+  const scopePartner = partnerOwn && hasOwn;
+  const partnerEligible = (p: Item) =>
+    available(p) && (!scopePartner || ownItem(p));
   const activePartnerItem =
-    g.items[partnerItem]?.life?.salesEnd == null && g.items[partnerItem]
+    g.items[partnerItem] && partnerEligible(g.items[partnerItem])
       ? partnerItem
-      : g.items.findIndex((p) => p.life?.salesEnd == null);
+      : g.items.findIndex(partnerEligible);
   const [week, setWeek] = useView<number | undefined>("week", undefined);
+  const [bankTab, chooseBankTab] = useView("bankTab", 0);
   const sections = (...names: string[]) => (
     <div className="tabs workspaceTabs">
       {names.map((name, i) => (
@@ -318,6 +329,8 @@ export function Screens({ page }: { page: number }) {
                     : p.life?.salesEnd != null)))
             }
             data={g.items}
+            own={range === 0 ? ownItem : undefined}
+            ownLabel="自社取扱のみ"
             groupBy={field}
             search={(p) => p.name + " " + (p.category ?? "")}
             order={{
@@ -403,13 +416,41 @@ export function Screens({ page }: { page: number }) {
           {pane === 1 && (
             <div className="pane">
               <Panel title="品目別の取引先">
+                <div className="tabs">
+                  <button
+                    type="button"
+                    aria-pressed={scopePartner}
+                    disabled={!hasOwn}
+                    className={scopePartner ? "on" : ""}
+                    onClick={() => {
+                      if (!scopePartner && !ownItem(g.items[activePartnerItem]))
+                        setPartnerItem(
+                          g.items.findIndex((p) => available(p) && ownItem(p)),
+                        );
+                      setPartnerOwn(!scopePartner);
+                    }}
+                  >
+                    自社取扱のみ
+                  </button>
+                  <button
+                    type="button"
+                    className="filterReset"
+                    onClick={() => {
+                      setPartnerOwn(false);
+                      resetPartner((i) => i + 1);
+                    }}
+                  >
+                    品目絞り込みリセット
+                  </button>
+                </div>
                 <div className="grid">
                   <ItemSelect
+                    key={String(scopePartner) + ":" + partnerReset}
                     items={g.items}
                     name="partnerItem"
                     label="品目"
                     options={g.items.map((p) =>
-                      p.life?.salesEnd == null ? p.name : null,
+                      partnerEligible(p) ? p.name : null,
                     )}
                     value={activePartnerItem}
                     onChange={setPartnerItem}
@@ -503,52 +544,18 @@ export function Screens({ page }: { page: number }) {
     case 5:
       return (
         <>
-          <Liquidity bank={() => switchPane(1)} />
+          <Liquidity
+            bank={() => {
+              chooseBankTab(0);
+              switchPane(1);
+            }}
+          />
           {sections("財務分析", "銀行・設備", "資金繰り", "開発・広報")}
           {pane === 3 && <Investments />}
           <div className="pane" hidden={pane !== 0}>
             <Financials />
           </div>
-          <div className="pane" hidden={pane !== 1}>
-            <Capital />
-            <div id="bank" />
-            <Panel title="銀行">
-              <article>
-                現預金　{money(g.cash)}　借入残高　{money(g.debt)}　週利
-                {((g.economy.rate - 3 * g.economy.bank) / 100).toFixed(2)}
-                %（万円単位で切り上げ）<p>借入限度額 5,000 万円</p>
-                <label>
-                  借入先（完済後に変更可）
-                  <select
-                    disabled={g.debt > 0 || !!g.book?.failed}
-                    value={g.economy.bank}
-                    onChange={(e) =>
-                      dispatch({ type: "lender", id: +e.target.value })
-                    }
-                  >
-                    {banks.map((b, i) => (
-                      <option key={b} value={i}>
-                        {b}　週利 {((g.economy.rate - 3 * i) / 100).toFixed(2)}%
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  className="primary"
-                  disabled={!!g.book?.failed}
-                  onClick={() => open({ kind: "loan" })}
-                >
-                  借り入れる
-                </button>
-                <button
-                  disabled={!!g.book?.failed}
-                  onClick={() => open({ kind: "repay" })}
-                >
-                  返済する
-                </button>
-              </article>
-            </Panel>
-          </div>
+          {pane === 1 && <BankEquipment tab={bankTab} select={chooseBankTab} />}
           {pane === 2 && (
             <Panel
               title={
@@ -659,14 +666,6 @@ function Liquidity({ bank }: { bank: () => void }) {
         </button>
       }
     >
-      <small>
-        確定分の回収・支払と固定費、割当済み活動の予定支出を反映。契約の即時決済は入金
-        {money(contractIn)}・出金{money(contractOut)}
-        を全量履行と仮定します。操業費は計画数量を生産した場合の上限目安、スポット仕入は参考見積。
-        新たな掛取引は翌週回収{money(creditIn)}・支払
-        {money(creditOut + spotCreditOut)}（うちスポット{money(spotCreditOut)}
-        ）。 スポット販売・店頭売上・税金等は除外。
-      </small>
       <div className="waterfall">
         {[
           g.cash,
@@ -698,16 +697,27 @@ function Liquidity({ bank }: { bank: () => void }) {
           </div>
         ))}
       </div>
-      <small>
-        確定支払い後 {money(fixedForecast)}　計画支出内訳： 開発費{" "}
-        {money(research)}　広報費・IR {money(advertising)}　採用活動費{" "}
-        {money(recruiting)}
-      </small>
-      <small>
-        活動・契約反映後 {money(contractForecast)}　変動費内訳：計画操業費{" "}
-        {money(operating)}　スポット即時仕入 {money(spotOut)}
-        {unquotedItems > 0 && `（${unquotedItems}品目の必要量に未見積あり）`}
-      </small>
+      <details className="liquidityNotes">
+        <summary>試算の内訳・前提</summary>
+        <small>
+          確定分の回収・支払と固定費、割当済み活動の予定支出を反映。契約の即時決済は入金
+          {money(contractIn)}・出金{money(contractOut)}
+          を全量履行と仮定します。操業費は計画数量を生産した場合の上限目安、スポット仕入は参考見積。
+          新たな掛取引は翌週回収{money(creditIn)}・支払
+          {money(creditOut + spotCreditOut)}（うちスポット{money(spotCreditOut)}
+          ）。 スポット販売・店頭売上・税金等は除外。
+        </small>
+        <small>
+          確定支払い後 {money(fixedForecast)}　計画支出内訳： 開発費{" "}
+          {money(research)}　広報費・IR {money(advertising)}　採用活動費{" "}
+          {money(recruiting)}
+        </small>
+        <small>
+          活動・契約反映後 {money(contractForecast)}　変動費内訳：計画操業費{" "}
+          {money(operating)}　スポット即時仕入 {money(spotOut)}
+          {unquotedItems > 0 && `（${unquotedItems}品目の必要量に未見積あり）`}
+        </small>
+      </details>
       {fixedForecast >= 0 && forecast < 0 && (
         <p className="warn">
           確定支払いは可能ですが、計画支出の全額を賄えない見込みです。生産・仕入・活動が休止する可能性があります。

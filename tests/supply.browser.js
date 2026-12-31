@@ -70,7 +70,10 @@ try {
       (n) => +n <= 35,
     ),
   );
-  await click("列条件を解除");
+  await p.getByLabel("氏名を検索").fill("不存在の名前");
+  await click("絞り込みリセット");
+  assert.equal(await p.getByLabel("氏名を検索").inputValue(), "");
+  assert.equal(await p.locator(".colHead.on").count(), 0);
   const salary = p.locator("tbody .salary").first();
   const [annual, weekly] = (await salary.innerText())
     .replaceAll(",", "")
@@ -202,6 +205,24 @@ try {
   };
   await editPurchase();
   const supplier = await p.inputValue("[name=company]");
+  const offerTable = p.getByRole("group", { name: "仕入先" });
+  await offerTable
+    .getByRole("button", { name: "自社取引あり", exact: true })
+    .click();
+  await offerTable.getByLabel("仕入先を検索").fill("存在しない");
+  assert.equal(await p.inputValue("[name=company]"), supplier);
+  await offerTable
+    .getByRole("button", { name: "絞り込みリセット", exact: true })
+    .click();
+  assert.equal(await offerTable.getByLabel("仕入先を検索").inputValue(), "");
+  assert.equal(
+    await offerTable
+      .getByRole("button", { name: "自社取引あり", exact: true })
+      .getAttribute("aria-pressed"),
+    "false",
+  );
+  assert.equal(await p.inputValue("[name=company]"), supplier);
+
   // Numeric column sorting must not replace the selected main supplier.
   await p
     .locator("dialog .comparison th")
@@ -284,6 +305,16 @@ try {
   await p.locator("h1").filter({ hasText: "社長室" }).waitFor();
   await click("サプライチェーン");
   assert.equal(await p.locator(".worker").count(), 8);
+  await click("市場分析へ");
+  await p.getByText("市場分析　｜　前週の成約実績", { exact: true }).waitFor();
+  assert.equal(await p.inputValue("[name=market]"), initialCategory);
+  const allCount = await p.locator("[name=market] option").count();
+  await p.getByRole("button", { name: /自社取扱市場/ }).click();
+  assert.ok((await p.locator("[name=market] option").count()) < allCount);
+  await click("市場絞り込みリセット");
+  assert.equal(await p.locator("[name=market] option").count(), allCount);
+  await click("サプライチェーン");
+  assert.equal(await p.inputValue("[name=chainProduct]"), "150");
   await p.waitForSelector(".chainStage .stageArrow path");
   assert.equal(await p.locator(".chainStage").count(), 3);
   // Edges are visible-node relationships, not fixed coordinates. Ensure the
@@ -373,6 +404,7 @@ try {
   await p.getByLabel("集計単位").selectOption("52");
   await p.getByText("ROIC (%)", { exact: true }).first().waitFor();
   await click("銀行・設備");
+  await click("設備・店舗");
   await p
     .getByText(/前週操業費/)
     .first()
@@ -383,6 +415,7 @@ try {
   await click("株式投資へ");
   await p.getByRole("button", { name: "上場銘柄" }).first().waitFor();
   await click("財務・銀行");
+  await click("銀行");
   await click("借り入れる");
   await p.fill("[name=amount]", "100");
   await click("確定");
@@ -503,6 +536,9 @@ try {
   assert.match(await p.innerText("dialog"), /認知度/);
   const productButton = (name) =>
     p.locator("dialog").getByRole("button", { name, exact: true }).click();
+  const modalWidth = await p
+    .locator("dialog[open]")
+    .evaluate((el) => el.getBoundingClientRect().width);
   await productButton("実績");
   await productButton("粗利益");
   await productButton("全期間・四半期");
@@ -511,6 +547,20 @@ try {
   assert.match(await p.innerText("dialog"), /開発完了/);
   await productButton("比較");
   assert.match(await p.innerText("dialog"), /比較対象/);
+  assert.equal(
+    await p
+      .locator("dialog[open]")
+      .evaluate((el) => el.getBoundingClientRect().width),
+    modalWidth,
+  );
+  await p
+    .locator("dialog[open]")
+    .getByRole("button", { name: /の市場分析へ/ })
+    .click();
+  assert.equal(await p.locator("dialog[open]").count(), 0);
+  assert.equal(await p.inputValue("[name=market]"), initialCategory);
+  await click("製品・在庫");
+  await click("Arc One");
   await productButton("戦略");
   await p.fill("[name=directPrice]", "53");
   await productButton("価格を変更");
@@ -706,6 +756,10 @@ try {
   await p.locator("dialog [name=market]").waitFor();
   await p.keyboard.press("Escape");
   assert.equal(await p.inputValue("[aria-label=記事を検索]"), "Arc One");
+  await click("絞り込みリセット");
+  assert.equal(await p.inputValue("[aria-label=記事を検索]"), "");
+  assert.equal(await p.inputValue("[aria-label=ニュース分類]"), "");
+  assert.equal(await p.inputValue("[aria-label=関係性]"), "");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("人事・採用");
   await click("採用・経歴");

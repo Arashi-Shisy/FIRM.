@@ -217,6 +217,8 @@ export function OfferComparison({
         keyOf={(c) => c.company}
         search={(c) => c.name}
         label={buy ? "仕入先" : "卸売先"}
+        own={(c) => c.history > 0 || c.contracted > 0 || c.frequency > 0}
+        ownLabel="自社取引あり"
         selected={selected.filter((n): n is number => n != null)}
       />
       {inspected && (

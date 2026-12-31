@@ -203,6 +203,31 @@ export function News({ target }: { target?: Target }) {
               <option key={s}>{s}</option>
             ))}
           </select>
+          <button
+            type="button"
+            aria-pressed={relation === "自社"}
+            className={relation === "自社" ? "on" : ""}
+            onClick={() => {
+              reset();
+              relate(relation === "自社" ? "" : "自社");
+            }}
+          >
+            自社のみ
+          </button>
+          <button
+            type="button"
+            className="filterReset"
+            disabled={!query && !category && !relation && !important && !page}
+            onClick={() => {
+              search("");
+              filter("");
+              relate("");
+              focus(false);
+              reset();
+            }}
+          >
+            絞り込みリセット
+          </button>
           <small>
             {articles.length ? start + 1 : 0}–{start + rows.length} /{" "}
             {articles.length} 件

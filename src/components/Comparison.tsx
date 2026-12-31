@@ -24,6 +24,8 @@ export function compareValues(a: Value, b: Value, direction: number) {
 export function Comparison<T>({
   rows,
   groupBy,
+  own,
+  ownLabel = "自社のみ",
   columns,
   keyOf,
   search,
@@ -33,6 +35,8 @@ export function Comparison<T>({
 }: {
   rows: T[];
   groupBy?: (row: T) => string;
+  own?: (row: T) => boolean;
+  ownLabel?: string;
   columns: Column<T>[];
   keyOf: (row: T) => string | number;
   search: (row: T) => string;
@@ -44,11 +48,15 @@ export function Comparison<T>({
   const [group, setGroup] = useState("");
   const [sort, setSort] = useState<{ index: number; direction: number }>();
   const [offset, setOffset] = useState(0);
+  const [ownOnly, setOwn] = useState(false);
+  const ownActive = !!own && ownOnly;
+  const changed = !!(query || group || sort || offset || ownActive);
   const term = query.trim().toLowerCase();
   const activeGroup =
     groupBy && rows.some((r) => groupBy(r) === group) ? group : "";
   const filtered = rows.filter(
     (r) =>
+      (!ownActive || own!(r)) &&
       (!activeGroup || groupBy!(r) === activeGroup) &&
       search(r).toLowerCase().includes(term),
   );
@@ -62,7 +70,7 @@ export function Comparison<T>({
   const chosen = new Set(selected);
   return (
     <div className="comparison" role="group" aria-label={label}>
-      {(groupBy || rows.length > limit || query) && (
+      {(groupBy || own || rows.length > limit || changed) && (
         <div className="comparison-tools">
           {groupBy && (
             <CategoryFilter
@@ -86,6 +94,33 @@ export function Comparison<T>({
               setOffset(0);
             }}
           />
+          {own && (
+            <button
+              type="button"
+              aria-pressed={ownActive}
+              className={ownActive ? "on" : ""}
+              onClick={() => {
+                setOwn(!ownActive);
+                setOffset(0);
+              }}
+            >
+              {ownLabel}
+            </button>
+          )}
+          <button
+            type="button"
+            className="filterReset"
+            disabled={!changed}
+            onClick={() => {
+              setQuery("");
+              setGroup("");
+              setSort(undefined);
+              setOffset(0);
+              setOwn(false);
+            }}
+          >
+            絞り込みリセット
+          </button>
           <small>
             {filtered.length ? start + 1 : 0}–
             {Math.min(filtered.length, start + limit)} / {filtered.length}件
@@ -194,6 +229,8 @@ export function Comparison<T>({
 export function ChoiceTable<T>({
   rows,
   groupBy,
+  own,
+  ownLabel,
   columns,
   keyOf,
   search,
@@ -207,6 +244,8 @@ export function ChoiceTable<T>({
 }: {
   rows: T[];
   groupBy?: (row: T) => string;
+  own?: (row: T) => boolean;
+  ownLabel?: string;
   columns: Column<T>[];
   keyOf: (row: T) => string | number;
   search: (row: T) => string;
@@ -263,6 +302,8 @@ export function ChoiceTable<T>({
       <Comparison
         rows={rows}
         groupBy={groupBy}
+        own={own}
+        ownLabel={ownLabel}
         columns={choices}
         keyOf={keyOf}
         search={search}

@@ -458,6 +458,7 @@ function App() {
       {popup?.kind === "new" && (
         <Modal
           title="会社設立"
+          size="compact"
           close={close}
           ok="設立する"
           submit={async (f) => {

@@ -304,7 +304,11 @@ export function Executive({ id }: { id: number }) {
       </button>
       {show &&
         createPortal(
-          <Modal title="経営者プロフィール" close={() => toggle(false)}>
+          <Modal
+            title="経営者プロフィール"
+            size="compact"
+            close={() => toggle(false)}
+          >
             <div className="identity">
               <Portrait id={portraitId} person={person} />
               <div>

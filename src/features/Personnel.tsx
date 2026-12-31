@@ -197,7 +197,11 @@ export function Personnel() {
         <button onClick={() => configure(true)}>表示列</button>
       </div>
       {setting && (
-        <Modal title="人材一覧の表示列" close={() => configure(false)}>
+        <Modal
+          title="人材一覧の表示列"
+          size="compact"
+          close={() => configure(false)}
+        >
           <div className="columns">
             {headings
               .split(" ")

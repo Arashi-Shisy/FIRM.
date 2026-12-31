@@ -226,6 +226,7 @@ export function Management({ popup }: { popup: Popup }) {
     return (
       <Modal
         title="ユニット削除"
+        size="compact"
         close={close}
         ok="削除する"
         submit={() => {
@@ -248,6 +249,7 @@ export function Management({ popup }: { popup: Popup }) {
     return (
       <Modal
         title="割当解除"
+        size="compact"
         close={close}
         ok="解除する"
         submit={() => {
@@ -312,6 +314,7 @@ export function Management({ popup }: { popup: Popup }) {
   return (
     <Modal
       title={loan ? "借入" : "返済"}
+      size="compact"
       close={close}
       ok={max > 0 ? "確定" : undefined}
       submit={(f) => {
@@ -1240,6 +1243,8 @@ function Assignment({
             search={(r) => r.p.name + " " + (r.p.category ?? "")}
             name="ids"
             label="取扱商品"
+            own={(r) => !!r.p.own}
+            ownLabel="自社製品のみ"
             groupBy={(r) => field(r.p)}
             multiple
             initial={store?.list ?? (step ? [step.target] : [])}

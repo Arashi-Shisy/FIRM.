@@ -19,7 +19,7 @@ import {
   type Statement,
 } from "../engine/accounting";
 import { Chart, Panel, Table, useGame, money } from "../components/ui";
-import { calendar } from "../engine/economy";
+import { banks, calendar } from "../engine/economy";
 
 function lines(
   r: Statement,
@@ -239,6 +239,28 @@ export function Financials({ company = -1 }: { company?: number }) {
             </option>
           ))}
         </select>
+        {company >= 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              search("");
+              compare(-1);
+            }}
+          >
+            自社と比較
+          </button>
+        )}
+        <button
+          type="button"
+          className="filterReset"
+          disabled={!query && peer === (company < 0 ? 0 : -1)}
+          onClick={() => {
+            search("");
+            compare(company < 0 ? 0 : -1);
+          }}
+        >
+          比較条件リセット
+        </button>
         <small>候補 {candidates.length} 社（先頭15社）</small>
       </div>
       <div className="analysisPair ledger">
@@ -332,7 +354,7 @@ export function Financials({ company = -1 }: { company?: number }) {
   );
 }
 export function Capital() {
-  const { g, go } = useGame();
+  const { g } = useGame();
   const {
     payable,
     receivable,
@@ -356,7 +378,7 @@ export function Capital() {
     forecast,
   } = cashPlan(g);
   return (
-    <Panel title="資金計画・設備投資">
+    <Panel title="資金計画">
       <article>
         <Table
           titles="項目 金額(万円)"
@@ -395,10 +417,101 @@ export function Capital() {
           {unquotedItems > 0 &&
             ` ${unquotedItems}品目で必要量の一部または全量の見積が未確認です。`}
         </p>
-        <AssetLedger />
-        <button onClick={() => go("market")}>株式投資へ</button>
-        <button onClick={() => go("capital")}>資本政策へ</button>
       </article>
     </Panel>
+  );
+}
+
+// Independent subpanes keep bank controls and facility actions near the top.
+export function BankEquipment({
+  tab,
+  select,
+}: {
+  tab: number;
+  select: (id: number) => void;
+}) {
+  const { g, dispatch, open, go } = useGame();
+  const names = ["銀行", "資金計画", "設備・店舗"];
+  return (
+    <div className="bankWorkspace">
+      <div className="tabs bankTabs" aria-label="銀行・設備の表示切替">
+        {names.map((name, i) => (
+          <button
+            key={name}
+            className={tab === i ? "on" : ""}
+            aria-pressed={tab === i}
+            onClick={() => select(i)}
+          >
+            {name}
+          </button>
+        ))}
+        <aside />
+        <button onClick={() => go("market")}>株式投資へ</button>
+        <button onClick={() => go("capital")}>資本政策へ</button>
+      </div>
+      {tab === 0 ? (
+        <Panel title="銀行">
+          <div className="waterfall">
+            <div>
+              <small>現預金</small>
+              <strong>{money(g.cash)}</strong>
+            </div>
+            <div>
+              <small>借入残高</small>
+              <strong>{money(g.debt)}</strong>
+            </div>
+            <div>
+              <small>借入限度額</small>
+              <strong>{money(5000)}</strong>
+            </div>
+            <div>
+              <small>週利（万円単位で切り上げ）</small>
+              <strong>
+                {((g.economy.rate - 3 * g.economy.bank) / 100).toFixed(2)}%
+              </strong>
+            </div>
+          </div>
+          <article className="bankControls">
+            <label>
+              借入先（完済後に変更可）
+              <select
+                disabled={g.debt > 0 || !!g.book?.failed}
+                value={g.economy.bank}
+                onChange={(e) =>
+                  dispatch({ type: "lender", id: +e.target.value })
+                }
+              >
+                {banks.map((b, i) => (
+                  <option key={b} value={i}>
+                    {b}　週利 {((g.economy.rate - 3 * i) / 100).toFixed(2)}%
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="tabs">
+              <button
+                className="primary"
+                disabled={!!g.book?.failed}
+                onClick={() => open({ kind: "loan" })}
+              >
+                借り入れる
+              </button>
+              <button
+                disabled={!!g.book?.failed}
+                onClick={() => open({ kind: "repay" })}
+              >
+                返済する
+              </button>
+            </div>
+          </article>
+        </Panel>
+      ) : tab === 1 ? (
+        <Capital />
+      ) : (
+        <section className="assetWorkspace">
+          <AssetLedger />
+        </section>
+      )}
+    </div>
   );
 }

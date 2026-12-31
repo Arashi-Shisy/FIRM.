@@ -237,8 +237,10 @@ export function Modal({
   ok,
   submit,
   close,
+  size = "wide",
 }: {
   title: string;
+  size?: "compact" | "medium" | "wide";
   children: ReactNode;
   ok?: string;
   submit?: (f: FormData) => void | Promise<void>;
@@ -252,6 +254,7 @@ export function Modal({
   }, []);
   return (
     <dialog
+      data-modal-size={size}
       ref={ref}
       onCancel={(e) => {
         e.stopPropagation();

@@ -16,16 +16,18 @@ export type Destination =
   | "free"
   | "products"
   | "market"
+  | "productMarket"
   | "capital"
   | "units"
   | "latest";
 const shortcuts: Record<Destination, [number, Record<string, unknown>]> = {
   contracts: [4, { pane: 3 }],
   finance: [5, { pane: 0 }],
-  bank: [5, { pane: 1 }],
+  bank: [5, { pane: 1, bankTab: 0 }],
   hire: [1, { peopleView: 1, peopleTab: 0 }],
   free: [1, { peopleView: 0, free: true }],
   products: [3, { range: 1 }],
+  productMarket: [4, { pane: 0, marketScope: "all" }],
   market: [8, { pane: 0, marketTab: 0 }],
   capital: [8, { pane: 1 }],
   units: [2, { pane: 0 }],
@@ -60,7 +62,16 @@ export function selectRoute(
       for (const key of memory.keys())
         if (key.startsWith("list:" + list + ":")) memory.delete(key);
   }
-  return { page, memory, contract, shortcut: !!options };
+  if (target === "productMarket" && contract != null) {
+    memory.set("marketItem", contract);
+    memory.set("marketScope", "all");
+  }
+  return {
+    page,
+    memory,
+    contract: target === "productMarket" ? undefined : contract,
+    shortcut: !!options,
+  };
 }
 
 type Route = {

@@ -280,6 +280,8 @@ export function World() {
               memoryKey="stocks"
               data={stocks}
               include={(x) => x.listed}
+              own={(_, i) => i === home}
+              ownLabel="自社株のみ"
               search={(_, i) => g.companies[i]?.name ?? g.name}
               order={{
                 時価総額順: (x) => valuation(x, g.week).cap,
@@ -368,53 +370,60 @@ export function World() {
           )}
           {tab === 3 && <Investors />}
           {tab === 2 && (
-            <Directory
-              memoryKey="e.firms"
-              data={e.firms}
-              search={(c, i) =>
-                [
+            <>
+              <div className="directory">
+                <button type="button" onClick={() => view(1)}>
+                  自社の資本政策
+                </button>
+              </div>
+              <Directory
+                memoryKey="e.firms"
+                data={e.firms}
+                search={(c, i) =>
+                  [
+                    g.companies[i].name,
+                    c.ceo.name,
+                    c.ceo.strategy,
+                    scale(c.plants),
+                    stocks[i].listed ? "上場" : "未上場",
+                    g.companies[i].channel,
+                    c.business?.management?.specialty,
+                    ...c.products.map((j) => g.items[j].name),
+                  ].join(" ")
+                }
+                order={{ 公表売上順: (_, i) => stocks[i].report?.sales ?? 0 }}
+                values={(c, i) => [
                   g.companies[i].name,
-                  c.ceo.name,
-                  c.ceo.strategy,
-                  scale(c.plants),
-                  stocks[i].listed ? "上場" : "未上場",
-                  g.companies[i].channel,
-                  c.business?.management?.specialty,
-                  ...c.products.map((j) => g.items[j].name),
-                ].join(" ")
-              }
-              order={{ 公表売上順: (_, i) => stocks[i].report?.sales ?? 0 }}
-              values={(c, i) => [
-                g.companies[i].name,
-                stocks[i].listed ? "上場" : "未上場",
-                c.ceo.name,
-                c.founded,
-                staffCount(g, i),
-                c.tech,
-                c.book.equipment.length,
-                stocks[i].report?.sales,
-                stocks[i].report?.equity,
-                stocks[i].report?.week,
-              ]}
-              titles="企業 上場区分 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
-              row={(c, i) => {
-                const r = stocks[i].report;
-                return [
-                  choose(i),
                   stocks[i].listed ? "上場" : "未上場",
                   c.ceo.name,
                   c.founded,
                   staffCount(g, i),
-                  <span title="企業固有の指標。実績による技術蓄積は企業名→人材・製品">
-                    {c.tech}
-                  </span>,
+                  c.tech,
                   c.book.equipment.length,
-                  r ? money(r.sales) : "未公表",
-                  r ? money(r.equity) : "未公表",
-                  r?.week ?? "未公表",
-                ];
-              }}
-            />
+                  stocks[i].report?.sales,
+                  stocks[i].report?.equity,
+                  stocks[i].report?.week,
+                ]}
+                titles="企業 上場区分 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
+                row={(c, i) => {
+                  const r = stocks[i].report;
+                  return [
+                    choose(i),
+                    stocks[i].listed ? "上場" : "未上場",
+                    c.ceo.name,
+                    c.founded,
+                    staffCount(g, i),
+                    <span title="企業固有の指標。実績による技術蓄積は企業名→人材・製品">
+                      {c.tech}
+                    </span>,
+                    c.book.equipment.length,
+                    r ? money(r.sales) : "未公表",
+                    r ? money(r.equity) : "未公表",
+                    r?.week ?? "未公表",
+                  ];
+                }}
+              />
+            </>
           )}
         </Panel>
       </div>
@@ -536,6 +545,8 @@ export function World() {
               >
                 <Directory
                   titles="通算週 売手 買手 品目 取引数量(個/取引)"
+                  own={(t) => t.from === g.name || t.to === g.name}
+                  ownLabel="自社取引のみ"
                   search={(t) => [t.from, t.to, g.items[t.item].name].join(" ")}
                   data={e.trades
                     .filter(

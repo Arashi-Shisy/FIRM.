@@ -76,6 +76,7 @@ export default function Cloud({
     return (
       <Modal
         title="クラウド"
+        size="compact"
         close={close}
         ok="続ける"
         submit={async (f) => {

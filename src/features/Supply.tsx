@@ -620,6 +620,9 @@ export function Supply({
               />
             </select>
           </label>
+          <button type="button" onClick={() => go("productMarket", category)}>
+            市場分析へ
+          </button>
           <button onClick={() => go("contracts")}>契約一覧</button>
           <button onClick={() => go("units")}>
             <Boxes />

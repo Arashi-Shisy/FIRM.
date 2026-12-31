@@ -212,3 +212,80 @@ dialog > .guide {
     transition: none;
   }
 }
+
+/* Stable dimensions are chosen by modal purpose, not the currently visible tab. */
+dialog[data-modal-size="compact"] {
+  width: 420px;
+}
+dialog[data-modal-size="medium"] {
+  width: 640px;
+}
+dialog[data-modal-size="wide"] {
+  width: 1050px;
+}
+dialog[data-modal-size] > form {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+  overflow: hidden;
+  min-width: 0;
+}
+dialog[data-modal-size] > form > :is(h3, footer) {
+  flex-shrink: 0;
+}
+dialog[data-modal-size] > form > article {
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: var(--s) calc(var(--s) * 2);
+}
+dialog[data-modal-size] > form > article > :last-child {
+  margin-bottom: 0;
+}
+.bankWorkspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+  min-width: 0;
+}
+.bankTabs {
+  flex-wrap: wrap;
+}
+.bankControls {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s);
+  flex-wrap: wrap;
+  padding: var(--s);
+}
+.bankControls label {
+  margin: 0;
+  flex: 1 1 245px;
+  min-width: 0;
+}
+.bankControls .tabs {
+  flex-wrap: wrap;
+}
+.assetWorkspace > :is(p, small, label) {
+  margin: var(--s);
+}
+.assetWorkspace > .scroll {
+  margin: var(--s);
+}
+.assetWorkspace > .comparison {
+  margin-inline: var(--s);
+}
+@media (max-width: 980px), (max-height: 540px) {
+  dialog[data-modal-size]:has(> .guide) > form {
+    max-height: calc(96dvh - var(--foot));
+  }
+}
+.liquidityNotes {
+  margin: var(--s);
+}
+.liquidityNotes > small {
+  display: block;
+  padding-top: 4px;
+}

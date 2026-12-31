@@ -1,3 +1,4 @@
+import { marketFor } from "./marketNavigation";
 import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { tradeLineReport } from "./tradeReport";
@@ -223,7 +224,7 @@ export function ProductDetails({
   source?: Ref;
   close: () => void;
 }) {
-  const { g } = useGame();
+  const { g, go } = useGame();
   const root =
     source ??
     listing?.ref ??
@@ -232,11 +233,30 @@ export function ProductDetails({
       : undefined);
   const [other, set] = useState<Ref>();
   const current = other ?? root;
-  if (!current || !itemAt(g, current)?.life)
-    return <InventoryDetails id={id} listing={listing} />;
+  const product = current ? itemAt(g, current) : g.items[id];
+  const market = marketFor(g.items, product);
+  const marketLink = market >= 0 && (
+    <button
+      type="button"
+      onClick={() => {
+        close();
+        go("productMarket", market);
+      }}
+    >
+      {g.items[market].name}の市場分析へ
+    </button>
+  );
+  if (!current || !product?.life)
+    return (
+      <>
+        {marketLink}
+        <InventoryDetails id={id} listing={listing} />
+      </>
+    );
   const own = current.company === g.companies.length;
   return (
     <>
+      {marketLink}
       {other && (
         <button type="button" onClick={() => set(undefined)}>
           元の製品へ戻る
@@ -283,6 +303,11 @@ export function ProductLinks({
       <Directory
         limit={6}
         data={refs}
+        own={
+          company == null
+            ? (r) => r.company === (g.controlledId ?? g.companies.length)
+            : undefined
+        }
         search={(r) => itemAt(g, r)!.name}
         titles={
           person == null

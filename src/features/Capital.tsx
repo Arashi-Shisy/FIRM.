@@ -22,13 +22,15 @@ export function Investors() {
     v = e.investors[id];
   const holdings = e.exchange!.flatMap((x, i) =>
     x.funds[id]
-      ? [{ name: g.companies[i]?.name ?? g.name, x, q: x.funds[id] }]
+      ? [{ id: i, name: g.companies[i]?.name ?? g.name, x, q: x.funds[id] }]
       : [],
   );
   return (
     <>
       <Directory
         data={e.investors}
+        own={(_, i) => (e.exchange?.[owner(g)]?.funds[i] ?? 0) > 0}
+        ownLabel="自社株の保有者のみ"
         search={(v) => [v.name, v.profile?.style, v.profile?.kind].join(" ")}
         titles="投資家 区分 方針 現預金(万円)"
         row={(v, i) => [
@@ -50,6 +52,8 @@ export function Investors() {
       <Directory
         key={id}
         data={holdings}
+        own={(a) => a.id === owner(g)}
+        ownLabel="自社株のみ"
         search={(a) => a.name}
         titles="保有銘柄 株数 持株比率 評価額(万円)"
         row={({ name, x, q }) => [

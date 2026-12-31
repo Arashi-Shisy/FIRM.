@@ -1,3 +1,5 @@
+import { useView } from "../components/navigation";
+import { ownMarketIds } from "./marketNavigation";
 import { ItemSelect } from "../components/ItemSelect";
 import { productTip } from "./advice";
 import { Hint } from "./Guide";
@@ -37,11 +39,33 @@ export function ProductMarkets({
   advising?: boolean;
 }) {
   const { g } = useGame();
-  const [page, view] = useState(0);
+  const [selectedPage, view] = useState(0);
   const [detail, show] = useState<Product>();
-  const [id, setId] = useState(
-    initial ?? g.items.findIndex((p) => !p.mat && !p.own),
+  const [selectorVersion, resetSelector] = useState(0);
+  const own = ownMarketIds(g);
+  const firstMarket = g.items.findIndex((p) => !p.mat && !p.own);
+  const firstOwn = own.values().next().value as number | undefined;
+  const memory = initial == null && advising !== undefined;
+  const [scope, setScope] = useView(
+    memory ? "marketScope" : undefined,
+    initial == null ? "own" : "all",
   );
+  const activeScope = scope === "own" && own.size ? "own" : "all";
+  const [chosen, setId] = useView(
+    memory ? "marketItem" : undefined,
+    initial ?? firstOwn ?? firstMarket,
+  );
+  const valid = (id: number) =>
+    g.items[id] && !g.items[id].own && (activeScope === "all" || own.has(id));
+  const id = valid(chosen)
+    ? chosen
+    : activeScope === "own"
+      ? firstOwn!
+      : firstMarket;
+  const page =
+    g.items[id].mat && (selectedPage === 1 || selectedPage === 2)
+      ? 0
+      : selectedPage;
   const m = g.economy.markets[id];
   const [period, change] = useState(13);
   const [metric, plot] = useState(0);
@@ -97,12 +121,48 @@ export function ProductMarkets({
           </Modal>,
           document.body,
         )}
+      <div className="tabs">
+        <button
+          type="button"
+          className={activeScope === "own" ? "on" : ""}
+          disabled={!own.size}
+          onClick={() => {
+            setScope("own");
+            if (!own.has(id)) setId(firstOwn!);
+            view(0);
+          }}
+        >
+          自社取扱市場（{own.size}）
+        </button>
+        <button
+          type="button"
+          className={activeScope === "all" ? "on" : ""}
+          onClick={() => {
+            setId(id);
+            setScope("all");
+          }}
+        >
+          全市場
+        </button>
+        <button
+          type="button"
+          className="filterReset"
+          onClick={() => {
+            setId(id);
+            setScope("all");
+            resetSelector((i) => i + 1);
+          }}
+        >
+          市場絞り込みリセット
+        </button>
+      </div>
       <article className="grid">
         <ItemSelect
+          key={activeScope + ":" + selectorVersion}
           items={g.items}
           name="market"
           label="製品カテゴリ・素材"
-          options={g.items.map((p) => (p.own ? null : p.name))}
+          options={g.items.map((p, i) => (valid(i) ? p.name : null))}
           value={id}
           onChange={(v) => {
             setId(v);
@@ -329,6 +389,9 @@ export function ProductMarkets({
                   />
                   <Directory
                     data={ranked}
+                    own={(p) =>
+                      p.ref?.company === (g.controlledId ?? g.companies.length)
+                    }
                     search={(p) => p.name + " " + maker(p)}
                     values={(p) => [
                       p.name,
@@ -408,6 +471,9 @@ export function ProductMarkets({
                   <h3>購買層別の成約販売数（個/週）</h3>
                   <Directory
                     data={ranked}
+                    own={(p) =>
+                      p.ref?.company === (g.controlledId ?? g.companies.length)
+                    }
                     search={(p) => p.name + " " + maker(p)}
                     values={(p) => [p.name + " " + maker(p), ...p.bySegment]}
                     titles={"製品・開発元 " + segments.join(" ")}
@@ -435,6 +501,8 @@ export function ProductMarkets({
                     t.amount ? t.amount / t.qty : null,
                   ]}
                   titles="通算週 売手 買手 取引数量(個/件) 成約単価(万円/個)"
+                  own={(t) => t.from === g.name || t.to === g.name}
+                  ownLabel="自社取引のみ"
                   search={(t) => t.from + " " + t.to}
                   data={g.economy.trades
                     .filter(

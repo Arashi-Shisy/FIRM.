@@ -27,6 +27,8 @@ export function Directory<T>({
   row,
   order = {},
   include,
+  own,
+  ownLabel = "自社のみ",
   memoryKey,
   limit = 15,
 }: {
@@ -39,6 +41,8 @@ export function Directory<T>({
   row: (item: T, i: number) => ReactNode[];
   order?: Record<string, (item: T, i: number) => number>;
   include?: (item: T, i: number) => boolean;
+  own?: (item: T, i: number) => boolean;
+  ownLabel?: string;
   memoryKey?: string;
   limit?: number;
 }) {
@@ -47,7 +51,8 @@ export function Directory<T>({
   const [group, setGroup] = useView(key("group"), ""),
     [query, filter] = useView(key("query"), ""),
     [sort, select] = useView(key("sort"), ""),
-    [offset, move] = useView(key("offset"), 0);
+    [offset, move] = useView(key("offset"), 0),
+    [ownOnly, setOwn] = useView(key("own"), false);
   const names = titles.split(" ");
   const columns = names
     .map((_, i) => i)
@@ -63,10 +68,12 @@ export function Directory<T>({
   const active = columns.filter((i) => rules[names[i]]);
   const term = query.trim().toLowerCase();
   const eligible = data.filter((item, i) => !include || include(item, i));
+  const ownActive = !!own && ownOnly;
   const activeGroup =
     groupBy && eligible.some((item) => groupBy(item) === group) ? group : "";
   const ids = data.flatMap((item, i) =>
     (!include || include(item, i)) &&
+    (!ownActive || own!(item, i)) &&
     (!activeGroup || groupBy!(item) === activeGroup) &&
     (!term || search(item, i).toLowerCase().includes(term))
       ? [i]
@@ -117,14 +124,27 @@ export function Directory<T>({
     Math.max(0, Math.floor((filtered.length - 1) / limit) * limit),
   );
   const subject = titles.split(" ")[0];
+  const changed = !!(
+    group ||
+    query ||
+    sort ||
+    ownActive ||
+    Object.keys(rules).length ||
+    field ||
+    offset
+  );
+  const reset = () => {
+    setGroup("");
+    filter("");
+    select("");
+    setRules({});
+    orderBy(undefined);
+    setOwn(false);
+    move(0);
+  };
   return (
     <>
-      {(groupBy ||
-        ids.length > limit ||
-        query ||
-        sort ||
-        active.length > 0 ||
-        field) && (
+      {(groupBy || own || eligible.length > limit || changed) && (
         <div className="directory">
           {groupBy && (
             <CategoryFilter
@@ -164,18 +184,27 @@ export function Directory<T>({
               ))}
             </select>
           )}
-          {(active.length > 0 || field) && (
+          {own && (
             <button
               type="button"
+              aria-pressed={ownActive}
+              className={ownActive ? "on" : ""}
               onClick={() => {
-                setRules({});
-                orderBy(undefined);
+                setOwn(!ownActive);
                 move(0);
               }}
             >
-              列条件を解除
+              {ownLabel}
             </button>
           )}
+          <button
+            type="button"
+            className="filterReset"
+            disabled={!changed}
+            onClick={reset}
+          >
+            絞り込みリセット
+          </button>
           <small>
             {filtered.length ? start + 1 : 0}–
             {Math.min(filtered.length, start + limit)} / {filtered.length} 件
@@ -200,6 +229,7 @@ export function Directory<T>({
         createPortal(
           <Modal
             title={names[col] + "　並べ替え・絞り込み"}
+            size="medium"
             close={() => edit(undefined)}
           >
             <div className="tabs">
