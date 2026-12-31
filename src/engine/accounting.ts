@@ -1,4 +1,4 @@
-import { facility, upkeep, type Facility } from "./facilities";
+import { facility, packageFor, upkeep, type Facility } from "./facilities";
 import { removeLots, type Ref, type Origin } from "./lifecycle";
 import type { Game, Item } from "./types";
 import { activitySpending } from "./activitySpending";
@@ -167,7 +167,7 @@ export function buyEquipment(g: Game) {
     capacity: 30,
     cost: 260,
     life: 260,
-    fee: 2,
+    fee: packageFor(facility(g.items[0]), true).fee,
     used: 0,
   };
   g.cash = b.balance[A.Cash];

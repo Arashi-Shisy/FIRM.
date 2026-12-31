@@ -5,3 +5,5 @@
 - [NPC事業・人員計画、営業・調達改修](NPC_PLANNING.md)
 - [設備投資と外部取引の戦略比較](TRADE_BALANCE.md)
 - [世界の生成・長期シミュレーション・保存・画面計測](WORLD_SIMULATION.md)
+
+- [設備維持費の調整](FACILITY_MAINTENANCE.md)

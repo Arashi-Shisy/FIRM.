@@ -1,6 +1,12 @@
 import { isTrade } from "./types";
 import { propose, respond, type Response, type Terms, live } from "./contracts";
-import { install, dispose, fitOpening, keyFor } from "./facilities";
+import {
+  install,
+  dispose,
+  fitOpening,
+  keyFor,
+  migrateFacilityFees,
+} from "./facilities";
 import { restoreExecutives } from "./executives";
 import { maxPerformance, restoreTechnology } from "./design";
 import { migratePlans, recruitment, summary, seeking } from "./recruitment";
@@ -567,6 +573,7 @@ export function restore(value: unknown): Game {
     const loaded = initialize(g);
     loaded.book ??= playerBook(loaded);
     fitOpening(loaded);
+    migrateFacilityFees(loaded.book);
     return loaded;
   }
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
@@ -630,6 +637,8 @@ export function restore(value: unknown): Game {
   for (const [i, f] of g.economy.firms.entries())
     if (legacy || f.book.equipment.some((x) => !x[2]))
       fitOpening(firmState(g, i));
+  migrateFacilityFees(g.book);
+  for (const f of g.economy.firms) migrateFacilityFees(f.book);
   migrateLife(g);
   migratePlans(g.units);
   for (const f of g.economy.firms)

@@ -30,14 +30,28 @@ export function packageFor(key: string, large = false) {
   const store = key === retail,
     heavy = key.startsWith("自動車");
   const base = store ? 52 : heavy ? 130 : key.endsWith("生産設備") ? 78 : 104;
+  const cost = large ? base * 2 : base;
   return {
     key,
     capacity: large ? 30 : 10,
-    cost: large ? base * 2 : base,
-    fee: large ? 2 : 1,
+    cost,
+    // Routine servicing and fixed overhead, even when idle or fully depreciated.
+    // Use the standard facility package, not its carrying value.
+    // Store overhead also covers rent and fixed premises costs.
+    fee: store
+      ? large
+        ? 3
+        : 1
+      : Math.max(large ? 2 : 1, Math.round(cost / 70)),
     life: large ? 208 : 104,
     used: 0,
   };
+}
+// Align loaded equipment to the current maintenance schedule. No new asset,
+// charge, depreciation or history is created during migration.
+export function migrateFacilityFees(b?: Book) {
+  for (const [, , s] of b?.equipment ?? [])
+    if (s) s.fee = packageFor(s.key, s.capacity > 10).fee;
 }
 export function keyFor(g: Game, t?: Task | null) {
   return t?.role === 1
