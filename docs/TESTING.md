@@ -14,6 +14,8 @@ npm run test:strategies -- --mode=smoke
 
 調達・営業の複数品目、契約と顧客配分、安全在庫は `node --import tsx --test tests/trade-network.test.js tests/trade-assets.test.js tests/markets.test.js` で検証する。割当画面の追加・解除・再表示は `tests/supply.browser.js`、長期の取引継続・管理枠不足は world の `network`、在庫回転は strategies の `turnover` に記録する。
 
+専用設備の重点確認は `node --import tsx --test tests/facility-lines.test.js`、操作確認は `npm run test:browser:lines`（BUILT=1で公開相当パス）を使う。
+
 業績予想の重点確認には `node --import tsx --test tests/stock-outlook.test.js tests/guidance.test.js` を使う。
 
 個別テストは実際の変更先に合わせて選択する。[実装索引](CODE_MAP.md) を参照。world の短期は20・500社、seed42、各13週の週次監査と500社の保存復元。strategies の短期は20社、seed42、品目5、13週で4戦略を固定・拡大従来・拡大併用の12条件で確認する。短期検証は長期の市場数・成長・黒字の判定を行わない。
@@ -55,7 +57,8 @@ npm run build
 | `npm run test:browser:slots` | クラウドセーブ、競合・復元、端末切替 |
 | `npm run test:browser:desk` | 社長室、専門画面への直接切替、表示状態の維持、秘書の助言・個別ダイアログ |
 | `npm run test:browser:viewport` | 市場情報・財務銀行・企業IPOのタブ、画面内の高さと内部スクロール、1180×750・1366×900・390×844 |
-| `npm run test:browser` | 上記6本すべて |
+| `npm run test:browser:lines` | 専用生産ラインの割当・大型化・共用復帰 |
+| `npm run test:browser` | 上記7本すべて |
 | `npm run test:scale` | 500社・モバイル相当での計算と保存の性能 |
 
 共有UI・操作基盤・セーブの変更は全ブラウザテスト。WindowsではEdge、その他ではPlaywright Chromiumが必要。ビルド配信の検証では対応するブラウザスクリプトに `BUILT=1` を指定（PowerShellでは `$env:BUILT="1"`）。

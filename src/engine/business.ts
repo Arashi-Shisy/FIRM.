@@ -15,7 +15,7 @@ import { isTrade } from "./types";
 import { PLAYER_BOOK_WEEKS } from "./history";
 import { npcProductName } from "./naming";
 import { contractRound, type Desk } from "./contracts";
-import { fitOpening, operatingCost } from "./facilities";
+import { fitOpening, operatingCost, facilityAccess } from "./facilities";
 import { runMedia, results } from "./publicity";
 import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
@@ -1030,7 +1030,14 @@ export function operate(g: Game, week: number, beforeFounding = false) {
                   operatingCost(a.items[t.item]),
               ),
             );
-          u.status = execute(a, t, skill(a, u), u.ids, limit);
+          u.status = execute(
+            a,
+            t,
+            skill(a, u),
+            u.ids,
+            limit,
+            facilityAccess(schedule.facilities, u),
+          );
         }
       });
     }

@@ -1,4 +1,9 @@
-import { operatingCost, recordUse, facility } from "./facilities";
+import {
+  operatingCost,
+  recordUse,
+  facility,
+  facilityRemaining,
+} from "./facilities";
 import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
 import { publicize } from "./publicity";
@@ -122,12 +127,11 @@ function produce(
   t: Extract<Task, { role: 1 }>,
   s: number,
   planned?: number,
+  facilityLots?: number[],
 ) {
   const p = g.items[t.item];
   const key = facility(p);
-  let remaining = 0;
-  for (const [, , s] of g.book?.equipment ?? [])
-    if (s?.key === key) remaining += s.capacity - s.used;
+  const remaining = facilityRemaining(g.book, key, facilityLots);
   const cap = Math.min(
     remaining,
     planned ??
@@ -156,7 +160,7 @@ function produce(
   const fee = operatingCost(p);
   if (!pay(g, n * fee)) return "操業資金不足";
   g.book!.running = (g.book!.running ?? 0) + n * fee;
-  recordUse(g.book!, facility(p), n);
+  recordUse(g.book!, facility(p), n, facilityLots);
   let cost = fee,
     quality = 0,
     parts = 0;
@@ -207,13 +211,14 @@ export function execute(
   s: number,
   ids: number[] = [],
   planned?: number,
+  facilityLots?: number[],
 ) {
   if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {
     case 0:
       return develop(g, t, s, ids);
     case 1:
-      return produce(g, t, s, planned);
+      return produce(g, t, s, planned, facilityLots);
     case 6:
     case 2:
       throw Error("企業間取引には取引先が必要です");

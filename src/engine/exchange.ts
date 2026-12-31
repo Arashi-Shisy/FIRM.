@@ -2,7 +2,7 @@ import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
 import { MARKET_WEEKS, historyGroups, type HistorySpan } from "./history";
-import { operatingCost, recordUse, retail } from "./facilities";
+import { operatingCost, recordUse, retail, facilityAccess } from "./facilities";
 import { awareness, fame } from "./publicity";
 import { relationKey } from "./indexes";
 import { productionPlan, purchaseRoom } from "./planning";
@@ -624,7 +624,8 @@ export function clearMarkets(
       if (!u.ids.length || !t) continue;
       if (t.role !== 3) continue;
       revenues.set(u, 0);
-      const cap = (c.plan ??= productionPlan(a)).shops.get(u) ?? 0;
+      const plan = (c.plan ??= productionPlan(a));
+      const cap = plan.shops.get(u) ?? 0;
       if (!cap) {
         revenues.delete(u);
         u.status = "店舗能力不足";
@@ -695,7 +696,12 @@ export function clearMarkets(
             settle: (sold) => {
               sell(a, x, sold, sold * price, false, ref ?? null);
               if (sold) {
-                recordUse(a.book!, retail, sold);
+                recordUse(
+                  a.book!,
+                  retail,
+                  sold,
+                  facilityAccess(plan.facilities, u),
+                );
                 if (c.controller === "policy") activity(c, id).retail += sold;
               }
               const actual = u.retailSales!.items[item];

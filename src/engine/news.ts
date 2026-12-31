@@ -210,6 +210,10 @@ function personnel(
 export function commandNews(prev: Game, g: Game, c: Command) {
   const investment =
     c.type === "invest" ||
+    (c.type === "facilityLine" &&
+      ((g.economy.firms[owner(g)]?.book ?? g.book)?.equipment.length ?? 0) >
+        ((prev.economy.firms[owner(g)]?.book ?? prev.book)?.equipment.length ??
+          0)) ||
     ((c.type === "assign" || c.type === "editTask") && c.install);
   const policy =
     [

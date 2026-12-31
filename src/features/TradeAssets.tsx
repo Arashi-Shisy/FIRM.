@@ -20,6 +20,7 @@ import {
   requirement,
   packageFor,
   upkeep,
+  facilityAllocation,
 } from "../engine/facilities";
 import { rateOf, type Contract } from "../engine/contracts";
 
@@ -364,6 +365,7 @@ export function AssetLedger() {
     rows.reduce((v, r) => v + earnings(r).operating + r[A.Depreciation], 0) /
     Math.max(1, rows.length);
   const groups = [...holdings(b)];
+  const allocation = facilityAllocation(g);
   const invested = groups.reduce((n, [, a]) => n + a.cost, 0);
   const [choice, set] = useState(retail),
     [assetTab, setAssetTab] = useState(0);
@@ -405,10 +407,19 @@ export function AssetLedger() {
             a.value,
             a.fee,
             [false, true].map((large) => {
+              const matches = (x: NonNullable<typeof b>["equipment"][number]) =>
+                x[2]?.key === key && x[2].capacity > 10 === large;
               const lot = b?.equipment.find(
-                (x) => x[2]?.key === key && x[2].capacity > 10 === large,
+                (x, i) =>
+                  matches(x) &&
+                  (allocation.shared == null || allocation.shared.includes(i)),
               );
-              if (!lot) return null;
+              if (!lot)
+                return b?.equipment.some(matches) ? (
+                  <button key={String(large)} disabled>
+                    {large ? "大型" : "小型"} 専用割当中
+                  </button>
+                ) : null;
               const price = Math.floor(lot[0] * 0.7);
               return (
                 <button

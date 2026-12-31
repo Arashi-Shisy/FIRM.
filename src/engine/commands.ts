@@ -18,6 +18,9 @@ import {
   fitOpening,
   keyFor,
   migrateFacilityFees,
+  configureFacilityLine,
+  facilityAllocation,
+  type LineSize,
 } from "./facilities";
 import { restoreExecutives } from "./executives";
 import { maxPerformance, restoreTechnology } from "./design";
@@ -152,6 +155,12 @@ type LocalCommand =
   | Response
   | { type: "invest"; key?: string; large?: boolean }
   | { type: "dispose"; key: string; large?: boolean }
+  | {
+      type: "facilityLine";
+      index: number;
+      size: LineSize | null;
+      buy?: boolean;
+    }
   | {
       type: "hire";
       id: number;
@@ -454,6 +463,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
     c.type === "bank" ||
     c.type === "invest" ||
     c.type === "dispose" ||
+    c.type === "facilityLine" ||
     ("install" in c && c.install)
   )
     g.book = structuredClone(state.book ?? playerBook(state));
@@ -503,8 +513,19 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       else buyEquipment(g);
       break;
     }
-    case "dispose":
-      dispose(g, c.key, c.large);
+    case "dispose": {
+      const a = facilityAllocation(g);
+      const index = a.shared?.find((i) => {
+        const s = g.book?.equipment[i]?.[2];
+        return s?.key === c.key && s.capacity > 10 === !!c.large;
+      });
+      if (a.shared && index == null)
+        throw Error("専用設備の割当を解除してから売却してください");
+      dispose(g, c.key, c.large, index);
+      break;
+    }
+    case "facilityLine":
+      configureFacilityLine(g, g.units[c.index], c.size, c.buy);
       break;
     case "respond":
       respond(g, c);

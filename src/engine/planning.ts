@@ -1,6 +1,12 @@
 import { tradeViews } from "./portfolio";
 import { materials, inputQty } from "./catalog";
-import { holdings, loadFor, keyFor, upkeep } from "./facilities";
+import {
+  holdings,
+  loadFor,
+  keyFor,
+  upkeep,
+  facilityAllocation,
+} from "./facilities";
 import type { Contract } from "./contracts";
 import type { Game, Unit } from "./types";
 import { A } from "./accounting";
@@ -27,15 +33,30 @@ export function productionPlan(
       key = d.seller === company ? d.sku : d.item;
     map.set(key, (map.get(key) ?? 0) + d.count);
   }
+  const facilities = facilityAllocation(g);
+  for (const indices of facilities.assigned.values()) {
+    const s = indices.length ? g.book?.equipment[indices[0]]?.[2] : undefined;
+    if (s) pools.get(s.key)!.capacity -= s.capacity;
+  }
   const loads = new Map<Unit, number>();
   for (const u of g.units) {
     const key = keyFor(g, u.task);
     if (!key) continue;
     const n = loadFor(g, u);
     loads.set(u, n);
-    demand.set(key, (demand.get(key) ?? 0) + n);
+    if (!facilities.assigned.has(u))
+      demand.set(key, (demand.get(key) ?? 0) + n);
   }
   function allocate(u: Unit) {
+    const assigned = facilities.assigned.get(u);
+    if (assigned)
+      return Math.min(
+        loads.get(u) ?? 0,
+        assigned.reduce(
+          (n, i) => n + (g.book?.equipment[i]?.[2]?.capacity ?? 0),
+          0,
+        ),
+      );
     const key = keyFor(g, u.task)!,
       pool = pools.get(key),
       total = demand.get(key) ?? 0,
@@ -179,6 +200,7 @@ export function productionPlan(
     );
   }
   return {
+    facilities,
     safety,
     // 設備・人員に配分された週産能力（在庫目標による制限前）。表示にも使用する。
     capacity,

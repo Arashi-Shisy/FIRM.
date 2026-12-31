@@ -17,6 +17,7 @@ import { Crest, Gauge } from "../components/Visual";
 import { Modal, RoleBadge, Rating, Table, useGame } from "../components/ui";
 import { roles, skill, roleOrder, tradePoints } from "../engine";
 import { multiplier, limit } from "../engine/economy";
+import { facilityAllocation, lineChoice } from "../engine/facilities";
 import { Organization } from "./Personnel";
 import { state } from "./Overview";
 type Source = { department: boolean; index: number };
@@ -24,6 +25,7 @@ const size = 12;
 export function Units() {
   const { g, open, dispatch, go } = useGame();
   const groups = g.economy.groups;
+  const facilities = facilityAllocation(g);
   const [edit, setEdit] = useState<number>();
   const [moving, select] = useState<Source>();
   const [drag, setDrag] = useState<Source>();
@@ -257,6 +259,15 @@ export function Units() {
             実効能力 <Rating value={u.ids.length ? skill(g, u) : undefined} />{" "}
             点
           </span>
+          {(t?.role === 1 || t?.role === 3) && u.facilityLine && (
+            <small className={facilities.assigned.get(u)?.length ? "" : "warn"}>
+              {facilities.assigned.get(u)?.length
+                ? u.facilityLine === "large"
+                  ? "専用大型 30pt"
+                  : "専用小型 10pt"
+                : "専用設備未割当"}
+            </small>
+          )}
         </div>
         <div className="stationResult">
           <div className="mission" title={t?.label ?? "未割当"}>
@@ -295,6 +306,52 @@ export function Units() {
           </div>
         </div>
         <div className="stationDetail" hidden={!unfolded}>
+          {(t?.role === 1 || t?.role === 3) && (
+            <details className="stationPortfolio">
+              <summary>
+                {t.role === 1 ? "生産ライン" : "店舗設備"}：
+                {u.facilityLine ? "専用" : "共用"}
+              </summary>
+              <small>
+                専用設備は1セット。他のユニットと能力を共有しません。
+              </small>
+              <div className="stationOps">
+                <button
+                  disabled={!u.facilityLine}
+                  onClick={() =>
+                    dispatch({ type: "facilityLine", index, size: null })
+                  }
+                >
+                  共用設備に戻す
+                </button>
+                {(["small", "large"] as const).map((size) => {
+                  const choice = lineChoice(g, u, size)!;
+                  const current =
+                    u.facilityLine === size &&
+                    !!facilities.assigned.get(u)?.length;
+                  const buy = !choice.available;
+                  return (
+                    <button
+                      key={size}
+                      disabled={
+                        current || (buy && !choice.canBuy) || !!g.book?.failed
+                      }
+                      onClick={() =>
+                        dispatch({ type: "facilityLine", index, size, buy })
+                      }
+                    >
+                      {size === "small" ? "小型10pt" : "大型30pt"}{" "}
+                      {current
+                        ? "割当済"
+                        : buy
+                          ? choice.cost + "万円で購入・割当"
+                          : "割当"}
+                    </button>
+                  );
+                })}
+              </div>
+            </details>
+          )}
           {isTrade(t) && t.more && (
             <details className="stationPortfolio">
               <summary>品目別実績（{lines(t).length}品目）</summary>

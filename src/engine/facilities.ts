@@ -96,12 +96,120 @@ export function holdings(b?: Book) {
 export function upkeep(b?: Book) {
   return b?.equipment.reduce((n, lot) => n + (lot[2]?.fee ?? 0), 0) ?? 0;
 }
+export type LineSize = NonNullable<Unit["facilityLine"]>;
+
+// Existing units remain pooled until explicitly converted. A dedicated unit
+// reserves one compatible lot; its size is persisted rather than fragile array IDs.
+export function facilityAllocation(g: Game) {
+  const assigned = new Map<Unit, number[]>();
+  if (!g.units.some((u) => u.facilityLine && keyFor(g, u.task)))
+    return { assigned, shared: undefined };
+  const lots = g.book?.equipment ?? [];
+  const free = new Map<string, number[]>();
+  const type = (key: string, size: LineSize) => key + ":" + size;
+  for (const [i, [, , s]] of lots.entries()) {
+    if (!s) continue;
+    const k = type(s.key, s.capacity > 10 ? "large" : "small");
+    const list = free.get(k) ?? [];
+    list.push(i);
+    free.set(k, list);
+  }
+  const taken = new Set<number>();
+  for (const u of g.units) {
+    const key = keyFor(g, u.task);
+    if (!key || !u.facilityLine) continue;
+    const slot = free.get(type(key, u.facilityLine))?.shift();
+    assigned.set(u, slot == null ? [] : [slot]);
+    if (slot != null) taken.add(slot);
+  }
+  return {
+    assigned,
+    shared: lots.flatMap((_, i) => (taken.has(i) ? [] : [i])),
+  };
+}
+
+export type FacilityAllocation = ReturnType<typeof facilityAllocation>;
+export function facilityAccess(a: FacilityAllocation, u: Unit) {
+  return a.assigned.get(u) ?? a.shared;
+}
+export function facilityRemaining(
+  b: Book | undefined,
+  key: string,
+  indices?: number[],
+) {
+  const lots = b?.equipment ?? [];
+  let n = 0;
+  const count = indices?.length ?? lots.length;
+  for (let j = 0; j < count; j++) {
+    const s = lots[indices ? indices[j] : j]?.[2];
+    if (s?.key === key) n += Math.max(0, s.capacity - s.used);
+  }
+  return n;
+}
+export function lineChoice(g: Game, u: Unit, size: LineSize) {
+  const key = keyFor(g, u.task);
+  if (!key) return undefined;
+  const spec = packageFor(key, size === "large");
+  const owned = (g.book?.equipment ?? []).filter(
+    ([, , s]) => s?.key === key && s.capacity > 10 === (size === "large"),
+  ).length;
+  const reserved = g.units.filter(
+    (v) => v !== u && v.facilityLine === size && keyFor(g, v.task) === key,
+  ).length;
+  const ahead = g.units
+    .slice(0, g.units.indexOf(u))
+    .filter((v) => v.facilityLine === size && keyFor(g, v.task) === key).length;
+  return {
+    ...spec,
+    available: Math.max(0, owned - reserved),
+    nextUnserved: ahead <= owned,
+    canBuy:
+      ahead <= owned &&
+      g.cash >= spec.cost &&
+      (holdings(g.book).get(key)?.capacity ?? 0) + spec.capacity <=
+        FACILITY_CAPACITY_LIMIT,
+  };
+}
+
+export function configureFacilityLine(
+  g: Game,
+  u: Unit,
+  size: LineSize | null,
+  buy = false,
+) {
+  if (!u || (u.role !== 1 && u.role !== 3))
+    throw Error("生産または小売ユニットを指定してください");
+  if (size === null) {
+    delete u.facilityLine;
+    return;
+  }
+  if (size !== "small" && size !== "large")
+    throw Error("設備規模を確認してください");
+  const choice = lineChoice(g, u, size);
+  if (!choice) throw Error("先に生産品目または店舗を設定してください");
+  if (!choice.available) {
+    if (!buy) throw Error("割当可能な設備がありません");
+    // Reserve in unit order. A single purchase may repair the first missing line,
+    // but must not silently allocate its equipment to another unserved line.
+    if (!choice.nextUnserved)
+      throw Error("先に上位の専用ラインの設備不足を解消してください");
+    install(g, choice.key, size === "large");
+  }
+  u.facilityLine = size;
+}
+
 export function loadFor(g: Game, u: Unit) {
   const t = u.task;
   if (!u.ids.length) return 0;
-  if (t?.role === 3) return 3 + Math.floor(skill(g, u) / 12);
+  const ceiling = u.facilityLine
+    ? u.facilityLine === "large"
+      ? 30
+      : 10
+    : Infinity;
+  if (t?.role === 3) return Math.min(ceiling, 3 + Math.floor(skill(g, u) / 12));
   if (t?.role !== 1 || t.stock === 0) return 0;
   return Math.min(
+    ceiling,
     t.target ?? Infinity,
     throughput(g.items[t.item], skill(g, u), 0),
   );
@@ -126,11 +234,18 @@ export function install(g: Game, key: string, large = false) {
   playerPost(g, A.Plant, A.Cash, s.cost);
   g.book!.equipment.push([s.cost, s.life, s]);
 }
-export function dispose(g: Game, key: string, large = false) {
+export function dispose(
+  g: Game,
+  key: string,
+  large = false,
+  selected?: number,
+) {
   const b = g.book!;
-  const i = b.equipment.findIndex(
-    ([, , s]) => s?.key === key && s.capacity > 10 === large,
-  );
+  const i =
+    selected ??
+    b.equipment.findIndex(
+      ([, , s]) => s?.key === key && s.capacity > 10 === large,
+    );
   if (i < 0) throw Error("対象設備がありません");
   const [[value]] = b.equipment.splice(i, 1);
   const proceeds = Math.floor(value * 0.7);
@@ -176,8 +291,10 @@ export function fitOpening(g: Game, seed = false) {
   }
   for (const s of specs) b.equipment.push([0, 0, { ...s, cost: 0 }]);
 }
-export function recordUse(b: Book, key: string, n: number) {
-  for (const [, , s] of b.equipment) {
+export function recordUse(b: Book, key: string, n: number, indices?: number[]) {
+  const count = indices?.length ?? b.equipment.length;
+  for (let j = 0; j < count; j++) {
+    const s = b.equipment[indices ? indices[j] : j]?.[2];
     if (s?.key !== key) continue;
     const used = Math.min(n, s.capacity - s.used);
     s.used += used;
