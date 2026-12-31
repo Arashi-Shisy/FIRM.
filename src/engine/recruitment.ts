@@ -1,3 +1,4 @@
+import { vacant } from "./workforce";
 import { fame } from "./publicity";
 import { random, roles } from "./catalog";
 import { join, minimum } from "./careers";
@@ -360,6 +361,41 @@ export function recruitingRound(g: Game) {
       if (!c || c.result || !u.ids.length || !c.weeks) continue;
       if (u.status === "活動費不足" && !(c.mode === 1 && g.week % 52 === 1))
         continue;
+      if (
+        id != null &&
+        id !== g.controlledId &&
+        u.name === "採用戦略室" &&
+        c.mode !== 1 &&
+        !units.some((v) => v.role === c.job && vacant(v))
+      ) {
+        c.result = "配置済みのため募集終了";
+        continue;
+      }
+      if (id != null && id !== g.controlledId && u.name === "採用戦略室") {
+        const balance = e.firms[id].book.balance;
+        const wageBill = staff[id].reduce(
+          (sum, j) => sum + g.people[j].salary,
+          0,
+        );
+        if (
+          balance[A.Cash] + balance[A.Payable] <
+          wageBill + c.goal * c.pay * 8
+        ) {
+          c.result = "資金不足で募集終了";
+          continue;
+        }
+        if (c.mode === 1 && g.week % 52 === 1 && c.shares) {
+          const openings = allocate(c.goal, c.shares).map((n, r) =>
+            Math.min(n, units.filter((v) => v.role === r && vacant(v)).length),
+          );
+          c.goal = openings.reduce((a, b) => a + b, 0);
+          if (!c.goal) {
+            c.result = "配置済みのため募集終了";
+            continue;
+          }
+          c.shares = allocate(100, openings);
+        }
+      }
       const recent = history.slice(-4).reduce((n, h) => n + h.sales, 0);
       const prior = history.slice(-8, -4).reduce((n, h) => n + h.sales, 0);
       const growth =
@@ -408,20 +444,61 @@ export function recruitingRound(g: Game) {
       (hr.task.campaign.result ||
         (hr.task.campaign.mode === 0 && hr.task.campaign.weeks >= 13))
     ) {
+      const a = hr.task.campaign;
+      if (b.management?.staffing) {
+        b.management.failures = a.hires.length
+          ? 0
+          : (b.management.failures ?? 0) + 1;
+        b.management.events.push({
+          week: g.week,
+          text:
+            methods[a.mode] +
+            "・" +
+            (a.result ?? "募集期間終了") +
+            "（" +
+            a.hires.length +
+            "名）",
+        });
+      }
       hr.ids = [];
       hr.task = null;
       hr.status = "待機中";
     }
-    if (hr?.task || g.week % 13 !== i % 13) continue;
+    if (hr?.task || hr?.vacancy || !b.management?.staffing || g.week % 13 !== 1)
+      continue;
+    const plan = b.management.staffing;
+    const weights = plan.map((p, r) =>
+      Math.min(
+        p.graduates,
+        units.filter((u) => u.role === r && vacant(u)).length +
+          units
+            .filter((u) => u.role === r)
+            .flatMap((u) => u.ids)
+            .filter((j) => e.profiles[j].age === 64).length,
+      ),
+    );
+    const gradsNeeded =
+      g.week % 52 >= 27 ? weights.reduce((a, b) => a + b, 0) : 0;
     const style = f.ceo.strategy,
       growth = style === "成長投資",
       tech = style === "技術重視";
-    const shortage = units.find((u) => u.vacancy && u !== hr);
-    const size = staff[i].length;
+    const shortage = units.find(
+      (u) => vacant(u) && u !== hr && plan[u.role].gap,
+    );
+    if (!shortage && !gradsNeeded) continue;
+    const payroll = staff[i].reduce((s, j) => s + g.people[j].salary, 0);
+    const commitments = e.contracts.reduce(
+      (s, d) =>
+        s +
+        (d.buyer === i && (d.status === "pending" || d.status === "active")
+          ? d.price * d.count
+          : 0),
+      0,
+    );
+    const reserve = style === "堅実経営" ? 26 : 10;
     if (
-      !size ||
-      f.book.balance[A.Cash] <
-        (size + 1) * e.wage * (style === "堅実経営" ? 26 : 10)
+      f.book.balance[A.Cash] + f.book.balance[A.Payable] - commitments <
+      (payroll + (1 + Math.max(1, gradsNeeded)) * (e.wage + 2) + 4) * reserve
     )
       continue;
     const busy = new Set(units.flatMap((u) => u.ids));
@@ -432,14 +509,8 @@ export function recruitingRound(g: Game) {
         e.profiles[j].employer === i &&
         e.profiles[j].executive == null,
     );
-    if (
-      !shortage &&
-      (free.length >= Math.max(2, size * 0.06) ||
-        (!growth && !tech && f.plants < 2) ||
-        ((f.history.at(-1)?.profit ?? 0) < 0 && !growth))
-    )
-      continue;
-    const donor = units.find((u) => u.ids.length > 1);
+    if (shortage && free.length) continue;
+    const donor = units.find((u) => u.ids.length > 1 && u.role !== 0);
     let recruiter =
       free.sort((a, b) => g.people[b].skills[4] - g.people[a].skills[4])[0] ??
       donor?.ids.pop();
@@ -447,8 +518,7 @@ export function recruitingRound(g: Game) {
     if (
       recruiter == null &&
       g.industrial &&
-      (growth || tech || f.plants >= 6) &&
-      !shortage &&
+      (gradsNeeded || shortage) &&
       pool.length
     ) {
       const offset = random(g, pool.length);
@@ -472,14 +542,17 @@ export function recruitingRound(g: Game) {
     }
     hr.ids = [recruiter];
     delete hr.vacancy;
-    const job = shortage?.role ?? (tech ? 0 : style === "販路重視" ? 2 : 1);
-    let mode = shortage
-      ? 0
-      : f.plants >= 6 || growth || g.week % 52 >= 26
-        ? 1
-        : 0;
+    const job = gradsNeeded
+      ? weights.indexOf(Math.max(...weights))
+      : shortage!.role;
+    let mode = gradsNeeded ? 1 : 0;
     let target: number | undefined;
-    if ((tech || growth) && workers.length && random(g, 100) < 35) {
+    if (
+      !gradsNeeded &&
+      (tech || growth || (b.management.failures ?? 0) > 0) &&
+      workers.length &&
+      random(g, 100) < 35
+    ) {
       for (let n = 0; n < 30; n++) {
         const j = workers[random(g, workers.length)];
         if (
@@ -496,24 +569,30 @@ export function recruitingRound(g: Game) {
     const pay =
       target != null
         ? minimum(g, target, job, i) + 1
-        : e.wage + Number(growth || tech) - Number(mode === 1);
+        : e.wage +
+          Number(growth || tech) +
+          Math.min(2, b.management.failures ?? 0) -
+          Number(mode === 1);
     hr.task = recruitment(
       g,
       mode,
       job,
-      mode === 1 ? Math.min(10, Math.ceil(size * 0.04)) : 1,
+      mode === 1 ? Math.min(100, gradsNeeded) : 1,
       Math.min(100, pay),
       target,
-      mode === 1
-        ? allocate(
-            100,
-            roles.map(
-              (_, j) =>
-                (j === job ? 5 : 1) + units.filter((u) => u.role === j).length,
-            ),
-          )
-        : undefined,
+      mode === 1 ? allocate(100, weights) : undefined,
     );
+    plan[4] = { units: 1, people: 1, gap: 0, graduates: 0 };
+    b.management.events.push({
+      week: g.week,
+      text:
+        hr.task.label +
+        "を開始。" +
+        (mode === 1 ? "翌年度の不足見込み" : "配置後も欠員が継続") +
+        "、週給" +
+        pay +
+        "万円",
+    });
     hr.status = "次週から稼働";
   }
 }

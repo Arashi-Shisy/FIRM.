@@ -1,3 +1,4 @@
+import { blocked } from "./workforce";
 import { isTrade, tradePoints, loadPoints } from "./types";
 import type { Game, Trade, Unit } from "./types";
 import { skill } from "./catalog";
@@ -253,6 +254,18 @@ export function contractRound(g: Game, all: Company[], week: number) {
       return s.peers.has(peer) || s.peers.size < 3;
     });
   }
+  function capacityMiss(id: number, role: 2 | 6, item: number, cost: number) {
+    if (
+      desks[id]?.some(
+        (d) =>
+          d.unit.role === role &&
+          d.item === item &&
+          d.remaining > 0 &&
+          (d.left < cost || d.peers.size >= 3),
+      )
+    )
+      blocked(all[id], item, role);
+  }
   const attempted = new Set<string>();
   function spot(
     c: Company,
@@ -267,12 +280,18 @@ export function contractRound(g: Game, all: Company[], week: number) {
     if (
       desk.left < loadPoints.spot ||
       (!desk.peers.has(peer) && desk.peers.size >= 3)
-    )
+    ) {
+      blocked(c, item, t.role);
       return { reason: "取引管理能力不足", room: 0 };
+    }
     attempted.add(key);
     charge(desk, loadPoints.spot, item, peer);
     const other = counterpart(peer, t.buy ? 2 : 6, item, c.id, loadPoints.spot);
-    if (!other) return { reason: "先方の取引管理能力不足", room: 0 };
+    if (!other) {
+      blocked(c, item, t.role, true);
+      capacityMiss(peer, t.buy ? 2 : 6, item, loadPoints.spot);
+      return { reason: "先方の取引管理能力不足", room: 0 };
+    }
     charge(other, loadPoints.spot, item, c.id);
     const remote = other.unit.task;
     if (
@@ -346,6 +365,9 @@ export function contractRound(g: Game, all: Company[], week: number) {
     const remote = free(d, cost);
     if (desk.left < cost || !remote) {
       d.status = "rejected";
+      const role = d.owner === d.buyer ? 6 : 2;
+      blocked(a, d.item, role, desk.left >= cost);
+      if (!remote) capacityMiss(peer.id, role === 6 ? 2 : 6, d.item, cost);
       d.reason = desk.unit.status = "取引管理能力不足";
       return;
     }
@@ -567,9 +589,21 @@ export function contractRound(g: Game, all: Company[], week: number) {
     for (const d of active) {
       const local = initiator(d),
         remote = free(d, loadPoints.contract);
-      if (!local || local.left < loadPoints.contract) continue;
+      if (!local || local.left < loadPoints.contract) {
+        if (local) blocked(all[d.owner], d.item, local.unit.role === 2 ? 2 : 6);
+        continue;
+      }
       charge(local, loadPoints.contract, d.item, other(d));
-      if (!remote) continue;
+      if (!remote) {
+        blocked(all[d.owner], d.item, d.owner === d.buyer ? 6 : 2, true);
+        capacityMiss(
+          other(d),
+          d.owner === d.buyer ? 2 : 6,
+          d.item,
+          loadPoints.contract,
+        );
+        continue;
+      }
       charge(remote, loadPoints.contract, d.item, d.owner);
       bookedDesks.set(d.id, remote);
     }

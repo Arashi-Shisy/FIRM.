@@ -1,3 +1,10 @@
+import {
+  activity,
+  observe,
+  redeploy,
+  updateStaffing,
+  type Activity,
+} from "./workforce";
 import { isTrade } from "./types";
 import { npcProductName } from "./naming";
 import { contractRound, type Desk } from "./contracts";
@@ -49,6 +56,7 @@ export interface Company {
   employees: number[];
   output: Map<number, number>;
   plan?: Plan;
+  activity?: Map<number, Activity>;
   controller: "human" | "policy";
 }
 export function categoryOf(c: Company, id: number) {
@@ -446,6 +454,8 @@ export function transfer(
     return false;
   const id = categoryOf(seller, sku);
   if (!to.items[id]) return false;
+  if (buyer.controller === "policy" && from.week > 0)
+    activity(buyer, id).bought += n;
   const target = (to.items[id] = { ...to.items[id] });
   const lots: Origin[] = x.own ? [{ company: seller.id, sku, qty: n }] : [];
   sell(from, x, n, amount, credit, undefined, lots);
@@ -472,18 +482,7 @@ function plan(c: Company) {
   for (const a of g.economy.groups)
     if (a.manager != null) available.delete(a.manager);
   for (const u of g.units) u.ids = u.ids.filter((id) => available.delete(id));
-  const free = [...available];
-  const donors = g.units.filter((u) => u.ids.length > 1);
-  for (const u of g.units)
-    if (!u.ids.length && (u.vacancy || u.inbound != null)) {
-      const donor = donors.at(-1);
-      const id = free.pop() ?? donor?.ids.pop();
-      if (id == null) break;
-      if (donor?.ids.length === 1) donors.pop();
-      u.ids.push(id);
-      u.task = u.vacancy;
-      delete u.vacancy;
-    }
+  redeploy(c, [...available]);
 }
 // Give a profitable sell-out its own shop and consolidate the slower lines.
 function rebalanceStores(g: Game) {
@@ -531,12 +530,7 @@ function reviewPartners(
   id: number,
 ) {
   const g = c.state;
-  if (
-    c.controller !== "policy" ||
-    t.contractId ||
-    (!t.buy && g.companies[c.id]?.channel !== "卸売")
-  )
-    return;
+  if (c.controller !== "policy" || t.contractId) return;
   if (
     t.company >= 0 &&
     all[t.company]?.plan &&
@@ -556,7 +550,9 @@ function reviewPartners(
       (t.buy &&
         g.companies[c.id]?.channel === "卸売" &&
         g.companies[j].channel === "卸売") ||
-      (!t.buy && g.companies[j].channel !== "小売")
+      (!t.buy &&
+        g.companies[c.id]?.channel === "卸売" &&
+        g.companies[j].channel !== "小売")
     )
       continue;
     const q = negotiate(g, { ...t, company: j }, ability, g.week, peer);
@@ -699,6 +695,17 @@ function tradeRound(
     // A reciprocal request or contract for this peer has already consumed points.
     if (desk.peers.has(company)) continue;
     const result = order(all, c, t, ability, left, company, desk, spot);
+    if (c.controller === "policy" && result.reason) {
+      const a = activity(c, categoryOf(c, t.item));
+      if (result.reason === "供給不足" && t.buy) a.supply = 1;
+      if (
+        result.reason === "価格条件外" ||
+        result.reason === "先方価格条件外" ||
+        result.reason === "交渉不成立"
+      )
+        a.terms = 1;
+      if (result.reason === "決済不可" && t.buy) a.funds = 1;
+    }
     results.push(result);
     left -= result.count;
     if (result.reason === "取引管理能力不足") break;
@@ -771,6 +778,12 @@ export function operate(g: Game, week: number) {
     if (c.controller === "policy" && week > 0 && a !== g) {
       if (week % 13 === 0) rebalanceStores(a);
       decide(c, pool, plans);
+      if (week % 13 === 0)
+        updateStaffing(
+          c,
+          a.cash <
+            c.employees.reduce((sum, i) => sum + g.people[i].salary, 0) * 6,
+        );
     }
     playerPost(
       a,
@@ -909,6 +922,8 @@ export function operate(g: Game, week: number) {
     if (a === g) continue;
     const f = g.economy.firms[c.id],
       business = f.business!;
+    if (week > 0 && c.controller === "policy")
+      observe(c, contracts.budgets, contracts.byCompany[c.id]);
     if (week > 0) {
       const tenure = (f.ceo.tenure ??= { from: week, to: week, peak: 0 });
       tenure.to = week;

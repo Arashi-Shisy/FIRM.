@@ -1,3 +1,4 @@
+import { workforce } from "./workforce.js";
 import assert from "node:assert/strict";
 import { world, advance } from "../src/engine/index.ts";
 import { A, carrying, statements } from "../src/engine/accounting.ts";
@@ -56,6 +57,7 @@ function audit(g) {
       );
       for (const person of u.ids) {
         assert.equal(g.economy.profiles[person].employer, id);
+        assert.ok(g.economy.profiles[person].executive == null);
         assert.ok(!booked.has(person));
         booked.add(person);
       }
@@ -76,6 +78,7 @@ function markets(g) {
       .length,
   };
 }
+const thinMarkets = [];
 for (const companies of [20, 300, 500]) {
   for (const seed of [42, 7, 2026]) {
     const start = performance.now();
@@ -105,6 +108,7 @@ for (const companies of [20, 300, 500]) {
       companies,
       seed,
       weeks,
+      ...workforce(g),
       initial,
       final: markets(g),
       generated,
@@ -134,13 +138,15 @@ for (const companies of [20, 300, 500]) {
         "growth",
       ])
         assert.ok(result[key] > 0, key);
-      assert.ok(result.final.active >= 75);
+      if (result.final.active < 75)
+        thinMarkets.push({ seed, active: result.final.active });
       if (seed === 42) {
         const saved = await encode(g);
         const loaded = await decode({ state: saved, revision: 1 });
         advance(g);
         advance(loaded);
         assert.equal(loaded.seed, g.seed);
+        assert.deepEqual(workforce(loaded), workforce(g));
         assert.deepEqual(loaded.economy.markets, g.economy.markets);
         assert.deepEqual(
           loaded.economy.firms.map((f) => f.book.balance),
@@ -151,3 +157,4 @@ for (const companies of [20, 300, 500]) {
     }
   }
 }
+assert.deepEqual(thinMarkets, [], "販売実績のある市場が75未満");

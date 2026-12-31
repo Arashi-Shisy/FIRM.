@@ -1,3 +1,4 @@
+import { activity } from "./workforce";
 import { operatingCost, recordUse, retail } from "./facilities";
 import { awareness, fame } from "./publicity";
 import { relationKey } from "./indexes";
@@ -551,7 +552,10 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
             bySegment: [0, 0, 0, 0],
             settle: (sold) => {
               sell(a, x, sold, sold * price, false, ref ?? null);
-              if (sold) recordUse(a.book!, retail, sold);
+              if (sold) {
+                recordUse(a.book!, retail, sold);
+                if (c.controller === "policy") activity(c, id).retail += sold;
+              }
               revenues.set(u, revenues.get(u)! + sold * price);
             },
           });

@@ -1,3 +1,9 @@
+import {
+  quarterly,
+  staffPlan,
+  availableCash,
+  type Workforce,
+} from "./workforce";
 import { npcProductName } from "./naming";
 import { awareness, fame, finished, releases } from "./publicity";
 import {
@@ -15,13 +21,13 @@ import { join, minimum } from "./careers";
 import { field, materials, roles, skill } from "./catalog";
 import { canTrade } from "./partners";
 import { assign } from "./commands";
-import { expertise, forecast } from "./design";
+import { expertise, forecast, throughput } from "./design";
 import { indexFor } from "./indexes";
 import { strategy } from "./lifecycle";
 import type { Company } from "./business";
 import type { Task } from "./types";
 
-export interface Management {
+export interface Management extends Workforce {
   specialty: string;
   founder?: number;
   project?: { market: number; name: string };
@@ -80,16 +86,28 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
   const hires = Math.max(0, tasks.length - free.length);
   if (
     hires > pool.length ||
-    (hires && g.cash < 10 * (c.employees.length + hires) * g.economy.wage)
+    (hires && availableCash(c, 10) < hires * (g.economy.wage + 2) * 10)
   )
     return false;
+  const offers = pool.slice();
+  const selected: number[] = [];
+  for (const task of tasks.slice(free.length)) {
+    const role = task.role;
+    const score = (i: number) =>
+      g.people[i].skills[role] - minimum(g, i, role, c.id) * 4;
+    const candidates = offers.filter(
+      (i) => minimum(g, i, role, c.id) <= g.economy.wage + 2,
+    );
+    if (!candidates.length) return false;
+    const id = candidates.reduce((a, b) => (score(a) > score(b) ? a : b));
+    selected.push(id);
+    offers.splice(offers.indexOf(id), 1);
+  }
   for (const task of tasks) {
     const role = task.role;
     let id = free.pop();
     if (id == null) {
-      const score = (i: number) =>
-        g.people[i].skills[role] - minimum(g, i, role, c.id) * 4;
-      id = pool.reduce((a, b) => (score(a) > score(b) ? a : b));
+      id = selected.shift()!;
       join(g, id, minimum(g, id, role, c.id), role, c.id);
       pool.splice(pool.indexOf(id), 1);
       c.employees.push(id);
@@ -113,9 +131,180 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
       team = { name: roles[role] + " " + n, role, ids: [] };
       g.units.push(team);
     }
+    const m = g.economy.firms[c.id].business!.management!;
+    if (m.idleSince) delete m.idleSince[id];
     team.ids.push(id);
     assign(g, team, task);
   }
+  if (hires)
+    g.economy.firms[c.id].business!.management!.events.push({
+      week: g.week,
+      text:
+        tasks.map((t) => roles[t.role]).join("・") +
+        "の立ち上げに中途採用" +
+        hires +
+        "名",
+    });
+  return true;
+}
+
+// Cap a new route by one staffed line and the sales channel's obtainable share.
+function routeVolume(c: Company, id: number) {
+  const g = c.state,
+    lookup = indexFor(g),
+    m = g.economy.markets[id];
+  const sellers = lookup.sellers[id].length;
+  const demand = Math.max(0, m.demand - (m.deferred ?? 0));
+  const buyers = lookup.buyers[id].filter((j) => j !== c.id);
+  const orders = buyers.reduce(
+    (s, j) =>
+      s +
+      [...(lookup.volumes.get("b/" + j + "/" + id)?.values() ?? [])].reduce(
+        (a, b) => a + b,
+        0,
+      ) /
+        13,
+    0,
+  );
+  const potential = g.items[id].mat
+    ? Math.max(orders, Math.min(demand, buyers.length * 4))
+    : Math.max(orders, demand * 0.5);
+  return Math.min(
+    throughput(g.items[id], 60, 0),
+    Math.ceil(potential / (sellers + 1)),
+  );
+}
+
+// Compare a second sourcing/sales route with committing to product development.
+function expandDistribution(
+  c: Company,
+  pool: number[],
+  spare: number,
+  plans: Set<number>,
+) {
+  const g = c.state,
+    lookup = indexFor(g),
+    info = g.companies[c.id],
+    f = g.economy.firms[c.id],
+    m = f.business!.management!;
+  const store = g.units.find(
+    (u) => u.task?.role === 3 && u.task.list.length < 3,
+  )?.task;
+  const wholesale = g.units.some(
+    (u) =>
+      u.task?.role === 2 &&
+      !g.items[u.task.item].own &&
+      !g.items[u.task.item].mat,
+  );
+  if (!wholesale && store?.role !== 3 && !info.channel) return false;
+  if (m.events.some((e) => e.market != null && g.week - e.week < 26))
+    return false;
+  const resale = wholesale || (!store && info.channel === "卸売");
+  const newShop = !resale && !store;
+  const pkg =
+    newShop && !holdings(g.book).has(retail) ? packageFor(retail) : undefined;
+  const jobs = 1 + Number(resale || newShop);
+  let best = 0,
+    choice: Task[] = [];
+  for (const [id, market] of g.economy.markets.entries()) {
+    const p = g.items[id];
+    if (
+      !p ||
+      p.mat ||
+      !market ||
+      plans.has(id) ||
+      info.buys?.includes(id) ||
+      c.output.has(id) ||
+      m.targets?.[id]?.action === "撤退"
+    )
+      continue;
+    const supplier = lookup.sellers[id].find(
+      (j) =>
+        j !== c.id &&
+        canTrade(g, id, j, true) &&
+        g.economy.firms[j].products.includes(id),
+    );
+    if (supplier == null) continue;
+    const buyer = resale
+      ? lookup.buyers[id].find(
+          (j) =>
+            j !== c.id &&
+            g.companies[j].channel === "小売" &&
+            canTrade(g, id, j, false),
+        )
+      : undefined;
+    if (resale && buyer == null) continue;
+    const output =
+      g.economy.firms[supplier].business!.management?.observations ?? [];
+    const ready = output.filter((r) => (r.lines[id]?.stock ?? 0) > 0);
+    if (ready.length < 5) continue;
+    const volume = Math.min(
+      8,
+      Math.floor(
+        ready.reduce((s, r) => s + r.lines[id].stock, 0) / output.length,
+      ),
+      Math.ceil(market.demand / (market.products.length + 2)),
+    );
+    const cost = market.average,
+      price = resale ? p.price : Math.max(cost, p.price) * 1.2;
+    const profit =
+      (price - cost) * volume -
+      jobs * g.economy.wage -
+      (pkg ? pkg.fee + pkg.cost / pkg.life : 0);
+    if (
+      profit <= 0 ||
+      spare < cost * volume * 2 + (pkg?.cost ?? 0) + jobs * g.economy.wage * 13
+    )
+      continue;
+    const score = profit * (field(p) === m.specialty ? 1.2 : 1);
+    if (score <= best) continue;
+    best = score;
+    choice = [
+      {
+        role: 6,
+        item: id,
+        buy: true,
+        company: supplier,
+        count: volume,
+        credit: true,
+        label: p.name + " 仕入",
+      },
+    ];
+    if (buyer != null)
+      choice.push({
+        role: 2,
+        item: id,
+        buy: false,
+        company: buyer,
+        count: volume,
+        credit: true,
+        label: p.name + " 卸売",
+      });
+    else if (newShop)
+      choice.push({
+        role: 3,
+        name: "新店" + g.week,
+        list: [id],
+        rate: 120,
+        label: p.name + " 販売",
+      });
+  }
+  if (!choice.length || !launch(c, pool, choice)) return false;
+  const id = choice[0].item!;
+  if (pkg) install(g, retail);
+  if (resale) c.output.set(id, id);
+  else if (store?.role === 3) store.list.push(id);
+  (info.buys ??= []).push(id);
+  plans.add(id);
+  m.events.push({
+    week: g.week,
+    market: id,
+    text:
+      g.items[id].name +
+      "市場に参入。仕入余力と販売粗利から" +
+      (resale ? "卸売" : "店舗販売") +
+      "を拡大",
+  });
   return true;
 }
 
@@ -123,7 +312,9 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   const g = c.state,
     p = g.items[sku],
     tasks: Task[] = [];
-  for (const { id } of materials(p)) {
+  const volume = routeVolume(c, market);
+  if (!volume) return false;
+  for (const { id, count } of materials(p)) {
     if (
       c.output.has(id) ||
       g.units.some(
@@ -138,7 +329,7 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       f = g.economy.firms[c.id];
     const saving =
       (g.economy.markets[id]?.average ?? raw.price) - operatingCost(raw);
-    const scale = f.plants >= 6 ? 8 : 5;
+    const scale = Math.min(8, volume * count);
     const hurdle = packageFor(facility(raw)).cost;
     if (
       raw.mat &&
@@ -146,10 +337,10 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       !tasks.some((t) => t.role === 1) &&
       f.products.length < 8 &&
       g.cash > hurdle + 500 &&
+      (saving * scale - g.economy.wage - 2) * 26 > hurdle &&
       (company == null ||
         ((f.ceo.strategy === "成長投資" || f.ceo.strategy === "技術重視") &&
-          f.tech + expertise(g, p) >= 65 &&
-          (saving * scale - g.economy.wage - 2) * 26 > hurdle))
+          f.tech + expertise(g, p) >= 65))
     ) {
       tasks.push({ role: 1, item: id, label: raw.name + " 内製" });
       continue;
@@ -168,7 +359,17 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   const store = g.units.find(
     (u) => u.ids.length && u.task?.role === 3 && u.task.list.length < 3,
   )?.task;
-  if (!p.mat && store?.role !== 3)
+  const customer = indexFor(g).buyers[market]?.find(
+    (i) => i !== c.id && canTrade(g, sku, i, false),
+  );
+  const direct =
+    !p.mat &&
+    (customer == null ||
+      !!store ||
+      !indexFor(g).buyers[market].some(
+        (i) => indexFor(g).volumes.get("b/" + i + "/" + market)?.size,
+      ));
+  if (direct && store?.role !== 3)
     tasks.push({
       role: 3,
       name: "新店" + g.week,
@@ -176,10 +377,6 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       rate: 115,
       label: p.name + " 販売",
     });
-  // An earlier company can withdraw from a market after the weekly index was built.
-  const customer = indexFor(g).buyers[market]?.find(
-    (i) => i !== c.id && canTrade(g, sku, i, false),
-  );
   if (
     customer != null &&
     !g.units.some((u) => u.role === 2 && u.inbound === market)
@@ -199,12 +396,43 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   const additions = [
     ...tasks.flatMap((t) => (t.role === 1 ? [facility(g.items[t.item])] : [])),
     ...(tasks.some((t) => t.role === 3) ? [retail] : []),
-  ].filter((key) => !owned.has(key));
-  if (g.cash < additions.reduce((n, k) => n + packageFor(k).cost, 0) + 100)
+  ].filter(
+    (key) => (owned.get(key)?.capacity ?? 0) - requirement(g, key) < volume,
+  );
+  if (additions.some((key) => (owned.get(key)?.capacity ?? 0) > 989))
+    return false;
+  if (p.mat && customer == null) return false;
+  const costs = materials(p).reduce(
+    (n, m) => n + m.count * g.economy.markets[m.id].average,
+    operatingCost(p),
+  );
+  const price = direct ? p.price * 1.15 : g.economy.markets[market].average;
+  const fixed = additions.reduce((s, key) => {
+    const a = packageFor(key);
+    return s + a.fee + a.cost / a.life;
+  }, 0);
+
+  const reserve = (
+    policies[g.economy.firms[c.id].ceo.strategy] ?? policies.堅実経営
+  ).reserve;
+  if ((price - costs) * volume <= fixed + tasks.length * g.economy.wage)
+    return false;
+  if (
+    availableCash(c, reserve) -
+      volume * costs -
+      tasks.length * g.economy.wage * reserve <
+    additions.reduce((n, k) => n + packageFor(k).cost, 0) + 100
+  )
     return false;
   if (!launch(c, pool, tasks)) return false;
-  for (const key of additions) install(g, key);
-  if (!p.mat && store?.role === 3) store.list.push(sku);
+  for (const key of additions) {
+    install(g, key);
+    g.economy.firms[c.id].business!.management!.events.push({
+      week: g.week,
+      text: p.name + "の開始に合わせ" + key + "を増設",
+    });
+  }
+  if (direct && store?.role === 3) store.list.push(sku);
   for (const task of tasks)
     if (task.role === 1 && task.item !== sku) {
       g.items[task.item] = { ...g.items[task.item] };
@@ -247,10 +475,37 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
   const style = f.ceo.strategy,
     rule = policies[style] ?? policies.堅実経営;
   const profit = f.history.slice(-13).reduce((v, h) => v + h.profit, 0);
-  if (m.project) {
+  if (week % 13 === 0 && !tight) {
+    for (const u of g.units) {
+      const t = u.task;
+      if (t?.role !== 0 || t.done || !u.ids.length) continue;
+      const before = forecast(g, t, skill(g, u), u.ids.length);
+      if (before.weeks <= 13) continue;
+      const busy = new Set(g.units.flatMap((v) => v.ids));
+      for (const a of g.economy.groups)
+        if (a.manager != null) busy.add(a.manager);
+      const candidate = c.employees
+        .filter((i) => !busy.has(i) && g.economy.profiles[i].executive == null)
+        .sort((a, b) => g.people[b].skills[0] - g.people[a].skills[0])[0];
+      if (candidate == null) continue;
+      u.ids.push(candidate);
+      const after = forecast(g, t, skill(g, u), u.ids.length);
+      if (after.weeks >= before.weeks || after.q < before.q) u.ids.pop();
+      else
+        record("開発の長期化に対応し再配置。残り" + after.weeks + "週の見込み");
+    }
+  }
+  if (m.project && !tight) {
     const { market, name } = m.project;
     const sku = g.items.findIndex((x) => x.own && x.name === name);
-    if (sku >= 0 && commission(c, pool, sku, market)) {
+    if (
+      sku >= 0 &&
+      week % 13 === 0 &&
+      week - (g.items[sku].launched ?? week) >= 13
+    ) {
+      delete m.project;
+      record(g.items[market].name + "の参入を見送り。販路不足");
+    } else if (sku >= 0 && commission(c, pool, sku, market)) {
       record(
         g.items[market].name + "市場に参入。" + style + "の方針で生産を開始",
         market,
@@ -259,10 +514,18 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
       delete m.project;
     }
   }
-  const busy = adjustOperations(c, style, rule.rate, tight, profit);
+  adjustOperations(c, style, rule.rate, tight, profit);
   if (week % 13 !== 0) return;
+  quarterly(c, rule.reserve, record);
   const active = [...c.output].filter(([, sku]) => g.items[sku].own);
-  const weak = active.find(([, sku]) => {
+  const weak = active.find(([id, sku]) => {
+    if ((m.targets?.[id]?.losses ?? 0) < 2) return false;
+    if (
+      indexFor(g).contracts[c.id].some(
+        (d) => d.seller === c.id && d.sku === sku,
+      )
+    )
+      return false;
     const rows = g.items[sku].life?.rows.slice(-26) ?? [];
     return (
       rows.length === 26 &&
@@ -273,6 +536,9 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
   if (weak && (active.length > 1 || profit < 0)) {
     const [id, sku] = weak;
     strategy(g, { type: "product", item: sku, action: "end" });
+    for (const u of g.units)
+      if (u.role === 2 && u.inbound === id) delete u.inbound;
+    if (m.targets?.[id]) m.targets[id].action = "撤退";
     c.output.delete(id);
     info.makes = f.products = f.products.filter((i) => i !== id);
     const required = new Set(
@@ -299,10 +565,18 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
       sku,
     );
   }
-  const spare = g.cash - payroll * rule.reserve;
-  if (tight || spare < 100) return;
-  promote(c, pool, active, spare, profit, style);
-  for (const [key, a] of holdings(g.book)) {
+  staffPlan(c, tight);
+  let spare = availableCash(c, rule.reserve);
+  if (!tight && spare >= 100)
+    promote(
+      c,
+      pool,
+      active.filter(([id]) => c.output.has(id)),
+      spare,
+      profit,
+      style,
+    );
+  for (const key of holdings(g.book).keys()) {
     const need = requirement(g, key);
     if (!need && !g.units.some((u) => keyFor(g, u.task ?? u.vacancy) === key)) {
       dispose(
@@ -315,25 +589,9 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
       record(key + "を売却。撤退した事業の固定費を削減");
       break;
     }
-    if (
-      busy &&
-      profit > 0 &&
-      spare > 520 &&
-      need > a.capacity &&
-      a.used >= a.capacity * 0.75 &&
-      a.capacity < 990
-    ) {
-      install(g, key);
-      record(
-        "品薄を受けて" +
-          key +
-          "を増設。週" +
-          (a.capacity + 10) +
-          "個まで処理可能",
-      );
-      return;
-    }
   }
+  spare = availableCash(c, rule.reserve);
+  if (tight || spare < 100) return;
   if (
     m.project ||
     g.units.some(
@@ -342,14 +600,20 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     )
   )
     return;
-  const startup = !f.products.length && !info.channel && !info.buys?.length;
-  const limit = f.plants >= 12 ? 8 : f.plants >= 6 ? 5 : f.plants >= 2 ? 3 : 1;
+  // Preserve a staffed improvement programme when an existing line is profitable.
+  const improvement =
+    profit > 0 &&
+    active.some(([id]) => c.output.has(id)) &&
+    g.units.some((u) => u.role === 0 && u.ids.length);
+  if (!improvement && expandDistribution(c, pool, spare, plans)) return;
+  const startup = !f.products.length && !info.buys?.length;
+  const limit = 8;
   const research = g.units.find((u) => u.role === 0 && u.ids.length);
   const ability = research ? skill(g, research) : f.tech;
   const members = research?.ids.length ?? 1;
   const market =
     (startup || profit > 0 || weak) &&
-    (startup || research || style === "成長投資" || f.plants >= 6) &&
+    (startup || research || style === "成長投資" || profit > payroll * 13) &&
     f.products.length < limit
       ? selectMarket(c, m, plans, startup, ability, spare, members)
       : -1;
@@ -493,12 +757,18 @@ function adjustOperations(
     busy = false;
   const linesBySku = new Map<number, number>(),
     inputs = new Map<number, number>();
-  for (const { task } of g.units)
+  for (const u of g.units) {
+    const task = u.task;
     if (task?.role === 1) {
       linesBySku.set(task.item, (linesBySku.get(task.item) ?? 0) + 1);
       for (const m of materials(g.items[task.item]))
-        inputs.set(m.id, (inputs.get(m.id) ?? 0) + 8 * m.count);
+        inputs.set(
+          m.id,
+          (inputs.get(m.id) ?? 0) +
+            throughput(g.items[task.item], skill(g, u), 0) * m.count,
+        );
     }
+  }
   for (const u of g.units) {
     const t = u.task;
     if (t?.role !== 1 || !u.ids.length) continue;
@@ -521,6 +791,17 @@ function adjustOperations(
     );
     t.stock = plan.goalStock;
     t.target = plan.target;
+    const goal = g.economy.firms[c.id].business!.management?.targets?.[id];
+    if (goal?.action === "拡大") {
+      t.target = Math.max(t.target, Math.ceil(goal.volume / lines));
+      t.stock = Math.max(t.stock, goal.volume);
+    } else if (goal?.action === "縮小") {
+      t.target = Math.min(
+        t.target,
+        Math.max(1, Math.ceil(goal.volume / lines)),
+      );
+      t.stock = Math.min(t.stock, goal.volume + 2);
+    }
     surplus ||= !t.target;
     busy ||=
       shortage &&
@@ -545,9 +826,12 @@ function adjustOperations(
     100 +
     (style === "価格競争" ? -6 : style === "技術重視" ? 4 : 0) +
     (surplus || tight ? -4 : busy ? 4 : 0);
-  info.rate += Math.sign(target - info.rate);
-
-  return busy;
+  info.rate += Math.sign(
+    Math.max(
+      target,
+      g.economy.firms[c.id].business!.management?.priceFloor ?? 0,
+    ) - info.rate,
+  );
 }
 
 // Estimate weekly contribution after input prices, lost demand, staffing and competitive pressure.
@@ -592,7 +876,7 @@ function selectMarket(
         (!startup || m.founder == null) &&
         !related &&
         !shared &&
-        f.plants < 12
+        spare < 2 * rule.reserve * g.economy.wage * 10
       )
         continue;
       const demand = g.economy.markets[id];
@@ -637,14 +921,21 @@ function selectMarket(
         ? demand.average
         : Math.min((spec.price * rule.rate) / 100, demand.average * 1.1);
       const observed = demand.products.reduce((v, p) => v + p.sold, 0);
-      const volume = Math.min(
-        8,
-        (demand.demand - (demand.deferred ?? 0)) / (rivals + 1),
-      );
+      const volume = routeVolume(c, id);
+      const machine = packageFor(facility(x));
+      const shop = packageFor(retail);
+      const needsShop =
+        !x.mat &&
+        !lookup.buyers[id].length &&
+        !g.units.some((u) => u.task?.role === 3 && u.task.list.length < 3);
       const margin =
         (price - cost) * volume -
-        g.economy.wage * (1 + parts.length + Number(!x.mat));
+        g.economy.wage * (2 + parts.length) -
+        machine.fee -
+        machine.cost / machine.life -
+        (needsShop ? shop.fee + shop.cost / shop.life : 0);
       const hurdle =
+        (needsShop ? shop.cost : 0) +
         (x.mat ? 0 : spec.weeks * spec.fee) +
         cost * volume +
         (holdings(g.book).has(facility(x)) ? 0 : packageFor(facility(x)).cost);
@@ -744,7 +1035,15 @@ function promote(
   if (team) {
     team.task = null;
     assign(g, team, task);
-  } else if (channel || growth || spare > 2000) launch(c, pool, [task]);
+  } else if (profit > 0 && (channel || growth || spare > 2000)) {
+    const last = g.publicity?.campaigns?.at(-1);
+    if (last && last.end <= last.start) return;
+    if (launch(c, pool, [task]))
+      g.economy.firms[c.id].business!.management!.events.push({
+        week: g.week,
+        text: "認知度と広告予算を確認し広報を配置",
+      });
+  }
 }
 
 export function productionTargets(

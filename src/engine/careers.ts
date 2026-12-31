@@ -1,3 +1,4 @@
+import { recruiting } from "./workforce";
 import { isTrade } from "./types";
 import { fame } from "./publicity";
 import { A } from "./accounting";
@@ -273,6 +274,16 @@ export function careers(g: Game) {
       ? [id]
       : [],
   );
+  const payroll = e.firms.map(() => 0);
+  for (const [i, p] of e.profiles.entries())
+    if (p.employer != null) payroll[p.employer] += g.people[i].salary;
+  const commitments = e.firms.map(() => 0);
+  for (const d of e.contracts)
+    if (
+      d.buyer < e.firms.length &&
+      (d.status === "active" || d.status === "pending")
+    )
+      commitments[d.buyer] += d.price * d.count;
   const employed = e.profiles.reduce(
     (n, p, i) => n + Number(p.employer != null || !!g.people[i].hired),
     0,
@@ -306,15 +317,13 @@ export function careers(g: Game) {
     );
     if (
       !opening ||
-      f.book.balance[A.Cash] < e.wage * 8 ||
-      f.business!.units.some(
-        (u) =>
-          u.task?.role === 4 &&
-          u.task.campaign &&
-          u.task.campaign.mode !== 1 &&
-          u.task.campaign.job === opening.role &&
-          !u.task.campaign.result,
-      )
+      (g.week % 13 === 0 &&
+        f.business!.management?.staffing?.[opening.role].gap) ||
+      f.book.balance[A.Cash] +
+        f.book.balance[A.Payable] -
+        commitments[company] <
+        payroll[company] + (e.wage + 2) * 8 ||
+      recruiting(f.business!.units, opening.role)
     )
       continue;
     const job = opening.role;
@@ -344,6 +353,12 @@ export function careers(g: Game) {
     if (offer >= minimum(g, id, job, company)) {
       join(g, id, offer, job, company);
       available.splice(available.indexOf(id), 1);
+      if (f.business!.management?.staffing)
+        f.business!.management.events.push({
+          week: g.week,
+          text: roles[job] + "の欠員を中途採用で補充",
+          people: [id],
+        });
     }
   }
   const work = new Map<number, { u: Unit; scope: Game }>(),
