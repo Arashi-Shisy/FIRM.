@@ -121,9 +121,11 @@ export function Financials({ company = -1 }: { company?: number }) {
   const reports = (i: number) =>
     i < 0
       ? statements(book, span, g.week)
-      : statements(g.economy.firms[i].book, span, g.week).filter(
-          (r) => r.last <= cutoff(g.week),
-        );
+      : g.economy.exchange?.[i]?.listed
+        ? statements(g.economy.firms[i].book, span, g.week).filter(
+            (r) => r.last <= cutoff(g.week),
+          )
+        : [];
   const series = reports(company),
     others = reports(peer);
   const index = Math.max(
@@ -152,7 +154,10 @@ export function Financials({ company = -1 }: { company?: number }) {
     comparison = values(others, other);
   const field = trend in current ? trend : Object.keys(current)[0];
   const candidates = [-1, ...g.companies.map((_, i) => i)].filter(
-    (i) => i !== company && name(i).includes(query.trim()),
+    (i) =>
+      i !== company &&
+      (i < 0 || g.economy.exchange?.[i]?.listed) &&
+      name(i).includes(query.trim()),
   );
   const first = series.at(-1)!.last,
     latest = series[0].last;

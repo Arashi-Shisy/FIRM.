@@ -15,6 +15,7 @@ import {
   valuation,
   outstanding,
   quoteStock,
+  ipoReference,
 } from "../src/engine/stocks.ts";
 
 const sum = (a) => a.reduce((n, v) => n + v, 0);
@@ -129,10 +130,15 @@ test("IPO、公募増資、自社株買い、消却、配当を記帳し旧帳�
   const upgraded = restore(old);
   assert.deepEqual(upgraded.book, g.book);
   assert.equal(upgraded.economy.exchange[0].bars.length, 0);
-  assert.throws(() => apply(g, { type: "ipo", price: 999, qty: 1 }));
-  g = run(g, { type: "ipo", price: 95, qty: 6 });
-  assert.equal(g.economy.proceeds, 570);
-  g = run(g, { type: "issue", price: 90, qty: 4 });
+  const reference = ipoReference(g);
+  assert.throws(() =>
+    apply(g, { type: "ipo", price: Math.floor(reference * 1.2) + 1, qty: 1 }),
+  );
+  const ipoPrice = Math.max(1, Math.round(reference * 0.95));
+  const issuePrice = Math.max(1, Math.round(ipoPrice * 0.95));
+  g = run(g, { type: "ipo", price: ipoPrice, qty: 6 });
+  assert.equal(g.economy.proceeds, ipoPrice * 6);
+  g = run(g, { type: "issue", price: issuePrice, qty: 4 });
   g = run(g, { type: "buyback", qty: 2 });
   const basis = g.book.balance[A.Treasury];
   assert.ok(basis > 0);
@@ -142,7 +148,10 @@ test("IPO、公募増資、自社株買い、消却、配当を記帳し旧帳�
   assert.equal(statements(g.book, 1, g.week)[0].financingCF, financing);
   g = run(g, { type: "dividend", qty: 1 });
   assert.equal(outstanding(g.economy.exchange.at(-1)), 18);
-  assert.equal(statements(g.book, 1, g.week)[0].financingCF, 930 - basis - 18);
+  assert.equal(
+    statements(g.book, 1, g.week)[0].financingCF,
+    6 * ipoPrice + 4 * issuePrice - basis - 18,
+  );
   const loaded = restore(JSON.parse(JSON.stringify(g)));
   advance(g);
   advance(loaded);

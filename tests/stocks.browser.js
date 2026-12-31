@@ -35,6 +35,32 @@ try {
   await click("ロードゲーム");
   await p.locator("dialog .saveList section button").first().click();
   await click("企業・IPO");
+  const privateId = g.economy.exchange.findIndex(
+    (x, i) => i < g.companies.length && !x.listed,
+  );
+  assert.ok(privateId >= 0);
+  await click("企業情報");
+  await p
+    .getByRole("searchbox", { name: "企業を検索" })
+    .fill(g.companies[privateId].name);
+  await click(g.companies[privateId].name);
+  await p
+    .locator("#security")
+    .getByText("公開市場の株価・出来高・売買はありません。", { exact: false })
+    .waitFor();
+  assert.equal(
+    await p
+      .locator("#security")
+      .getByRole("button", { name: "買付", exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(await p.locator("#security .candles").count(), 0);
+  await click("企業実績");
+  await p.getByText("公表済みの決算がありません。", { exact: true }).waitFor();
+  await click("株式市場");
+  await click("上場銘柄");
+  await click(g.companies[0].name);
   await click("銘柄分析");
   // Verify the current shared period selector by changing from a quarter to a year.
   await click("1年");
@@ -50,7 +76,8 @@ try {
     await click(label);
     await p.fill("dialog [name=quantity]", String(n));
     await p.getByText("実行後", { exact: true }).waitFor();
-    if (label === "IPOを実行") await p.fill("dialog [name=issuePrice]", "95");
+    if (label === "IPOを実行")
+      assert.ok(Number(await p.inputValue("dialog [name=issuePrice]")) > 0);
     await click("確定する");
     await p.locator("dialog").waitFor({ state: "hidden" });
   }

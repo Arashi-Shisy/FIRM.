@@ -85,6 +85,7 @@ export function incorporate(g: Game) {
     g.companies.push({ name, plants: 1, rate: 100, makes: [], buys: [] });
     const f = firm(g, i);
     f.founded = 2026 + Math.floor((g.week - 1) / 52);
+    f.foundedWeek = g.week;
     Object.assign(f.ceo, {
       age: p.age,
       name: g.people[id].name,

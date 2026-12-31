@@ -11,8 +11,7 @@ import {
   type Book,
 } from "./accounting";
 import type { Game } from "./types";
-import { listing } from "./economy";
-import { firmState } from "./business";
+import { listingFor } from "./economy";
 import {
   initialStockTerms,
   fairStockPrice,
@@ -100,19 +99,53 @@ function disclose(x: Stock, b: Book, week: number, restoring = false) {
         : 0,
   };
 }
+// Seeded ranks do not consume the operating RNG. Targets are per scale,
+// not permanent eligibility rules for future IPOs.
+export function initialListedCompanies(g: Game): Set<number> {
+  const bands = [
+    [12, 1],
+    [6, 0.6],
+    [2, 0.12],
+    [0, 0.01],
+  ] as const;
+  const ranked = g.economy.firms.map((f, id) => ({
+    id,
+    size: f.plants ?? 1,
+    assets: equity(f.book.balance),
+    tie: (g.seed ^ Math.imul(id + 1, 2654435761)) >>> 0,
+  }));
+  const chosen = new Set<number>();
+  let ceiling = Infinity;
+  for (const [floor, ratio] of bands) {
+    const group = ranked.filter((f) => f.size >= floor && f.size < ceiling);
+    group.sort((a, b) => b.assets - a.assets || a.tie - b.tie || a.id - b.id);
+    for (const f of group.slice(0, Math.round(group.length * ratio)))
+      chosen.add(f.id);
+    ceiling = floor;
+  }
+  // Small test worlds still need at least one functioning listed market.
+  if (!chosen.size && ranked.length) {
+    ranked.sort((a, b) => b.assets - a.assets || a.tie - b.tie || a.id - b.id);
+    chosen.add(ranked[0].id);
+  }
+  return chosen;
+}
+
 export function initializeStocks(g: Game, seed = false) {
   if (g.book) upgradeBook(g.book);
   for (const f of g.economy.firms) upgradeBook(f.book);
   const e = g.economy;
   if (e.exchange) return;
+  const listedIds = seed ? initialListedCompanies(g) : undefined;
   e.exchange = Array.from({ length: e.firms.length + 1 }, (_, id) => {
     const f = e.firms[id],
-      listed = f ? true : !!e.listed;
-    const funds = f
+      listed = f ? (listedIds?.has(id) ?? true) : !!e.listed;
+    const seededFunds = f
       ? (f.business?.shares?.slice() ?? e.investors.map(() => 20))
       : e.investors.map((i) => i.shares);
-    const founder = f ? 40 : 10;
-    const issued = founder + total(funds);
+    const issued = (f ? 40 : 10) + total(seededFunds);
+    const funds = seed && !listed ? seededFunds.map(() => 0) : seededFunds;
+    const founder = issued - total(funds);
     // New expanded-world NPCs only. Never re-denominate restored shares,
     // player shares, ownership or existing trading history.
     const opening =
@@ -139,7 +172,8 @@ export function initializeStocks(g: Game, seed = false) {
       payouts: [],
     };
     if (f?.business) {
-      f.business.listed ??= seed && g.industrial ? -52 : -13;
+      if (listed) f.business.listed ??= seed && g.industrial ? -52 : -13;
+      else delete f.business.listed;
       delete f.business.shares;
     }
     const b = f?.book ?? g.book;
@@ -147,6 +181,24 @@ export function initializeStocks(g: Game, seed = false) {
     return x;
   });
 }
+// Issuer-side valuation only. A private company has no observable stock
+// quote. Use its actual book and completed quarters for the offering reference.
+export function ipoReference(g: Game, id = owner(g)) {
+  const x = g.economy.exchange![id];
+  const b = g.economy.firms[id]?.book ?? g.book ?? playerBook(g);
+  const n = outstanding(x);
+  const rows = b.quarters.filter((d) => d[A.Count + 1] < g.week).slice(-4);
+  const weeks = total(rows.map((d) => d[A.Count + 1] - d[A.Count] + 1));
+  if (!weeks) return initialStockTerms(equity(b.balance), n).price;
+  const annual = (total(rows.map((d) => earnings(d).net)) * 52) / weeks;
+  const latest = rows.at(-1),
+    prior = rows.at(-2);
+  const priorSales = prior ? earnings(prior).sales : 0;
+  const growth =
+    latest && priorSales ? earnings(latest).sales / priorSales - 1 : 0;
+  return Math.round(fairStockPrice(equity(b.balance) / n, annual / n, growth));
+}
+
 export function valuation(x: Stock, week: number) {
   const r = x.report,
     n = outstanding(x),
@@ -314,15 +366,8 @@ function dealing(g: Game, id: number, c: StockCommand) {
     return;
   }
   if (c.type === "ipo") {
-    const view = f ? firmState(g, id) : g;
-    if (f)
-      view.people = g.people.map((p, i) => ({
-        ...p,
-        hired: e.profiles[i].employer === id,
-      }));
     check(
-      !x.listed &&
-        listing(view, f?.history ?? g.history).every(([, v, min]) => v >= min),
+      !x.listed && listingFor(g, id).every(([, v, min]) => v >= min),
       "上場条件を確認してください",
     );
   } else check(x.listed, "上場が必要です");
@@ -330,7 +375,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
     case "ipo":
     case "issue": {
       const ipo = c.type === "ipo",
-        reference = ipo ? g.stock : Math.round(x.price),
+        reference = ipo ? ipoReference(g, id) : Math.round(x.price),
         price = c.price ?? reference;
       check(
         Number.isSafeInteger(price) &&

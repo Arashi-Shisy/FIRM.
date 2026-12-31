@@ -191,6 +191,7 @@ export function firm(g: Game, i: number) {
         : ["水野 結", "黒川 勉", "松田 玲", "高木 大", "石田 望", "藤原 陸"][i],
     } as Executive,
     founded: 2026 - plants * 2,
+    ...({} as { foundedWeek?: number }),
     book,
     assets: assets(book.balance),
     debt: -book.balance[A.Loan],
@@ -284,16 +285,36 @@ export function markets(g: Game, week: number) {
   e.rate = clamp(e.rate + random(g, 3) - 1, 14, 30);
   e.trades = e.trades.filter((t) => t.week > week - 13);
 }
-export function listing(g: Game, history: { sales: number }[] = g.history) {
+export function listingFor(g: Game, id = g.controlledId ?? g.companies.length) {
+  const f = g.economy.firms[id];
+  if (!f) return listing(g);
+  // Existing companies only have a founding year. The cutoff is conservative:
+  // for legacy saves count from the end of that year, not the world start.
+  const founding = f.foundedWeek ?? (f.founded - 2026 + 1) * 52;
+  return listing(
+    g,
+    f.history,
+    Math.max(0, g.week - founding),
+    g.economy.profiles.filter((p) => p.employer === id && !p.retired).length,
+    f.book.balance[A.Cash] + f.book.balance[A.Loan],
+  );
+}
+export function listing(
+  g: Game,
+  history: { sales: number }[] = g.history,
+  age = g.week - 1,
+  staff = g.people.filter((p) => p.hired).length,
+  netCash = g.cash - g.debt,
+) {
   return [
-    ["経過週", g.week - 1, 13],
+    ["経過週", age, 13],
     [
       "直近13週の売上（万円）",
       history.slice(-13).reduce((sum, h) => sum + h.sales, 0),
       300,
     ],
-    ["従業員数", g.people.filter((p) => p.hired).length, 5],
-    ["純資金（万円）", g.cash - g.debt, 100],
+    ["従業員数", staff, 5],
+    ["純資金（万円）", netCash, 100],
   ] as const;
 }
 export function managerOf(g: Game, id: number) {

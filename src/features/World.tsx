@@ -25,6 +25,8 @@ import {
   cutoff,
   percent,
   valuation,
+  ipoReference,
+  outstanding,
   type Stock,
 } from "../engine/stocks";
 import { statements } from "../engine/accounting";
@@ -80,7 +82,7 @@ export function World() {
   const [pane, view] = useView("pane", 0);
   const [part, detail] = useView("part", 0);
   const quarters =
-    f && pane === 3 && part === 1
+    f && stocks[id]?.listed && pane === 3 && part === 1
       ? statements(f.book, 13, g.week)
           .filter((r) => r.last <= cutoff(g.week))
           .reverse()
@@ -167,6 +169,14 @@ export function World() {
                   " 達成"}
             </div>
             {!own.listed && (
+              <div>
+                <small>IPO参考企業価値（万円）</small>
+                <strong>
+                  {money(ipoReference(g, home) * outstanding(own))}
+                </strong>
+              </div>
+            )}
+            {!own.listed && (
               <div className="steps">
                 {conditions.map(([label, v, min]) => (
                   <span
@@ -246,7 +256,8 @@ export function World() {
             ) : (
               "比較可能な週足を集計中"
             )}
-            　次回決算 通算{through + 13}週末
+            　上場 {active.length}社（取引可能）／全{stocks.length}社　次回決算
+            通算{through + 13}週末
           </article>
           <div className="tabs">
             {["上場銘柄", "保有資産", "企業情報"].map((t, i) => (
@@ -358,6 +369,7 @@ export function World() {
                   c.ceo.name,
                   c.ceo.strategy,
                   scale(c.plants),
+                  stocks[i].listed ? "上場" : "未上場",
                   g.companies[i].channel,
                   c.business?.management?.specialty,
                   ...c.products.map((j) => g.items[j].name),
@@ -366,6 +378,7 @@ export function World() {
               order={{ 公表売上順: (_, i) => stocks[i].report?.sales ?? 0 }}
               values={(c, i) => [
                 g.companies[i].name,
+                stocks[i].listed ? "上場" : "未上場",
                 c.ceo.name,
                 c.founded,
                 staffCount(g, i),
@@ -375,11 +388,12 @@ export function World() {
                 stocks[i].report?.equity,
                 stocks[i].report?.week,
               ]}
-              titles="企業 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
+              titles="企業 上場区分 経営者 創業年 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
               row={(c, i) => {
                 const r = stocks[i].report;
                 return [
                   choose(i),
+                  stocks[i].listed ? "上場" : "未上場",
                   c.ceo.name,
                   c.founded,
                   staffCount(g, i),
@@ -518,7 +532,7 @@ export function World() {
                     .filter(
                       (t) =>
                         (t.from === name || t.to === name) &&
-                        (t.week <= through ||
+                        ((stocks[id].listed && t.week <= through) ||
                           t.from === g.name ||
                           t.to === g.name),
                     )

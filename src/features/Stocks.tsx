@@ -19,6 +19,7 @@ import {
   percent,
   valuation,
   quoteStock,
+  ipoReference,
   stockOrder,
   type StockCommand,
   type Stock,
@@ -56,7 +57,8 @@ export function Order({
   const x = g.economy.exchange![id],
     issue = action === "ipo" || action === "issue",
     ratio = action === "merge" || action === "split";
-  const reference = action === "ipo" ? g.stock : Math.round(x.price);
+  const reference =
+    action === "ipo" ? ipoReference(g, id) : Math.round(x.price);
   const [qty, set] = useState(ratio ? 2 : action === "ipo" ? 5 : 1),
     [price, bid] = useState(reference);
   const cmd: StockCommand = trade
@@ -162,7 +164,7 @@ export function Order({
       )}
       {issue && (
         <label>
-          発行価格（{x.lot ? "円" : "万円"}）　基準 {sharePrice(x, reference)}
+          発行価格（万円/取引単位）　基準 {fmt(reference)}万円/単位
           <input
             name="issuePrice"
             type="number"
@@ -170,6 +172,9 @@ export function Order({
             value={price || ""}
             onChange={(e) => bid(+e.target.value)}
           />
+          <small>
+            1株換算 {sharePrice(x, price)}　基準 {sharePrice(x, reference)}
+          </small>
         </label>
       )}
       {ratio && (
@@ -373,6 +378,30 @@ export function Details({
     .filter((o) => o.qty)
     .sort((a, b) => b.qty - a.qty);
   const failed = e.firms[id]?.book.failed != null;
+  if (!x.listed)
+    return (
+      <Panel title={name + "　｜　未上場企業"}>
+        <div className="identity">
+          <Crest name={name} />
+          <div>
+            <strong>{name}</strong>未上場
+          </div>
+          <aside />
+          {id === home && (
+            <div>
+              <small>IPO参考企業価値（万円）</small>
+              <strong>{money(ipoReference(g, id) * outstanding(x))}</strong>
+            </div>
+          )}
+        </div>
+        <article>
+          公開市場の株価・出来高・売買はありません。
+          {id === home
+            ? "公開価格は資本政策で試算できます。"
+            : "他社の非公開決算は表示しません。"}
+        </article>
+      </Panel>
+    );
   return (
     <>
       <Panel
