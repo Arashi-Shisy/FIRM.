@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { world, advance, restore } from "../src/engine/index.ts";
 import { valuation, yen, shares, outstanding } from "../src/engine/stocks.ts";
@@ -66,20 +67,69 @@ function report(g, seed) {
     }),
   );
 }
+function simulate(g, label) {
+  const e = g.economy;
+  assert.equal(e.investors.length, 320);
+  let fills = 0,
+    ms = 0;
+  for (let week = 1; week <= 52; week++) {
+    const start = performance.now();
+    advance(g);
+    ms += performance.now() - start;
+    fills += e.auction.fills;
+    audit(g);
+    if (week % 13 === 0) {
+      for (const [i, x] of e.exchange.entries()) {
+        if (x.listed && e.firms[i]?.book.failed == null)
+          assert.equal(x.report.week, week);
+        if (!x.listed) assert.equal(x.report, undefined);
+      }
+      report(g, label);
+    }
+  }
+  const history = e.exchange.flatMap((x) => x.capitalHistory ?? []);
+  console.log(
+    JSON.stringify({
+      label,
+      msPerWeek: Math.round(ms / 52),
+      fills,
+      ipo: history.filter((a) => a.text.startsWith("IPO")).length,
+      acquired: history.filter((a) => a.target != null).length,
+    }),
+  );
+  assert.ok(fills > 0);
+  const loaded = restore(JSON.parse(JSON.stringify(g)));
+  advance(loaded);
+  advance(g);
+  assert.deepEqual(loaded.economy.exchange, g.economy.exchange);
+  assert.deepEqual(loaded.economy.investors, e.investors);
+  assert.equal(loaded.seed, g.seed);
+  assert.deepEqual(loaded.economy.auction, e.auction);
+  audit(g);
+  report(g, label);
+}
 for (const seed of [42, 7, 2026]) {
   const g = world("株価検証", seed, "stock-prices", { companies: 500 });
   audit(g);
   report(g, seed);
-  if (seed === 42) {
-    for (let week = 0; week < 52; week++) {
-      advance(g);
-      audit(g);
-    }
-    const loaded = restore(JSON.parse(JSON.stringify(g)));
-    advance(loaded);
-    advance(g);
-    assert.deepEqual(loaded.economy.exchange, g.economy.exchange);
-    audit(g);
-    report(g, seed);
-  }
+  if (seed === 42) simulate(g, seed);
+}
+if (process.argv[2]) {
+  const old = JSON.parse(readFileSync(process.argv[2], "utf8"));
+  const { investors, exchange } = old.economy;
+  assert.equal(investors.length, 3);
+  assert.equal(exchange.filter((x) => x.listed).length, 500);
+  const prior = structuredClone({ investors, exchange });
+  const g = restore(old);
+  assert.deepEqual(
+    g.economy.investors.slice(0, 3).map(({ profile, ...v }) => v),
+    prior.investors,
+  );
+  assert.deepEqual(
+    g.economy.exchange.map((x) => ({ ...x, funds: x.funds.slice(0, 3) })),
+    prior.exchange,
+  );
+  audit(g);
+  report(g, "legacy");
+  simulate(g, "legacy");
 }

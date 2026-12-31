@@ -20,7 +20,7 @@ import type { Game, Unit } from "./types";
 import { random, roles, newSkills } from "./catalog";
 import { handles } from "./partners";
 import type { Executive, FormerExecutive } from "./executives";
-import type { Investor } from "./investors";
+import { installInvestorUniverse, type Investor } from "./investors";
 export interface Group {
   name: string;
   division: boolean;
@@ -31,6 +31,8 @@ export interface Economy {
   contracts: import("./contracts").Contract[];
   sequence?: number;
   exchange?: Stock[];
+  capitalSeed?: number;
+  auction?: { week: number; fills: number };
   announcement?: { message: string; impact: number };
   groups: Group[];
   profiles: (ReturnType<typeof profile> & {
@@ -260,6 +262,8 @@ export function initialize(base: Omit<Game, "economy">): Game {
   });
   initializeBusinesses(g, true);
   initializeStocks(g, true);
+  installInvestorUniverse(g, "seed");
+  g.economy.capitalSeed = g.seed;
   migrateLife(g, true);
   for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++)
     markets(g, w);
@@ -282,6 +286,8 @@ export function markets(g: Game, week: number) {
   capitalDecisions(g, week);
   operate(g, week);
   matchStocks(g, week);
+  // Keep the legacy macro calendar stride fixed regardless of market size.
+  for (let i = 0; i < 3; i++) random(g, 6);
   e.demand = clamp(e.demand + random(g, 9) - 4, 75, 130);
   e.rate = clamp(e.rate + random(g, 3) - 1, 14, 30);
   e.trades = e.trades.filter((t) => t.week > week - 13);

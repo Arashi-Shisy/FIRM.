@@ -289,6 +289,7 @@ export interface PublicStockSignal {
   momentum: number;
   risk: number;
   announced: boolean;
+  repricing?: number;
 }
 export function publicStockSignal(
   x: Stock,
@@ -446,15 +447,24 @@ export function investorIntents(
   const intents: InvestorIntent[] = [];
   for (const { target, s, score } of candidates) {
     const qty = held.get(target) ?? 0;
+    // Liquidity needs and staggered profit taking allow two-sided quotes
+    // even when several styles agree on fundamentals.
+    const tilt = (unit(seed, week, investor, target, 251) - 0.5) * 0.08;
+    const base = s.price * (1 + (s.repricing ?? 0) + tilt);
     const exposure = qty * s.price;
     const cap = netAssets * profile.maxPosition;
     const step = profile.kind === "機関" ? 4 : 1;
-    if (qty > 0 && (score < -0.09 || exposure > cap * 1.2)) {
+    if (
+      qty > 0 &&
+      (score < -0.09 ||
+        exposure > cap * 1.2 ||
+        unit(seed, week, investor, target, 257) < 0.2)
+    ) {
       const limit = Math.max(
         1,
         Math.min(
           1000000,
-          Math.round(s.price * (1 + clamp(score * 0.1, -0.06, 0.03))),
+          Math.round(base * (1 + clamp(score * 0.1, -0.06, 0.03))),
         ),
       );
       intents.push({
@@ -465,13 +475,10 @@ export function investorIntents(
         qty: Math.min(qty, step),
         score,
       });
-    } else if (score > 0.04 && available > 0 && (qty || slots > 0)) {
+    } else if (score > -0.025 && available > 0 && (qty || slots > 0)) {
       const limit = Math.max(
         1,
-        Math.min(
-          1000000,
-          Math.round(s.price * (1 + clamp(score * 0.1, 0, 0.06))),
-        ),
+        Math.min(1000000, Math.round(base * (1 + clamp(score * 0.1, 0, 0.06)))),
       );
       const buy = Math.min(
         step,

@@ -223,15 +223,28 @@ test("公開情報のみで戦略ごとの差を出し、非上場・停止銘�
   }
   assert.ok(buys > 0 && sells > 0);
 });
-test("現行のセーブには勝手に投資家を追加せず、明示的な統合時のみ準備する", () => {
+test("旧3名を維持して明示的な移行を一度だけ実行する", () => {
   const g = world("既存", 7, "investor-base", { companies: 20 });
-  assert.equal(g.economy.investors.length, 3);
+  const e = g.economy;
+  assert.equal(e.investors.length, 15);
+  e.investors = e.investors
+    .slice(0, 3)
+    .map(({ name, budget, shares }) => ({ name, budget, shares }));
+  for (const x of e.exchange) {
+    const [a, b, ...rest] = x.funds;
+    x.funds = [a, b, sum(rest)];
+  }
+  const prepared = prepareInvestorUniverse(g, "restore");
+  assert.equal(e.investors.length, 3);
   const loaded = restore(JSON.parse(JSON.stringify(g)));
-  assert.deepEqual(loaded.economy.investors, g.economy.investors);
-  assert.deepEqual(loaded.economy.exchange, g.economy.exchange);
-  const prepared = prepareInvestorUniverse(loaded, "restore");
-  assert.ok(prepared.investors.length > 3);
-  assert.equal(loaded.economy.investors.length, 3);
+  assert.deepEqual(loaded.economy.investors, prepared.investors);
+  assert.deepEqual(
+    loaded.economy.exchange,
+    e.exchange.map((x, i) => ({ ...x, funds: prepared.funds[i] })),
+  );
+  const again = restore(JSON.parse(JSON.stringify(loaded)));
+  assert.deepEqual(again.economy.investors, loaded.economy.investors);
+  assert.deepEqual(again.economy.exchange, loaded.economy.exchange);
 });
 function held(q) {
   return { qty: q, cost: 0, realized: 0, income: 0 };

@@ -12,6 +12,11 @@ import {
 test("500社の初期上場構成は規模別10・24・18・3社、非上場では創業者が全株を保有する", () => {
   const g = world("上場構成", 42, "capital");
   const e = g.economy;
+  assert.equal(e.investors.filter((v) => v.profile.kind === "機関").length, 20);
+  assert.equal(
+    e.investors.filter((v) => v.profile.kind === "個人").length,
+    300,
+  );
   const counts = [0, 0, 0, 0];
   for (const [i, f] of e.firms.entries()) {
     const x = e.exchange[i];
@@ -81,6 +86,14 @@ test("IPOは発行企業の創業経過週と財務で判断、他社の株価�
     () => apply(g, { type: "ipo", qty: 2, price: g.stock }),
     /発行価格/,
   );
+  const dry = structuredClone(g);
+  for (const v of dry.economy.investors) v.budget = 0;
+  const before = structuredClone(dry);
+  assert.throws(
+    () => apply(dry, { type: "ipo", qty: 2, price: reference }),
+    /余力/,
+  );
+  assert.deepEqual(dry, before);
   const oldCash = f.book.balance[A.Cash];
   const oldFundCash = e.investors.reduce((n, i) => n + i.budget, 0);
   g = apply(g, { type: "ipo", qty: 2, price: reference });

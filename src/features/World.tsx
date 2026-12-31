@@ -1,3 +1,5 @@
+import { Capital, Investors } from "./Capital";
+import { equityRelationship } from "../engine/ownership";
 import { distributionFormat } from "../engine/industries";
 import { Periods } from "../components/Periods";
 import {
@@ -75,7 +77,10 @@ export function World() {
   const positions = stocks.flatMap((x, i) =>
     x.holders[home] ? [{ x, h: x.holders[home], i }] : [],
   );
-  const value = positions.reduce((n, { x, h }) => n + x.price * h.qty, 0),
+  const value = positions.reduce(
+      (n, { x, h }) => n + (x.listed ? x.price * h.qty : h.cost),
+      0,
+    ),
     cost = positions.reduce((n, { h }) => n + h.cost, 0);
   const [range, setRange] = useState(104),
     [end, setEnd] = useState<number>();
@@ -260,7 +265,7 @@ export function World() {
             通算{through + 13}週末
           </article>
           <div className="tabs">
-            {["上場銘柄", "保有資産", "企業情報"].map((t, i) => (
+            {["上場銘柄", "保有資産", "企業情報", "投資家"].map((t, i) => (
               <button
                 key={t}
                 className={tab === i ? "on" : ""}
@@ -322,8 +327,8 @@ export function World() {
           {tab === 1 && (
             <>
               <article>
-                保有株式の時価合計（万円） <b>{money(value)}</b>　評価損益{" "}
-                {money(value - cost)}
+                保有株式評価額（未上場は原価・万円） <b>{money(value)}</b>
+                　評価損益 {money(value - cost)}
                 　実現損益{" "}
                 {money(positions.reduce((n, p) => n + p.h.realized, 0))}
                 　受取配当{" "}
@@ -338,27 +343,30 @@ export function World() {
                   shares(x, h.qty),
                   percent(x, h.qty),
                   h.qty ? yen(x, h.cost / h.qty) : null,
-                  yen(x),
-                  x.price * h.qty,
-                  x.price * h.qty - h.cost,
+                  x.listed ? yen(x) : null,
+                  x.listed ? x.price * h.qty : null,
+                  x.listed ? x.price * h.qty - h.cost : null,
                   h.realized,
                   h.income,
+                  equityRelationship(x, home),
                 ]}
-                titles="投資先 株数 持株比率 取得単価(円/株) 株価(円/株) 時価(万円) 評価損益 実現損益 受取配当"
+                titles="投資先 株数 持株比率 取得単価(円/株) 株価(円/株) 時価(万円) 評価損益 実現損益 受取配当 関係"
                 row={({ x, h, i }) => [
                   choose(i),
                   shares(x, h.qty),
                   fmt(percent(x, h.qty)) + "%",
                   h.qty ? sharePrice(x, h.cost / h.qty) : "—",
-                  sharePrice(x),
-                  money(x.price * h.qty),
-                  money(x.price * h.qty - h.cost),
+                  x.listed ? sharePrice(x) : "未上場",
+                  x.listed ? money(x.price * h.qty) : "—",
+                  x.listed ? money(x.price * h.qty - h.cost) : "—",
                   money(h.realized),
                   money(h.income),
+                  equityRelationship(x, home),
                 ]}
               />
             </>
           )}
+          {tab === 3 && <Investors />}
           {tab === 2 && (
             <Directory
               memoryKey="e.firms"
@@ -412,6 +420,7 @@ export function World() {
       </div>
       <div id="security" hidden={pane !== 2}>
         <Details key={id} id={id} order={show} />
+        {pane === 2 && <Capital key={"capital" + id} id={id} />}
       </div>
       {pane === 3 && f && (
         <>

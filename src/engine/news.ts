@@ -211,8 +211,22 @@ export function commandNews(prev: Game, g: Game, c: Command) {
   const investment =
     c.type === "invest" ||
     ((c.type === "assign" || c.type === "editTask") && c.install);
+  const policy =
+    [
+      "acquire",
+      "buyback",
+      "cancel",
+      "issue",
+      "dividend",
+      "split",
+      "merge",
+    ].includes(c.type) ||
+    (c.type === "buy" &&
+      g.economy.exchange![owner(g)].capitalHistory?.length !==
+        prev.economy.exchange![owner(g)].capitalHistory?.length);
   if (
     !investment &&
+    !policy &&
     !["ipo", "hire", "person", "group", "product"].includes(c.type)
   )
     return g;
@@ -236,6 +250,20 @@ export function commandNews(prev: Game, g: Game, c: Command) {
         lot[0] +
         "万円で取得。" +
         (lot[2] ? "週" + lot[2].capacity + "個の処理能力を追加。" : ""),
+    });
+  }
+  if (policy) {
+    const x = g.economy.exchange![me];
+    const body = x.capitalHistory!.at(-1)!.text;
+    add({
+      key: "capital:" + me + "/" + x.capitalHistory!.length,
+      section: "株式",
+      companies:
+        c.type === "acquire" || c.type === "buy" ? [me, c.target] : companies,
+      importance: 3,
+      title:
+        c.type === "acquire" || c.type === "buy" ? body : name + "、" + body,
+      body,
     });
   }
   if (c.type === "ipo") {
@@ -392,6 +420,20 @@ export function weeklyNews(g: Game, staff: Int32Array) {
           : {}),
       });
     }
+    if (!mine)
+      for (const event of x.capitalHistory?.slice(-4) ?? []) {
+        if (event.week !== week || event.passive) continue;
+        const target = event.target ?? -1,
+          acquisition = target >= 0;
+        add({
+          key: "policy:" + id + "/" + week + "/" + event.text,
+          section: "株式",
+          companies: target >= 0 ? [id, target] : companies,
+          title: acquisition ? event.text : name + "、" + event.text,
+          body: event.text,
+          importance: acquisition || event.text.startsWith("IPO") ? 3 : 2,
+        });
+      }
     if (x.ir?.week === week)
       add({
         key: "ir:" + id + ":" + week,

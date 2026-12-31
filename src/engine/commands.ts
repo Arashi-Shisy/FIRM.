@@ -1,3 +1,4 @@
+import { installInvestorUniverse } from "./investors";
 import { lines, pack } from "./portfolio";
 import { migratePublicityHistory } from "./publicity";
 import { isTrade } from "./types";
@@ -211,6 +212,7 @@ function relocate(
 export type Command = LocalCommand | StockCommand;
 function financial(c: Command): c is StockCommand {
   return [
+    "acquire",
     "ipo",
     "issue",
     "buyback",
@@ -684,6 +686,8 @@ export function restore(value: unknown): Game {
   }
   initializeBusinesses(g);
   initializeStocks(g);
+  installInvestorUniverse(g, "restore");
+  g.economy.capitalSeed ??= g.seed;
   const legacy = !g.economy.contracts;
   g.economy.contracts ??= [];
   if (legacy || g.book?.equipment.some((x) => !x[2])) {

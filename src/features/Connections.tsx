@@ -73,6 +73,8 @@ export function CompanyHistory({
           ? "製造"
           : "");
   const events = [...(b.management?.events ?? [])];
+  events.push(...(g.economy.exchange![id].capitalHistory ?? []));
+  events.sort((a, b) => a.week - b.week);
   if (f.book.failed != null)
     events.push({ week: f.book.failed, text: "資金不足で倒産" });
   return (

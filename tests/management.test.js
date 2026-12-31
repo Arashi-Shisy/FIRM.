@@ -115,6 +115,7 @@ test("独立後も自社株式・製品・担当歴・ニュースの参照を�
   e.profiles[1].assignments = [{ company: home }];
   e.exchange[0].holders[home] = { qty: 2, cost: 40, realized: 0, income: 0 };
   const stock = e.exchange[home];
+  e.exchange[0].capitalHistory = [{ week: 60, target: home, text: "公開買付" }];
   g.items[5].origins = [{ company: home, sku: 56, qty: 1 }];
   g.news[0].internal = home;
   g.news[0].product = { company: home, sku: 56 };
@@ -125,6 +126,9 @@ test("独立後も自社株式・製品・担当歴・ニュースの参照を�
   assert.equal(g.controlledId, home + 1);
   assert.equal(g.companies.length, home + 1);
   assert.equal(e.exchange[home + 1], stock);
+  assert.equal(e.exchange[0].capitalHistory[0].target, home + 1);
+  assert.equal(e.exchange[home].funds.length, e.investors.length);
+  assert.ok(e.exchange[home].funds.every((q) => !q));
   assert.equal(e.exchange[0].holders[home], undefined);
   assert.equal(e.exchange[0].holders[home + 1].qty, 2);
   assert.equal(g.items[5].origins[0].company, home + 1);

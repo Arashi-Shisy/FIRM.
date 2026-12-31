@@ -1,3 +1,4 @@
+import { ipoReference } from "../src/engine/stocks.ts";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { preview, createServer } from "vite";
@@ -36,9 +37,18 @@ try {
   await p.locator("dialog .saveList section button").first().click();
   await click("企業・IPO");
   const privateId = g.economy.exchange.findIndex(
-    (x, i) => i < g.companies.length && !x.listed,
+    (x, i) =>
+      i < g.companies.length &&
+      !x.listed &&
+      ipoReference(g, i) * 1.3 < g.cash * 0.55,
   );
   assert.ok(privateId >= 0);
+  await click("投資家");
+  await p.getByText("暁投資", { exact: true }).first().click();
+  await p
+    .getByText(/上場株式/)
+    .first()
+    .waitFor();
   await click("企業情報");
   await p
     .getByRole("searchbox", { name: "企業を検索" })
@@ -56,6 +66,18 @@ try {
     0,
   );
   assert.equal(await p.locator("#security .candles").count(), 0);
+  await click("相対交渉を開始");
+  await p
+    .getByText(/交渉用参考企業価値/)
+    .first()
+    .waitFor();
+  await p.getByLabel("希望取得数（単位）").fill("1");
+  await p.getByLabel("最低取得数（単位）").fill("1");
+  await click("提示条件で取得");
+  await p
+    .getByText(/相対交渉で取得/)
+    .first()
+    .waitFor();
   await click("企業実績");
   await p.getByText("公表済みの決算がありません。", { exact: true }).waitFor();
   await click("株式市場");

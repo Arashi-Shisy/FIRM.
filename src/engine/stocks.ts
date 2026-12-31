@@ -1,4 +1,10 @@
-import { random } from "./catalog";
+import { proposals } from "./capitalPolicy";
+import {
+  ownershipGraph,
+  wouldCreateOwnershipCycle,
+  equityRelationship,
+} from "./ownership";
+import { clearMarket } from "./auction";
 import {
   A,
   assets,
@@ -13,12 +19,7 @@ import {
 import type { Game } from "./types";
 import { listingFor } from "./economy";
 import { allocateStockCapacity } from "./stockAllocation";
-import {
-  initialStockTerms,
-  fairStockPrice,
-  stockOrderTarget,
-  stockAuctionPrice,
-} from "./stockPricing";
+import { initialStockTerms, fairStockPrice } from "./stockPricing";
 
 export interface Holding {
   qty: number;
@@ -63,11 +64,25 @@ export interface Stock {
   };
   ir?: { week: number; message: string; impact: number };
   events: { week: number; text: string }[];
+  capitalHistory?: {
+    week: number;
+    text: string;
+    target?: number;
+    passive?: boolean;
+  }[];
   payouts: { week: number; per: number }[];
 }
 export type Policy =
   "ipo" | "issue" | "buyback" | "cancel" | "dividend" | "split" | "merge";
+export interface Offer {
+  type: "acquire";
+  target: number;
+  price: number;
+  qty: number;
+  minimum: number;
+}
 export type StockCommand =
+  | Offer
   | { type: Policy; qty?: number; price?: number }
   | { type: "buy" | "sell"; target: number; qty: number };
 export const outstanding = (x: Stock) => x.issued - x.treasury;
@@ -278,6 +293,15 @@ function event(x: Stock, week: number, text: string) {
   x.events.unshift({ week, text });
   x.events.length = Math.min(12, x.events.length);
 }
+function milestone(
+  x: Stock,
+  week: number,
+  text: string,
+  detail: { target?: number; passive?: boolean } = {},
+) {
+  event(x, week, text);
+  (x.capitalHistory ??= []).push({ week, text, ...detail });
+}
 function sync(g: Game, id: number) {
   const f = g.economy.firms[id],
     b = bookOf(g, id);
@@ -298,9 +322,11 @@ function distribute(g: Game, id: number, amount: number) {
   );
   post(b, A.Dividend, A.Cash, amount);
   x.adjustment = (x.adjustment ?? 0) - amount;
-  let left = amount;
+  let left = amount,
+    remaining = n;
   function portion(q: number) {
-    const a = Math.floor((amount * q) / n);
+    const a = q === remaining ? left : Math.floor((amount * q) / n);
+    remaining -= q;
     left -= a;
     return a;
   }
@@ -318,8 +344,146 @@ function distribute(g: Game, id: number, amount: number) {
   const prev = x.payouts.at(-1);
   if (prev?.week === g.week) prev.per += amount / n;
   else x.payouts.push({ week: g.week, per: amount / n });
-  event(x, g.week, "配当 " + amount + "万円");
+  milestone(x, g.week, "配当 " + amount + "万円");
   sync(g, id);
+}
+function sellHolding(b: Book, h: Holding, qty: number, amount: number) {
+  const basis = Math.round((h.cost * qty) / h.qty);
+  post(b, A.Cash, A.Securities, basis);
+  if (amount >= basis) post(b, A.Cash, A.Gain, amount - basis);
+  else post(b, A.Gain, A.Cash, basis - amount);
+  h.cost -= basis;
+  h.qty -= qty;
+  h.realized += amount - basis;
+}
+function blocked(g: Game, buyer: number, target: number) {
+  const graph = ownershipGraph(g.economy.exchange!);
+  if (wouldCreateOwnershipCycle(graph, buyer, target)) return true;
+  if (buyer !== owner(g)) {
+    // Neither the player nor its controlling chain is offered to NPCs.
+    for (const home of [owner(g), g.companies.length]) {
+      let id: number | undefined = home;
+      const seen = new Set<number>();
+      while (id != null && !seen.has(id)) {
+        if (id === target) return true;
+        seen.add(id);
+        id = graph.parent.get(id);
+      }
+    }
+  }
+  return false;
+}
+export function offerQuote(g: Game, c: Offer, buyer = owner(g)) {
+  const e = g.economy,
+    x = e.exchange![c.target];
+  check(
+    x && Number.isInteger(c.target) && !blocked(g, buyer, c.target),
+    "自己取得・循環所有・無断の支配移転はできません",
+  );
+  const b = e.firms[buyer]?.book ?? g.book ?? playerBook(g);
+  check(
+    b.failed == null && (e.firms[c.target]?.book ?? g.book)?.failed == null,
+    "倒産企業は対象外です",
+  );
+  const reference = x.listed ? x.price : ipoReference(g, c.target);
+  check(
+    [c.price, c.qty, c.minimum].every(
+      (n) => Number.isSafeInteger(n) && n > 0 && n <= 1000000,
+    ) &&
+      c.minimum <= c.qty &&
+      c.price >= reference,
+    "買付価格は基準以上、最低取得数は希望数以内です",
+  );
+  const premium = c.price / reference - 1;
+  const sellers: {
+    kind: "founder" | "fund" | "company";
+    id: number;
+    qty: number;
+  }[] = [];
+  let left = c.qty;
+  function consent(
+    kind: (typeof sellers)[number]["kind"],
+    id: number,
+    n: number,
+    required: number,
+  ) {
+    if (n <= 0 || !left || premium + 1e-9 < required) return;
+    const qty = Math.min(n, left);
+    sellers.push({ kind, id, qty });
+    left -= qty;
+  }
+  x.funds.forEach((n, i) =>
+    consent("fund", i, n, 0.03 + 0.22 * (e.investors[i].profile?.risk ?? 0.5)),
+  );
+  consent("founder", -1, x.founder, x.listed ? 0.3 : 0.2);
+  for (const [key, h] of Object.entries(x.holders)) {
+    const id = +key;
+    if (
+      id === buyer ||
+      id === owner(g) ||
+      id === g.companies.length ||
+      e.firms[id]?.book.failed != null ||
+      h.cost > c.price * h.qty
+    )
+      continue;
+    consent("company", id, h.qty, h.qty * 2 > outstanding(x) ? 0.45 : 0.25);
+  }
+  const qty = c.qty - left,
+    amount = qty * c.price;
+  const reason =
+    qty < c.minimum
+      ? "売主の同意が最低取得数に届きません"
+      : amount > b.balance[A.Cash]
+        ? "買収資金が不足しています"
+        : "";
+  return {
+    reference,
+    premium,
+    qty,
+    amount,
+    reason,
+    sellers,
+    ratio: percent(x, qty + (x.holders[buyer]?.qty ?? 0)),
+  };
+}
+function acquire(g: Game, id: number, c: Offer, q = offerQuote(g, c, id)) {
+  check(!q.reason, q.reason);
+  const e = g.economy,
+    x = e.exchange![c.target];
+  for (const s of q.sellers) {
+    const paid = s.qty * c.price;
+    if (s.kind === "fund") {
+      x.funds[s.id] -= s.qty;
+      e.investors[s.id].budget += paid;
+    } else if (s.kind === "founder") {
+      x.founder -= s.qty;
+      x.founderCash += paid;
+    } else {
+      sellHolding(bookOf(g, s.id), x.holders[s.id], s.qty, paid);
+      sync(g, s.id);
+    }
+  }
+  post(bookOf(g, id), A.Securities, A.Cash, q.amount);
+  const h = (x.holders[id] ??= { qty: 0, cost: 0, realized: 0, income: 0 });
+  h.qty += q.qty;
+  h.cost += q.amount;
+  sync(g, id);
+  if (x.listed) print(g, c.target, g.week, c.price, q.qty);
+  const text =
+    (g.companies[id]?.name ?? g.name) +
+    "が" +
+    (g.companies[c.target]?.name ?? g.name) +
+    "の株式を" +
+    (x.listed ? "公開買付" : "相対交渉") +
+    "で取得（" +
+    shares(x, q.qty) +
+    "株・" +
+    q.amount +
+    "万円、" +
+    equityRelationship(x, id) +
+    "）";
+  milestone(x, g.week, text, { passive: true });
+  milestone(e.exchange![id], g.week, text, { target: c.target });
 }
 function dealing(g: Game, id: number, c: StockCommand) {
   const e = g.economy,
@@ -332,6 +496,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
     "数量は1〜100万の整数です",
   );
   check(b.failed == null, "倒産した企業は操作できません");
+  if (c.type === "acquire") return acquire(g, id, c);
   if ("target" in c) {
     const y = e.exchange![c.target];
     check(
@@ -342,25 +507,33 @@ function dealing(g: Game, id: number, c: StockCommand) {
       "取引対象を確認してください",
     );
     const buy = c.type === "buy",
-      price = quoteStock(y, buy, g.week),
+      price = quoteStock(y, buy, g.week, qty),
       amount = price * qty;
     const h = (y.holders[id] ??= { qty: 0, cost: 0, realized: 0, income: 0 });
     if (buy) {
+      check(!blocked(g, id, c.target), "循環所有はできません");
       check(b.balance[A.Cash] >= amount, "購入資金が不足しています");
       allocate(g, y, qty, price, false);
       post(b, A.Securities, A.Cash, amount);
+      const before = equityRelationship(y, id);
       h.qty += qty;
+      const after = equityRelationship(y, id);
+      if (before !== after && h.qty * 5 >= outstanding(y)) {
+        const text =
+          (g.companies[id]?.name ?? g.name) +
+          "が" +
+          (g.companies[c.target]?.name ?? g.name) +
+          "に市場買付で出資（" +
+          after +
+          "）";
+        milestone(y, g.week, text, { passive: true });
+        milestone(x, g.week, text, { target: c.target });
+      }
       h.cost += amount;
     } else {
       check(h.qty >= qty, "保有株数が不足しています");
       allocate(g, y, qty, price, true);
-      const basis = Math.round((h.cost * qty) / h.qty);
-      post(b, A.Cash, A.Securities, basis);
-      if (amount >= basis) post(b, A.Cash, A.Gain, amount - basis);
-      else post(b, A.Gain, A.Cash, basis - amount);
-      h.cost -= basis;
-      h.qty -= qty;
-      h.realized += amount - basis;
+      sellHolding(b, h, qty, amount);
     }
     print(g, c.target, g.week, price, qty);
     sync(g, id);
@@ -388,7 +561,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
         qty <= outstanding(x) && x.issued + qty <= 1000000,
         "発行数は流通株数以下・発行後100万取引単位以内です",
       );
-      allocate(g, x, qty, price, true);
+      allocate(g, x, qty, price, true, reference);
       post(b, A.Cash, A.Capital, qty * price);
       x.issued += qty;
       x.listed = true;
@@ -404,7 +577,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       }
       x.adjustment = (x.adjustment ?? 0) + qty * price;
       print(g, id, g.week, price, qty);
-      event(
+      milestone(
         x,
         g.week,
         (ipo ? "IPO " : "公募増資 ") +
@@ -415,14 +588,14 @@ function dealing(g: Game, id: number, c: StockCommand) {
       break;
     }
     case "buyback": {
-      const price = quoteStock(x, true, g.week);
+      const price = quoteStock(x, true, g.week, qty);
       check(b.balance[A.Cash] >= qty * price, "買付資金が不足しています");
       allocate(g, x, qty, price, false);
       x.treasury += qty;
       post(b, A.Treasury, A.Cash, qty * price);
       x.adjustment = (x.adjustment ?? 0) - qty * price;
       print(g, id, g.week, price, qty);
-      event(x, g.week, "自社株買い " + shares(x, qty) + "株");
+      milestone(x, g.week, "自社株買い " + shares(x, qty) + "株");
       break;
     }
     case "cancel": {
@@ -431,7 +604,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       post(b, A.Retained, A.Treasury, cost);
       x.treasury -= qty;
       x.issued -= qty;
-      event(x, g.week, "自己株式消却 " + shares(x, qty) + "株");
+      milestone(x, g.week, "自己株式消却 " + shares(x, qty) + "株");
       break;
     }
     case "dividend":
@@ -469,7 +642,7 @@ function dealing(g: Game, id: number, c: StockCommand) {
       x.price /= m;
       if (f) f.price = x.price;
       else g.stock = x.price;
-      event(
+      milestone(
         x,
         g.week,
         c.type === "split" ? "1株 → " + qty + "株" : qty + "株 → 1株",
@@ -479,17 +652,47 @@ function dealing(g: Game, id: number, c: StockCommand) {
   }
   sync(g, id);
 }
+function capacity(
+  g: Game,
+  x: Stock,
+  price: number,
+  toFunds: boolean,
+  reference?: number,
+) {
+  return x.funds.map((held, i) => {
+    if (!toFunds) return held;
+    const { budget, profile: p } = g.economy.investors[i];
+    if (!reference || !p) return Math.floor(budget / price);
+    if (price > reference * (0.96 + 0.24 * p.risk)) return 0;
+    const value = budget + held * reference;
+    return Math.max(
+      0,
+      Math.floor(
+        Math.min(
+          budget - value * p.reserve,
+          value * p.maxPosition - held * reference,
+        ) / price,
+      ),
+    );
+  });
+}
+export function tradeRoom(g: Game, x: Stock, buy: boolean, qty: number) {
+  const price = quoteStock(x, buy, g.week, qty);
+  const own = buy
+    ? Math.floor(g.cash / price)
+    : (x.holders[owner(g)]?.qty ?? 0);
+  return Math.min(own, total(capacity(g, x, price, !buy)));
+}
 function allocate(
   g: Game,
   x: Stock,
   qty: number,
   price: number,
   toFunds: boolean,
+  reference?: number,
 ) {
   const e = g.economy;
-  const capacities = x.funds.map((v, i) =>
-    toFunds ? Math.floor(e.investors[i].budget / price) : v,
-  );
+  const capacities = capacity(g, x, price, toFunds, reference);
   const counts = allocateStockCapacity(capacities, qty);
   check(
     counts,
@@ -503,10 +706,19 @@ function allocate(
     e.investors[i].budget -= delta * price;
   });
 }
-export function quoteStock(x: Stock, buy: boolean, week: number) {
+export function quoteStock(x: Stock, buy: boolean, week: number, qty = 1) {
   const r = x.bars.at(-1);
   const price = r?.week === week ? (x.bars.at(-2)?.close ?? r.open) : x.price;
-  return Math.max(1, buy ? Math.ceil(price * 1.01) : Math.floor(price * 0.99));
+  const impact =
+    0.01 +
+    Math.min(0.19, (Math.max(0, qty - 5) / Math.max(1, total(x.funds))) * 0.15);
+  return Math.max(
+    1,
+    Math.min(
+      1000000,
+      buy ? Math.ceil(price * (1 + impact)) : Math.floor(price * (1 - impact)),
+    ),
+  );
 }
 export function stockOrder(state: Game, c: StockCommand) {
   const id = owner(state),
@@ -529,7 +741,9 @@ export function stockOrder(state: Game, c: StockCommand) {
   const x = (e.exchange![target] = structuredClone(e.exchange![target]));
   check(x, "銘柄が見つかりません");
   const touched = new Set([id, target]);
-  if (c.type === "dividend")
+  if (c.type === "acquire" || c.type === "buy")
+    e.exchange![id] = structuredClone(old.exchange![id]);
+  if (c.type === "dividend" || c.type === "acquire")
     for (const key of Object.keys(x.holders)) touched.add(+key);
   for (const i of touched) {
     const f = e.firms[i];
@@ -556,105 +770,61 @@ export function stockOrder(state: Game, c: StockCommand) {
   e.investors.forEach((v, i) => (v.shares = e.exchange!.at(-1)!.funds[i]));
   return g;
 }
-// Decisions are made before operations. Only the issuer sees its current cash.
 export function capitalDecisions(g: Game, week: number) {
-  if (week <= 1 || week % 13 !== 1) return;
-  for (const [id, x] of g.economy.exchange!.entries()) {
-    if (id === owner(g) || !x.listed || !x.report || x.report.annual <= 0)
-      continue;
-    const b = bookOf(g, id),
-      amount = outstanding(x);
-    if (
-      b.failed == null &&
-      b.balance[A.Cash] > amount * 8 &&
-      -b.balance[A.Retained] - b.delta[A.Dividend] >= amount &&
-      x.report.annual >= amount * 4
-    )
-      dealing(g, id, { type: "dividend", qty: 1 });
+  for (const { id, command: c } of proposals(g, week)) {
+    if (c.type === "acquire") {
+      if (blocked(g, id, c.target)) continue;
+      const q = offerQuote(g, c, id);
+      if (!q.reason) acquire(g, id, c, q);
+    } else {
+      if (c.type === "ipo" || c.type === "issue") {
+        const x = g.economy.exchange![id],
+          ref = x.listed ? Math.round(x.price) : ipoReference(g, id);
+        if (total(capacity(g, x, c.price!, true, ref)) < c.qty!) continue;
+      }
+      dealing(g, id, c);
+    }
   }
 }
 export function matchStocks(g: Game, w: number) {
-  const sentiment = g.economy.investors.map(() => (random(g, 6) - 2.5) / 200);
-  const e = g.economy;
-  for (const [id, x] of e.exchange!.entries()) {
+  const e = g.economy,
+    stocks = e.exchange!;
+  if (e.auction?.week === w) return;
+  const auction = (e.auction = { week: w, fills: 0 });
+  const halted = new Set<number>(),
+    surprises = new Map<number, number>();
+  for (const [id, x] of stocks.entries()) {
     if (!x.listed) continue;
     const b = bookOf(g, id);
     if (b.failed != null) {
+      halted.add(id);
       if (x.events[0]?.text !== "倒産・売買停止") event(x, w, "倒産・売買停止");
       continue;
     }
-    if (w % 13 === 0) {
+    if (w % 13 === 0 && x.report?.week !== w) {
+      const previous = x.report;
       disclose(x, b, w);
-      const f = e.firms[id];
-      if (f)
-        x.publicUnits = f.products.map((i) => [i, f.lastSales[i], f.sold[i]]);
-      event(x, w, "四半期決算");
+      if (x.report?.week === w) {
+        if (previous) {
+          const expected = previous.annual * (1 + previous.growth);
+          surprises.set(
+            id,
+            Math.tanh(
+              (x.report.annual - expected) /
+                Math.max(1, Math.abs(expected), x.price * outstanding(x) * 0.1),
+            ) * 0.06,
+          );
+        }
+        const f = e.firms[id];
+        if (f)
+          x.publicUnits = f.products.map((i) => [i, f.lastSales[i], f.sold[i]]);
+        event(x, w, "四半期決算");
+      }
     }
     bar(x, w);
-    const r = x.report;
-
-    const v = valuation(x, w);
-    const fundamental = r
-      ? fairStockPrice(v.bps ?? 0, v.eps ?? 0, r.growth)
-      : x.price;
-    // A release can surprise the market once. Expensive shares already price in good news.
-    const expectations = Math.min(
-      1,
-      Math.max(-1, (x.price - fundamental) / fundamental),
-    );
-    const news =
-      x.ir?.week === w
-        ? 0.01 * x.ir.impact * (1 - Math.sign(x.ir.impact) * expectations * 0.7)
-        : 0;
-    const expected =
-      (x.price * 0.85 + fundamental * 0.15) *
-      (1 +
-        news +
-        (e.demand - 100) / 1200 +
-        (20 - e.rate) / 500 +
-        Math.min(0.02, v.yield / 1000));
-    // Use a separate stream so additional auctions do not alter the business simulation.
-    const liquidity = {
-      seed: (g.seed ^ Math.imul(id + 1, 2654435761) ^ w) >>> 0,
-    };
-    const reference = x.price;
-    for (let session = 0; session < 3; session++) {
-      const target = reference + ((expected - reference) * (session + 1)) / 3;
-      const orders = e.investors
-        .map((fund, i) => {
-          const tilt = (random(liquidity, 101) - 50) / 1000;
-          const limit = Math.max(
-            1,
-            Math.min(
-              1000000,
-              Math.round(
-                stockOrderTarget(reference, target) * (1 + tilt + sentiment[i]),
-              ),
-            ),
-          );
-          return { i, fund, limit };
-        })
-        .sort((a, b) => b.limit - a.limit);
-      const buyer = orders[0],
-        seller = orders
-          .slice(1)
-          .reverse()
-          .find((o) => x.funds[o.i] > 0);
-      if (!seller) continue;
-      const price = stockAuctionPrice(reference, buyer.limit, seller.limit);
-      if (buyer.limit < price || seller.limit > price) continue;
-      const qty = Math.min(
-        x.funds[seller.i],
-        Math.floor(buyer.fund.budget / price),
-        1 + Number(w % 13 === 0),
-      );
-      if (!qty) continue;
-      x.funds[seller.i] -= qty;
-      x.funds[buyer.i] += qty;
-      buyer.fund.budget -= qty * price;
-      seller.fund.budget += qty * price;
-      print(g, id, w, price, qty);
-    }
   }
-  e.investors.forEach((v, i) => (v.shares = e.exchange!.at(-1)!.funds[i]));
+  auction.fills = clearMarket(e, w, halted, surprises, (id, price, qty) =>
+    print(g, id, w, price, qty),
+  );
+  e.investors.forEach((v, i) => (v.shares = stocks.at(-1)!.funds[i]));
 }

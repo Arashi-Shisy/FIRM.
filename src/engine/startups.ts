@@ -69,6 +69,8 @@ export function incorporate(g: Game) {
     if (a.product?.company === home) a.product.company = next;
   }
   for (const x of e.exchange!) {
+    for (const a of x.capitalHistory ?? [])
+      if (a.target === home) a.target = next;
     if (x.holders[home]) {
       x.holders[next] = x.holders[home];
       delete x.holders[home];

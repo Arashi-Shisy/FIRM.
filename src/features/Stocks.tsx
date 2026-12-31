@@ -19,6 +19,7 @@ import {
   percent,
   valuation,
   quoteStock,
+  tradeRoom,
   ipoReference,
   stockOrder,
   type StockCommand,
@@ -185,7 +186,8 @@ export function Order({
       )}
       {(trade || buying) && (
         <p>
-          1株 {sharePrice(x, quoteStock(x, buying, g.week))}　
+          1株 {sharePrice(x, quoteStock(x, buying, g.week, qty))}　
+          入力単価での取引余力 {fmt(tradeRoom(g, x, buying, qty))}単位　
           {buying
             ? "売出可能 " +
               fmt(
