@@ -1,3 +1,4 @@
+import { ItemSelect } from "../components/ItemSelect";
 import { productTip } from "./advice";
 import { Hint } from "./Guide";
 import { createPortal } from "react-dom";
@@ -21,7 +22,6 @@ import {
   Chart,
   Modal,
   Panel,
-  Select,
   Table,
   Rating,
   useGame,
@@ -97,8 +97,9 @@ export function ProductMarkets({
           </Modal>,
           document.body,
         )}
-      <article>
-        <Select
+      <article className="grid">
+        <ItemSelect
+          items={g.items}
           name="market"
           label="製品カテゴリ・素材"
           options={g.items.map((p) => (p.own ? null : p.name))}

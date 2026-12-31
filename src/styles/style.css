@@ -36,6 +36,9 @@
   --link: #80afff;
   --s: 8px;
   --r: 4px;
+  --header-height: 48px;
+  --tab-height: 42px;
+  --bar: calc(var(--header-height) + var(--tab-height));
 }
 body {
   margin: 0;
@@ -57,7 +60,7 @@ footer,
   gap: var(--s);
 }
 header {
-  height: 48px;
+  height: var(--header-height);
   padding: 0 16px;
   background: #0c1823;
   border-bottom: 1px solid var(--line);
@@ -256,26 +259,60 @@ em {
   justify-content: space-between;
 }
 .shell {
-  display: grid;
-  grid-template-columns: 174px minmax(0, 1fr);
+  min-width: 0;
 }
 nav {
-  height: calc(100dvh - 48px);
+  height: var(--tab-height);
   position: sticky;
-  top: 48px;
-  flex-direction: column;
-  align-items: stretch;
-  background: #0d1924;
-  border-right: 1px solid var(--line);
-  padding: 12px 8px;
+  top: var(--header-height);
+  z-index: 3;
+  flex-direction: row;
+  align-items: center;
+  background: var(--head);
+  border-bottom: 1px solid var(--line);
+  padding: 3px var(--s);
   gap: 4px;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 nav button {
-  justify-content: start;
+  flex-shrink: 0;
   background: none;
   border: none;
-  padding: 9px;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--r) var(--r) 0 0;
+  padding: 4px 10px;
+}
+.company-header .headerUtility {
+  flex-shrink: 0;
+  padding-inline: var(--s);
+}
+.company-header .weekTotal {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.company-header .cash {
+  margin: 0 var(--s);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.company-header .advance {
+  flex-shrink: 0;
+}
+.company-header .syncStatus {
+  max-width: 160px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1100px) {
+  .company-header .syncStatus,
+  .company-header .headerUtility span {
+    display: none;
+  }
 }
 .content {
   padding: 16px;
@@ -388,16 +425,10 @@ footer {
   .metrics {
     grid-template-columns: repeat(2, 1fr);
   }
-  .shell {
-    display: block;
+  nav button {
+    font-size: var(--label);
+    padding-inline: var(--s);
   }
-  nav {
-    height: auto;
-    flex-direction: row;
-    z-index: 2;
-    padding: 4px;
-  }
-  nav small,
   header small,
   header b:not(.logo b) {
     display: none;
@@ -409,6 +440,20 @@ footer {
   header strong {
     margin: 0 4px;
     font-size: var(--label);
+  }
+  .company-header .calendarIcon,
+  .company-header .advance svg {
+    display: none;
+  }
+  .company-header .weekTotal {
+    font-size: var(--note);
+  }
+  .company-header .headerUtility,
+  .company-header .advance {
+    padding-inline: 4px;
+  }
+  .company-header .cash {
+    margin-inline: 2px;
   }
   .content {
     padding: 8px;
@@ -591,8 +636,7 @@ h1 svg {
   color: var(--link);
 }
 nav button.on {
-  border-left: 3px solid var(--link);
-  padding-left: 6px;
+  border-bottom-color: var(--link);
   font-weight: var(--semibold);
 }
 nav button:not(.on) svg,
@@ -1627,7 +1671,7 @@ svg text {
   }
 }
 .content {
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--bar));
   overflow: auto;
   scroll-padding-top: 60px;
   min-width: 0;
@@ -1714,9 +1758,6 @@ dialog form > h3:first-child {
   max-height: clamp(180px, calc(100dvh - 380px), 75dvh);
 }
 @media (max-width: 850px) {
-  .content {
-    height: calc(100dvh - 94px);
-  }
   .workspaceTabs {
     top: -8px;
   }
@@ -1793,16 +1834,6 @@ dialog form > h3:first-child {
   display: flex;
   gap: 6px;
 }
-nav .syncStatus {
-  display: block;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 800px) {
-  nav .syncStatus {
-    min-width: max-content;
-  }
-}
-
 /* Numeric comparisons remain inside their own scrollable surface. */
 .comparison {
   max-width: 100%;

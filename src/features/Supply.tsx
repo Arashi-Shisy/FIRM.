@@ -1,3 +1,4 @@
+import { ItemOptions, ItemSelect } from "../components/ItemSelect";
 import { tradePoints, isTrade } from "../engine/types";
 import { ChainAssets } from "./TradeAssets";
 import { useView } from "../components/navigation";
@@ -15,7 +16,7 @@ import {
   Plus,
 } from "lucide-react";
 import { skill, inputQty, materials, capacity, type Task } from "../engine";
-import { useGame, Modal, Select, type Step } from "../components/ui";
+import { useGame, Modal, type Step } from "../components/ui";
 
 function Links() {
   const ref = useRef<SVGSVGElement>(null);
@@ -345,7 +346,8 @@ export function Supply({
         </Modal>
       )}
       <section className="filters">
-        <Select
+        <ItemSelect
+          items={items}
           label="製品カテゴリ"
           name="chainCategory"
           options={items.map((p) => (p.own || p.mat ? null : p.name))}
@@ -370,14 +372,12 @@ export function Supply({
             }}
           >
             <option value={-1}>カテゴリ全体</option>
-            {items.map(
-              (p, i) =>
-                p.own && (
-                  <option key={i} value={i}>
-                    {p.name} / {p.category}
-                  </option>
-                ),
-            )}
+            <ItemOptions
+              items={items}
+              options={items.map((p) =>
+                p.own ? p.name + " / " + p.category : null,
+              )}
+            />
           </select>
         </label>
         <button onClick={() => go("contracts")}>契約一覧</button>

@@ -1,3 +1,4 @@
+import { CategoryFilter } from "./ItemSelect";
 import { useId, useState, type ReactNode } from "react";
 
 type Value = string | number | null | undefined;
@@ -22,6 +23,7 @@ export function compareValues(a: Value, b: Value, direction: number) {
 
 export function Comparison<T>({
   rows,
+  groupBy,
   columns,
   keyOf,
   search,
@@ -30,6 +32,7 @@ export function Comparison<T>({
   limit = 12,
 }: {
   rows: T[];
+  groupBy?: (row: T) => string;
   columns: Column<T>[];
   keyOf: (row: T) => string | number;
   search: (row: T) => string;
@@ -38,10 +41,17 @@ export function Comparison<T>({
   limit?: number;
 }) {
   const [query, setQuery] = useState("");
+  const [group, setGroup] = useState("");
   const [sort, setSort] = useState<{ index: number; direction: number }>();
   const [offset, setOffset] = useState(0);
   const term = query.trim().toLowerCase();
-  const filtered = rows.filter((r) => search(r).toLowerCase().includes(term));
+  const activeGroup =
+    groupBy && rows.some((r) => groupBy(r) === group) ? group : "";
+  const filtered = rows.filter(
+    (r) =>
+      (!activeGroup || groupBy!(r) === activeGroup) &&
+      search(r).toLowerCase().includes(term),
+  );
   const field = sort && columns[sort.index]?.value;
   if (field && sort)
     filtered.sort((a, b) => compareValues(field(a), field(b), sort.direction));
@@ -52,8 +62,20 @@ export function Comparison<T>({
   const chosen = new Set(selected);
   return (
     <div className="comparison" role="group" aria-label={label}>
-      {(rows.length > limit || query) && (
+      {(groupBy || rows.length > limit || query) && (
         <div className="comparison-tools">
+          {groupBy && (
+            <CategoryFilter
+              data={rows}
+              groupBy={groupBy}
+              label={label}
+              value={activeGroup}
+              onChange={(next) => {
+                setGroup(next);
+                setOffset(0);
+              }}
+            />
+          )}
           <input
             type="search"
             aria-label={label + "を検索"}
@@ -171,6 +193,7 @@ export function Comparison<T>({
 // every selected ID through sorting, searching and pagination.
 export function ChoiceTable<T>({
   rows,
+  groupBy,
   columns,
   keyOf,
   search,
@@ -183,6 +206,7 @@ export function ChoiceTable<T>({
   limit,
 }: {
   rows: T[];
+  groupBy?: (row: T) => string;
   columns: Column<T>[];
   keyOf: (row: T) => string | number;
   search: (row: T) => string;
@@ -238,6 +262,7 @@ export function ChoiceTable<T>({
       )}
       <Comparison
         rows={rows}
+        groupBy={groupBy}
         columns={choices}
         keyOf={keyOf}
         search={search}

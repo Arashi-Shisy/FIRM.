@@ -1,3 +1,5 @@
+import { ItemSelect } from "../components/ItemSelect";
+import { field } from "../engine/catalog";
 import { roleOrder } from "../engine";
 import { productTip } from "./advice";
 import { Hint } from "./Guide";
@@ -39,7 +41,6 @@ import {
   RoleBadge,
   Rating,
   Modal,
-  Select,
 } from "../components/ui";
 import { offers } from "../engine/partners";
 import { OfferComparison } from "./OfferComparison";
@@ -317,6 +318,7 @@ export function Screens({ page }: { page: number }) {
                     : p.life?.salesEnd != null)))
             }
             data={g.items}
+            groupBy={field}
             search={(p) => p.name + " " + (p.category ?? "")}
             order={{
               発売順: (p) => p.launched ?? -Infinity,
@@ -401,15 +403,18 @@ export function Screens({ page }: { page: number }) {
           {pane === 1 && (
             <div className="pane">
               <Panel title="品目別の取引先">
-                <Select
-                  name="partnerItem"
-                  label="品目"
-                  options={g.items.map((p) =>
-                    p.life?.salesEnd == null ? p.name : null,
-                  )}
-                  value={activePartnerItem}
-                  onChange={setPartnerItem}
-                />
+                <div className="grid">
+                  <ItemSelect
+                    items={g.items}
+                    name="partnerItem"
+                    label="品目"
+                    options={g.items.map((p) =>
+                      p.life?.salesEnd == null ? p.name : null,
+                    )}
+                    value={activePartnerItem}
+                    onChange={setPartnerItem}
+                  />
+                </div>
                 {activePartnerItem >= 0 && (
                   <>
                     <h4>仕入先</h4>

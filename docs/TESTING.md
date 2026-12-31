@@ -38,7 +38,7 @@ npm run build
 | `npm run test:browser:supply` | 創業、開発・取引・割当、主要経営画面 |
 | `npm run test:browser:stocks` | IPO・株式・資本政策 |
 | `npm run test:browser:slots` | クラウドセーブ、競合・復元、端末切替 |
-| `npm run test:browser:desk` | 社長室、秘書の助言・モーダル |
+| `npm run test:browser:desk` | 社長室、専門画面への直接切替、表示状態の維持、秘書の助言・個別ダイアログ |
 | `npm run test:browser` | 上記4本すべて（従来通り） |
 | `npm run test:scale` | 500社・モバイル相当での計算と保存の性能 |
 

@@ -1,3 +1,5 @@
+import { ItemSelect } from "../components/ItemSelect";
+import { field } from "../engine/catalog";
 import { isTrade, tradePoints } from "../engine/types";
 import { bankTip, assignmentTip, productTip } from "./advice";
 import { Desk } from "./Guide";
@@ -583,22 +585,27 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
       }
     }
   }
-  const itemSelect = (label: string) => (
-    <Select
-      name="item"
-      label={label}
-      options={options}
-      value={item}
-      onChange={(id) => {
-        setSelected(id);
-        setBackups([]);
-        setPriceLimit(undefined);
-        if (role === 1 && facility(p) !== facility(items[id]))
-          setInstall(undefined);
-        setCompany(undefined);
-      }}
-    />
-  );
+  const itemSelect = (label: string) => {
+    const Choice = role === 0 ? Select : ItemSelect;
+    const select = (
+      <Choice
+        items={items}
+        name="item"
+        label={label}
+        options={options}
+        value={item}
+        onChange={(id) => {
+          setSelected(id);
+          setBackups([]);
+          setPriceLimit(undefined);
+          if (role === 1 && facility(p) !== facility(items[id]))
+            setInstall(undefined);
+          setCompany(undefined);
+        }}
+      />
+    );
+    return role === 0 ? select : <div className="grid">{select}</div>;
+  };
   return (
     <Modal
       title={unit.name + (current ? "　割当編集" : "　タスク割当")}
@@ -1084,6 +1091,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             search={(r) => r.p.name + " " + (r.p.category ?? "")}
             name="ids"
             label="取扱商品"
+            groupBy={(r) => field(r.p)}
             multiple
             initial={store?.list ?? (step ? [step.target] : [])}
             columns={[

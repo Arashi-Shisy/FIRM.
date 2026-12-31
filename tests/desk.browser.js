@@ -42,16 +42,77 @@ try {
   );
   const shot = async (name) =>
     p.screenshot({ path: join(tmpdir(), "desk-" + name + ".png") });
-  const desk = p.locator(".workspace:visible");
-  const start = async (n) => p.locator(".deskLinks button").nth(n).click();
-  const back = () => desk.locator(".deskBar button").last().click();
+  const nav = p.getByRole("navigation", { name: "経営画面" });
+  const desk = p.locator(".pageRoot .content");
+  const tabs = [
+    "人事・採用",
+    "組織",
+    "製品・在庫",
+    "市場情報",
+    "財務・銀行",
+    "週次報告",
+    "サプライチェーン",
+    "企業・IPO",
+    "ニュース",
+  ];
+  const switchTo = (name) =>
+    nav.getByRole("button", { name, exact: true }).click();
+  const checkPage = async (name, width) => {
+    await desk.getByRole("heading", { level: 1, name, exact: true }).waitFor();
+    assert.equal(
+      await nav
+        .getByRole("button", { name, exact: true })
+        .getAttribute("aria-current"),
+      "page",
+    );
+    assert.equal(await p.locator(".pageRoot .content").count(), 1);
+    assert.equal(
+      await p.locator("dialog[open], [role=dialog]:visible").count(),
+      0,
+    );
+    assert.equal(await p.evaluate(() => document.body.scrollWidth), width);
+    const bounds = await p.evaluate(() => {
+      const menu = document.querySelector('nav[aria-label="経営画面"]');
+      const active = menu.querySelector('[aria-current="page"]');
+      const bar = menu.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      const content = document
+        .querySelector(".pageRoot")
+        .getBoundingClientRect();
+      return {
+        top: bar.top,
+        bottom: bar.bottom,
+        width: bar.width,
+        contentWidth: content.width,
+        contentTop: content.top,
+        tabLeft: tab.left,
+        tabRight: tab.right,
+        barLeft: bar.left,
+        barRight: bar.right,
+      };
+    });
+    assert.ok(bounds.top >= 40 && bounds.bottom <= 100);
+    assert.equal(bounds.width, width);
+    assert.equal(bounds.contentWidth, width);
+    assert.ok(bounds.contentTop >= bounds.bottom);
+    assert.ok(
+      bounds.tabLeft >= bounds.barLeft - 1 &&
+        bounds.tabRight <= bounds.barRight + 1,
+    );
+  };
   for (const width of [1300, 390]) {
     await p.setViewportSize({ width, height: 820 });
+    await switchTo("社長室");
+    await checkPage("社長室", width);
     await shot(width);
-    for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-      await start(i);
-      await desk.locator(".speech").waitFor();
-      assert.equal(await p.evaluate(() => document.body.scrollWidth), width);
+    assert.equal(await nav.getByRole("button").count(), tabs.length + 1);
+    await p.getByRole("button", { name: "手動セーブ", exact: true }).waitFor();
+    await p.getByRole("button", { name: "タイトルへ", exact: true }).waitFor();
+    // The common horizontal tab row is the only global navigation menu.
+    for (const [i, name] of tabs.entries()) {
+      await switchTo(name);
+      await checkPage(name, width);
+      await p.locator(".pageRoot > .guide .speech").waitFor();
       if (i === 0) {
         await desk.getByText("採用・経歴", { exact: true }).click();
         await shot("hire" + width);
@@ -59,6 +120,7 @@ try {
         await p.locator("dialog .speech").waitFor();
         await shot("profile" + width);
         await p.keyboard.press("Escape");
+        await checkPage(name, width);
         await desk
           .getByRole("button", { name: "雇用", exact: true })
           .first()
@@ -70,16 +132,38 @@ try {
         await p.fill("[name=amount]", "100");
         assert.match(await p.innerText("dialog .speech"), /週の利息/);
         await click("確定");
+        await checkPage(name, width);
       }
       if (i === 6) {
         await click("最大化");
-        await click("元の幅");
+        assert.equal(await p.locator(".pageRoot > .guide:visible").count(), 0);
+        // The width setting persists when changing tabs, without losing the current screen.
+        await switchTo("財務・銀行");
+        await checkPage("財務・銀行", width);
+        await desk.getByText("銀行・設備", { exact: true }).waitFor();
+        assert.equal(
+          await desk
+            .getByRole("button", { name: "銀行・設備", exact: true })
+            .getAttribute("class"),
+          "on",
+        );
+        await switchTo(name);
+        await checkPage(name, width);
+        await click("凪の助言を表示");
         await desk.getByText("契約一覧", { exact: true }).first().click();
-        await back();
+        await checkPage("市場情報", width);
+        await desk.getByText("継続契約・商談", { exact: true }).waitFor();
+        await switchTo(name);
         await desk.locator(".chain").waitFor();
       }
-      await back();
     }
+    await switchTo("社長室");
+    await checkPage("社長室", width);
+    await desk.locator(".office .nagi").waitFor();
+    await desk
+      .getByRole("button", { name: "ニュース一覧", exact: true })
+      .click();
+    await checkPage("ニュース", width);
   }
   assert.deepEqual(errors, []);
   console.log("desk OK");

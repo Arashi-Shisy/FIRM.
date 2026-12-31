@@ -86,6 +86,21 @@ try {
   await click("従業員を雇う");
   await p.getByRole("button", { name: "雇用", exact: true }).first().waitFor();
   await click("サプライチェーン");
+  // The category selector narrows the second level without renumbering item IDs.
+  const initialCategory = await p.inputValue("[name=chainCategory]");
+  await sel("chainCategoryField", "家電");
+  assert.equal(await p.locator("[name=chainCategory] optgroup").count(), 1);
+  assert.equal(
+    await p.locator("[name=chainCategory] optgroup").getAttribute("label"),
+    "家電",
+  );
+  assert.equal(
+    await p.locator('[name=chainCategory] option[value="5"]').count(),
+    0,
+  );
+  await sel("chainCategoryField", "");
+  await sel("chainCategory", initialCategory);
+  assert.equal(await p.inputValue("[name=chainCategory]"), initialCategory);
   async function create(text, n = 0) {
     await p.locator(".pick").filter({ hasText: text }).nth(n).click();
     await click("ユニット新設");

@@ -1,3 +1,4 @@
+import { CategoryFilter } from "./ItemSelect";
 import { useView } from "./navigation";
 import { createPortal } from "react-dom";
 import { Modal } from "./ui";
@@ -18,6 +19,7 @@ import { Table } from "./ui";
 
 export function Directory<T>({
   data,
+  groupBy,
   values,
   hidden = [],
   titles,
@@ -29,6 +31,7 @@ export function Directory<T>({
   limit = 15,
 }: {
   data: T[];
+  groupBy?: (item: T) => string;
   values?: (item: T, i: number) => Value[];
   hidden?: string[];
   titles: string;
@@ -41,7 +44,8 @@ export function Directory<T>({
 }) {
   const key = (suffix: string) =>
     memoryKey && "list:" + memoryKey + ":" + suffix;
-  const [query, filter] = useView(key("query"), ""),
+  const [group, setGroup] = useView(key("group"), ""),
+    [query, filter] = useView(key("query"), ""),
     [sort, select] = useView(key("sort"), ""),
     [offset, move] = useView(key("offset"), 0);
   const names = titles.split(" ");
@@ -58,8 +62,12 @@ export function Directory<T>({
   const [find, seek] = useState("");
   const active = columns.filter((i) => rules[names[i]]);
   const term = query.trim().toLowerCase();
+  const eligible = data.filter((item, i) => !include || include(item, i));
+  const activeGroup =
+    groupBy && eligible.some((item) => groupBy(item) === group) ? group : "";
   const ids = data.flatMap((item, i) =>
     (!include || include(item, i)) &&
+    (!activeGroup || groupBy!(item) === activeGroup) &&
     (!term || search(item, i).toLowerCase().includes(term))
       ? [i]
       : [],
@@ -111,8 +119,25 @@ export function Directory<T>({
   const subject = titles.split(" ")[0];
   return (
     <>
-      {(ids.length > limit || query || sort || active.length > 0 || field) && (
+      {(groupBy ||
+        ids.length > limit ||
+        query ||
+        sort ||
+        active.length > 0 ||
+        field) && (
         <div className="directory">
+          {groupBy && (
+            <CategoryFilter
+              data={eligible}
+              groupBy={groupBy}
+              label={subject}
+              value={activeGroup}
+              onChange={(next) => {
+                setGroup(next);
+                move(0);
+              }}
+            />
+          )}
           <input
             type="search"
             aria-label={subject + "を検索"}

@@ -33,67 +33,70 @@ const shortcuts: Record<Destination, [number, Record<string, unknown>]> = {
 };
 const Memory = createContext<ViewMemory | null>(null);
 
+// Shared page state for all navigation entries, including the office shortcuts.
+// An explicit shortcut may update a view's filters or focus a contract.
+export function selectRoute(
+  pages: Map<number, ViewMemory>,
+  target: number | Destination,
+  contract?: number,
+) {
+  const [page, options] =
+    typeof target === "number" ? ([target, null] as const) : shortcuts[target];
+  const prior = pages.get(page);
+  const memory = options || !prior ? new Map(prior) : prior;
+  pages.set(page, memory);
+  if (options) {
+    for (const [key, value] of Object.entries(options)) memory.set(key, value);
+    memory.delete("scroll");
+    const list =
+      target === "free"
+        ? "free"
+        : target === "hire"
+          ? "people0"
+          : target === "products"
+            ? "products1"
+            : null;
+    if (list)
+      for (const key of memory.keys())
+        if (key.startsWith("list:" + list + ":")) memory.delete(key);
+  }
+  return { page, memory, contract, shortcut: !!options };
+}
+
+type Route = {
+  page: number;
+  revision: number;
+  memory: ViewMemory;
+  contract?: number;
+};
 export function useNavigation() {
   const pages = useRef(new Map<number, ViewMemory>());
-  const [route, setRoute] = useState({
+  const [route, setRoute] = useState<Route>(() => ({
     page: 0,
     revision: 0,
-    memory: new Map<string, unknown>(),
-  });
-  const [stack, stackTo] = useState<
-    {
-      page: number;
-      memory: ViewMemory;
-
-      contract?: number;
-    }[]
-  >([]);
-  function back() {
-    stackTo((s) => s.slice(0, -1));
-  }
-  function go(target: number | Destination, desk = false, contract?: number) {
-    const [page, options] =
-      typeof target === "number"
-        ? ([target, null] as const)
-        : shortcuts[target];
-    const prior = pages.current.get(page);
-    const memory = options || !prior ? new Map(prior) : prior;
-    pages.current.set(page, memory);
-    if (options) {
-      for (const [key, value] of Object.entries(options))
-        memory.set(key, value);
-      memory.delete("scroll");
-      const list =
-        target === "free"
-          ? "free"
-          : target === "hire"
-            ? "people0"
-            : target === "products"
-              ? "products1"
-              : null;
-      if (list)
-        for (const key of memory.keys())
-          if (key.startsWith("list:" + list + ":")) memory.delete(key);
-    }
-    if (desk && page) {
-      stackTo((s) => [...s, { page, memory: new Map(memory), contract }]);
-      return;
-    }
-    stackTo([]);
+    memory: selectRoute(pages.current, 0).memory,
+  }));
+  function go(target: number | Destination, contract?: number) {
+    const {
+      page,
+      memory,
+      shortcut,
+      contract: focus,
+    } = selectRoute(pages.current, target, contract);
     setRoute((r) => ({
       page,
       memory,
-      revision: r.revision + Number(!!options),
+      contract: focus,
+      revision: r.revision + Number(shortcut),
     }));
   }
   function home(reset = false) {
-    stackTo([]);
     if (reset) pages.current.clear();
     const memory = new Map<string, unknown>();
     pages.current.set(0, memory);
     setRoute((r) => ({ page: 0, revision: r.revision + 1, memory }));
   }
-  return { ...route, go, home, stack, back };
+  return { ...route, go, home };
 }
 
 // Keep only view preferences in memory. Dialogs and unfinished forms remain local.

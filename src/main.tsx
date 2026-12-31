@@ -13,7 +13,7 @@ import { calendar } from "./engine/economy";
 import "./styles/style.css";
 import "./styles/desk.css";
 import { createRoot } from "react-dom/client";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -176,7 +176,7 @@ function Home({ open }: { open: (p: Popup) => void }) {
 }
 function App() {
   const [g, setGame] = useState<Game>(),
-    { page, go, home, memory, revision, stack, back } = useNavigation(),
+    { page, go, home, memory, revision, contract } = useNavigation(),
     [popup, open] = useState<Popup | null>(null);
   const [selection, setSelection] = useState<[number, number]>([5, -1]);
   const [busy, setBusy] = useState(false),
@@ -236,6 +236,7 @@ function App() {
     setGame(state);
     home(true);
     setSelection([5, -1]);
+    expand(false);
     close();
   }
   async function next() {
@@ -255,6 +256,21 @@ function App() {
     }
   }
   const [wide, expand] = useState(false);
+  const menu = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const active = menu.current?.querySelector<HTMLButtonElement>(
+      '[aria-current="page"]',
+    );
+    if (active && menu.current) {
+      const tab = active.getBoundingClientRect();
+      const rail = menu.current.getBoundingClientRect();
+      if (tab.left < rail.left) menu.current.scrollLeft += tab.left - rail.left;
+      else if (tab.right > rail.right)
+        menu.current.scrollLeft += tab.right - rail.right;
+      if (document.activeElement === document.body)
+        active.focus({ preventScroll: true });
+    }
+  }, [page, !!g]);
   const Icon = icons[page];
   function screen(id: number) {
     return id === 9 ? (
@@ -267,12 +283,47 @@ function App() {
       <Screens page={id} />
     );
   }
-  const depth = stack.length;
   const liquidity = g && g.book?.failed == null ? cashPlan(g) : undefined;
-  const exitDesk = () => {
-    expand(false);
-    back();
-  };
+  const guide = page !== 0 && !wide;
+  const key = page + ":" + revision;
+  function content() {
+    if (!g) return null;
+    return (
+      <Page key={key} page={page} memory={memory}>
+        <div className="pageTitle">
+          <h1>
+            <Icon />
+            {titles[page]}
+          </h1>
+          {page !== 0 && (
+            <button aria-pressed={wide} onClick={() => expand(!wide)}>
+              {guide ? "最大化" : "凪の助言を表示"}
+            </button>
+          )}
+        </div>
+        {g.book?.failed && (
+          <p className="warn" role="alert">
+            第{g.book.failed}
+            週に資金不足で倒産しました。財務・銀行から最終決算を確認できます。
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="warn">
+            {error}
+          </p>
+        )}
+        {liquidity && liquidity.forecast < 0 && (
+          <p className="warn">
+            {liquidity.fixedForecast < 0
+              ? "今週の確定支払いに不足する見込みです。週末に現金が不足すると倒産します。"
+              : "確定支払いは可能ですが、計画支出の全額を賄えない見込みです。生産・仕入・活動が休止する可能性があります。"}
+            <button onClick={() => go("bank")}>資金計画を確認</button>
+          </p>
+        )}
+        {screen(page)}
+      </Page>
+    );
+  }
 
   return (
     <>
@@ -283,7 +334,7 @@ function App() {
           value={{
             g,
             open,
-            go: (target, id) => go(target, page === 0, id),
+            go,
             dispatch: (c) => {
               if (!g.book?.failed) {
                 setGame(apply(g, c));
@@ -292,173 +343,109 @@ function App() {
             },
           }}
         >
-          <Desk.Provider value={page === 0}>
+          <Desk.Provider value={true}>
             <div inert={busy}>
-              <header>
+              <header className="company-header">
                 {logo}
                 <b>
                   <Crest name={g.name} />
                   {g.name}
                 </b>
                 <aside />
-                <CalendarDays />
+                <CalendarDays className="calendarIcon" />
                 <small>
                   {calendar(g.week)} 第{((g.week - 1) % 52) + 1}週
-                </small>{" "}
-                通算第 {g.week} 週 <strong>{money(g.cash)}</strong>
+                </small>
+                <span className="weekTotal">通算第 {g.week} 週</span>
+                <strong className="cash" title={money(g.cash)}>
+                  {money(g.cash)}
+                </strong>
                 <button
-                  className="primary"
+                  className="primary advance"
                   disabled={busy || !!g.book?.failed}
                   onClick={next}
                 >
                   <Play />
                   {busy ? "計算中…" : "次週へ"}
                 </button>
+                <small
+                  className="syncStatus"
+                  role="status"
+                  title={(dirty ? "未保存 ・ " : "") + status}
+                >
+                  {dirty ? "未保存 ・ " : ""}
+                  {status}
+                </small>
+                <button
+                  disabled={saving || busy}
+                  className="headerUtility"
+                  aria-label="手動セーブ"
+                  title="手動セーブ"
+                  onClick={() => open({ kind: "cloud" })}
+                >
+                  <CloudIcon />
+                  <span>手動セーブ</span>
+                </button>
+                <button
+                  disabled={saving || busy}
+                  className="headerUtility"
+                  aria-label="タイトルへ"
+                  title="タイトルへ"
+                  onClick={() => {
+                    if (
+                      !dirty ||
+                      confirm("未保存の変更を破棄してタイトルへ戻りますか？")
+                    )
+                      setGame(undefined);
+                  }}
+                >
+                  <LogOut />
+                  <span>タイトルへ</span>
+                </button>
               </header>
               <div className="shell">
-                <nav>
+                <nav ref={menu} aria-label="経営画面">
                   {titles.map((n, i) => {
                     const Symbol = icons[i];
                     return (
                       <button
                         key={n}
                         className={page === i ? "on" : ""}
-                        onClick={() => {
-                          expand(false);
-                          go(i);
-                        }}
+                        aria-current={page === i ? "page" : undefined}
+                        onClick={() => go(i)}
                       >
                         <Symbol />
                         {n}
                       </button>
                     );
                   })}
-                  <aside />
-                  <small className="syncStatus" role="status">
-                    {dirty ? "未保存 ・ " : ""}
-                    {status}
-                  </small>
-                  <button
-                    disabled={saving}
-                    onClick={() => open({ kind: "cloud" })}
-                  >
-                    <CloudIcon />
-                    手動セーブ
-                  </button>
-                  <button
-                    disabled={saving}
-                    onClick={() => {
-                      if (
-                        !dirty ||
-                        confirm("未保存の変更を破棄してタイトルへ戻りますか？")
-                      )
-                        setGame(undefined);
-                    }}
-                  >
-                    <LogOut />
-                    タイトルへ
-                  </button>
                 </nav>
-                <div className="pageRoot" inert={!!depth}>
-                  <Page key={page + ":" + revision} page={page} memory={memory}>
-                    <h1>
-                      <Icon />
-                      {titles[page]}
-                    </h1>
-                    {g.book?.failed && (
-                      <p className="warn" role="alert">
-                        第{g.book.failed}
-                        週に資金不足で倒産しました。財務・銀行から最終決算を確認できます。
-                      </p>
-                    )}
-                    {error && (
-                      <p role="alert" className="warn">
-                        {error}
-                      </p>
-                    )}
-                    {liquidity && liquidity.forecast < 0 && (
-                      <p className="warn">
-                        {liquidity.fixedForecast < 0
-                          ? "今週の確定支払いに不足する見込みです。週末に現金が不足すると倒産します。"
-                          : "確定支払いは可能ですが、計画支出の全額を賄えない見込みです。生産・仕入・活動が休止する可能性があります。"}
-                        <button onClick={() => go("bank", page === 0)}>
-                          資金計画を確認
-                        </button>
-                      </p>
-                    )}
-                    {page === 0 && (
-                      <div className="deskLinks">
-                        {titles.slice(1).map((title, i) => {
-                          const Glyph = icons[i + 1];
-                          return (
-                            <button
-                              key={title}
-                              aria-label={title + "を開く"}
-                              onClick={() => go(i + 1, true)}
-                            >
-                              <Glyph />
-                              {title}
-                            </button>
-                          );
-                        })}
-                        <button onClick={() => go("contracts", true)}>
-                          契約管理
-                        </button>
-                      </div>
-                    )}
-                    {screen(page)}
-                  </Page>
-                </div>
-                {stack.map((route, i) => (
-                  <div
-                    key={i}
-                    hidden={i !== depth - 1}
-                    role="dialog"
-                    aria-label={titles[route.page]}
-                    className={"workspace" + (wide ? " wide" : "")}
-                    onKeyDown={(e) => {
-                      if (
-                        e.key === "Escape" &&
-                        !e.defaultPrevented &&
-                        !document.querySelector("dialog[open]")
-                      )
-                        exitDesk();
-                    }}
-                  >
-                    <ContractFocus.Provider value={route.contract}>
+                <div
+                  className={
+                    "pageRoot" +
+                    (page === 0 ? "" : guide ? " with-guide" : " guide-hidden")
+                  }
+                >
+                  <ContractFocus.Provider value={contract}>
+                    {page === 0 ? (
+                      content()
+                    ) : (
                       <Guide
+                        key={key}
                         tip={
-                          route.page === 7
+                          page === 7
                             ? productTip(
                                 g,
                                 selection[1] >= 0 ? selection[1] : selection[0],
                               )
-                            : screenTip(g, route.page)
+                            : screenTip(g, page)
                         }
                       >
-                        <div className="deskWindow">
-                          <div className="deskBar">
-                            <strong>{titles[route.page]}</strong>
-                            <aside />
-                            <button onClick={() => expand(!wide)}>
-                              {wide ? "元の幅" : "最大化"}
-                            </button>
-                            <button
-                              autoFocus
-                              aria-label="専門画面を閉じる"
-                              onClick={exitDesk}
-                            >
-                              {i ? "戻る" : "閉じる"} ×
-                            </button>
-                          </div>
-                          <Page memory={route.memory} page={route.page}>
-                            {screen(route.page)}
-                          </Page>
-                        </div>
+                        {content()}
                       </Guide>
-                    </ContractFocus.Provider>
-                  </div>
-                ))}
+                    )}
+                  </ContractFocus.Provider>
+                </div>
               </div>
             </div>
             {popup && popup.kind !== "cloud" && (

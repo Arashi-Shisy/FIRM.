@@ -1,7 +1,5 @@
 :root {
   --stage: clamp(280px, 24vw, 390px);
-  --rail: 174px;
-  --bar: 48px;
 }
 .pageRoot {
   min-width: 0;
@@ -61,9 +59,7 @@
   color: var(--chart-tip);
 }
 .briefHead,
-.briefList,
-.deskBar,
-.deskLinks {
+.briefList {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -84,52 +80,21 @@
 .briefList button {
   padding: 2px 9px;
 }
-.deskLinks button {
-  font-size: 12px;
-  padding: 6px 9px;
-  gap: 5px;
-}
-.deskLinks svg {
-  width: 15px;
-  height: 15px;
-}
-.workspace:not([hidden]) {
-  position: fixed;
-  inset: var(--bar) 0 0 var(--rail);
-  z-index: 10;
-  background: #050f1bcc;
-  padding: 12px calc(var(--stage) + 22px) 12px 12px;
+.pageTitle {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s);
+  flex-wrap: wrap;
 }
-.deskWindow {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: #0c1926f5;
-  border: 1px solid #39536c;
-  border-radius: 10px;
-  overflow: hidden;
-  box-shadow: 0 8px 40px #0005;
+.pageTitle h1 {
+  margin: 0;
 }
-.deskBar {
-  padding: 6px 12px;
-  background: var(--hover);
+.pageRoot.with-guide > .content {
+  padding-right: calc(var(--stage) + 22px);
 }
-.deskBar button {
-  padding: 4px 9px;
-}
-.deskWindow > .content {
-  height: auto;
-  min-height: 0;
-  flex: 1;
-}
-.workspace.wide {
-  padding-right: 12px;
-}
-.wide > .guide,
-.shell:has(.workspace) .office,
-body:has(dialog[open] > .guide) :is(.workspace > .guide, .office) {
+.pageRoot.guide-hidden > .guide,
+body:has(dialog[open] > .guide) :is(.pageRoot > .guide, .office) {
   display: none;
 }
 dialog:has(> .guide) {
@@ -149,15 +114,6 @@ dialog > .guide {
   .shell .content[data-page="0"] .grid,
   .shell .content[data-page="0"] .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .deskWindow .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 850px) {
-  :root {
-    --rail: 0px;
-    --bar: 94px;
   }
 }
 @media (max-width: 980px), (max-height: 540px) {
@@ -197,11 +153,9 @@ dialog > .guide {
     width: min(26vw, 130px);
     height: 100%;
   }
-  .workspace:not(.wide) {
-    padding: 5px 5px calc(var(--foot) + 6px);
-  }
-  .guide {
-    left: var(--rail);
+  .pageRoot.with-guide > .content {
+    padding-right: var(--s);
+    height: calc(100dvh - var(--bar) - var(--foot));
   }
   dialog:has(> .guide) {
     margin: auto auto calc(var(--foot) + 10px);
