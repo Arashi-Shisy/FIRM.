@@ -434,6 +434,27 @@ export function weeklyNews(g: Game, staff: Int32Array) {
           importance: acquisition || event.text.startsWith("IPO") ? 3 : 2,
         });
       }
+    const guidance = x.outlook?.guidance.at(-1);
+    if (
+      guidance?.published === week &&
+      (mine || x.outlook?.guidance.at(-2)?.last === guidance.last)
+    ) {
+      const revised = x.outlook?.guidance.at(-2)?.last === guidance.last;
+      add({
+        key: "guidance:" + id + ":" + week,
+        companies,
+        section: "株式",
+        title: name + (revised ? "、通期予想を修正" : "、通期予想を公表"),
+        body:
+          "売上高 " +
+          guidance.result.sales +
+          "万円、営業利益 " +
+          guidance.result.operating +
+          "万円、純利益 " +
+          guidance.result.net +
+          "万円。",
+      });
+    }
     if (x.ir?.week === week)
       add({
         key: "ir:" + id + ":" + week,

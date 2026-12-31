@@ -127,12 +127,11 @@ export function publicize(g: Game, t: Media, ability: number, competition = 0) {
     for (const k in used) if (g.week - used[k] >= 13) delete used[k];
     used[event.key] = g.week;
     message = "IR発信「" + event.text + "」";
+    const clarity = Math.min(1, ability / 80) * Math.min(1, Math.sqrt(fee / 5));
     g.economy.announcement = {
       message: event.text,
-      impact:
-        event.impact *
-        Math.min(1, ability / 80) *
-        Math.min(1, Math.sqrt(fee / 5)),
+      clarity,
+      impact: event.impact * clarity,
     };
   } else {
     const x = t.mode === 0 ? g.items[t.item] : undefined;

@@ -27,10 +27,16 @@ export function initialStockTerms(
   return { lot, price };
 }
 
-// All terms are 万円 per trading unit; use reported figures only.
+// All terms are 万円 per trading unit; blend published estimates only when available.
 // A loss discounts positive book equity rather than subtracting an unbounded
 // multiple of negative earnings. Insolvent firms can still approach the floor.
-export function fairStockPrice(bps: number, eps: number, growth: number) {
+export function fairStockPrice(
+  bps: number,
+  eps: number,
+  growth: number,
+  forecast?: { eps: number; weight: number },
+) {
+  if (forecast) eps += (forecast.eps - eps) * limit(forecast.weight, 0, 0.65);
   let value: number;
   if (bps > 0) {
     value =

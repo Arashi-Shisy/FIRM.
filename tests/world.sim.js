@@ -1,3 +1,4 @@
+import { yen } from "../src/engine/stocks.ts";
 import { cohort } from "./cohort.js";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import { workforce } from "./workforce.js";
@@ -149,10 +150,12 @@ try {
         lines: 0,
       };
       const first = new Map();
+      let fills = 0;
       const started = performance.now();
       for (let i = 0; i < weeks; i++) {
         Object.assign(context, { phase: "weekly audit", week: g.week });
         advance(g);
+        fills += g.economy.auction.fills;
         audit(g, context);
         for (const f of g.economy.firms.slice(companies))
           if (!first.has(f) && f.history.at(-1)?.sales > 0)
@@ -194,7 +197,22 @@ try {
       const events = firms.flatMap((f) => f.business.management?.events ?? []);
       const count = (text) =>
         events.filter((a) => a.text.includes(text)).length;
+      const prices = g.economy.exchange
+        .filter((x, i) => x.listed && g.economy.firms[i]?.book.failed == null)
+        .map((x) => yen(x))
+        .sort((a, b) => a - b);
       const result = {
+        stocks: {
+          fills,
+          listed: prices.length,
+          priceYen: [0, 0.1, 0.5, 0.9, 1].map(
+            (p) => prices[Math.floor(p * (prices.length - 1))],
+          ),
+          ipo: g.economy.exchange
+            .flatMap((x) => x.capitalHistory ?? [])
+            .filter((r) => r.week >= g.week - weeks && r.text.startsWith("IPO"))
+            .length,
+        },
         companies,
         seed,
         weeks,
@@ -258,6 +276,7 @@ try {
         advance(g);
         advance(loaded);
         assert.equal(loaded.seed, g.seed);
+        assert.deepEqual(loaded.economy.exchange, g.economy.exchange);
         assert.deepEqual(workforce(loaded), workforce(g));
         assert.deepEqual(loaded.economy.markets, g.economy.markets);
         assert.deepEqual(

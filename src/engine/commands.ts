@@ -1,3 +1,4 @@
+import { guidanceOrder, type GuidanceCommand } from "./disclosure";
 import {
   groupAction,
   revoke,
@@ -217,7 +218,8 @@ function relocate(
   });
 }
 // Project the selected company's roster only on interactive commands.
-export type Command = LocalCommand | StockCommand | GroupCommand;
+export type Command =
+  GuidanceCommand | LocalCommand | StockCommand | GroupCommand;
 function financial(c: Command): c is StockCommand {
   return [
     "acquire",
@@ -233,6 +235,10 @@ function financial(c: Command): c is StockCommand {
   ].includes(c.type);
 }
 export function apply(state: Game, c: Command): Game {
+  if (c.type === "guidance") {
+    const view = directView(state);
+    return guidanceOrder(state, view.controlledId ?? state.companies.length, c);
+  }
   if (c.type === "groupAction") return groupAction(state, c);
   const focus = state.group?.focus;
   if (focus != null && !financial(c)) {

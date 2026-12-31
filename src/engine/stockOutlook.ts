@@ -63,7 +63,9 @@ const map = (f: (k: Metric) => number): FinancialResult => ({
   operating: f("operating"),
   net: f("net"),
 });
-const rounded = (r: FinancialResult) => map((k) => Math.round(r[k]));
+// JSON serializes negative zero as 0. Canonicalize every forecast before storage.
+const whole = (value: number) => (Object.is(value, -0) ? 0 : value);
+const rounded = (r: FinancialResult) => map((k) => whole(Math.round(r[k])));
 export function fiscalPeriod(week: number, founded = -Infinity): FiscalPeriod {
   const first = Math.floor((week - 1) / 52) * 52 + 1;
   return { first: Math.max(first, founded), last: first + 51 };
@@ -151,7 +153,7 @@ export function recordGuidance(
             r.first === row.first
           ),
       ),
-      structuredClone(row),
+      { ...row, result: map((k) => whole(row.result[k])) },
     ],
   };
 }
@@ -176,7 +178,7 @@ function range(rows: FinancialResult[]): ForecastRange {
     median: map((k) => {
       const v = sorted(k),
         i = Math.floor(v.length / 2);
-      return Math.round(v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2);
+      return whole(Math.round(v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2));
     }),
     low: map((k) => sorted(k)[0]),
     high: map((k) => sorted(k).at(-1)!),
@@ -194,6 +196,8 @@ export interface ConsensusInput {
   guidance?: readonly CompanyGuidance[];
   trust?: number; // 0..100, neutral 50
   founded?: number;
+  beforeClose?: boolean;
+  clarity?: number;
   sectorGrowth?: number; // optional public quarterly sales growth signal (ratio)
 }
 // 3..8 virtual analysts with stable bias; no per-investor x per-issuer scan.
@@ -204,6 +208,11 @@ export function estimateConsensus(
   const { week, seed, issuer } = input;
   const actuals = publishedActuals(input.actuals, week);
   const last = actuals.at(-1);
+
+  const quarterLast =
+    (Math.floor((week - Number(!!input.beforeClose)) / 13) + 1) * 13;
+  const fiscal = fiscalPeriod(quarterLast, input.founded);
+  const guidance = guidanceAt(input.guidance ?? [], fiscal, week);
   if (!last) return;
   const sample = actuals.slice(-4);
   const covered = sample.reduce((n, r) => n + r.last - r.first + 1, 0);
@@ -220,8 +229,6 @@ export function estimateConsensus(
       : 0;
   const growth =
     prevSales > 0 ? clamp(recent.sales / prevSales - 1, -0.18, 0.18) : 0;
-  const quarterLast = (Math.floor(week / 13) + 1) * 13;
-  const fiscal = fiscalPeriod(quarterLast, input.founded);
   // Only publish a fiscal estimate if the elapsed portion is actually public.
   const fiscalElapsed = Math.min(fiscal.last, quarterLast - 13);
   const ytd =
@@ -232,18 +239,21 @@ export function estimateConsensus(
           { first: fiscal.first, last: fiscalElapsed },
           week,
         );
-  const guidance = guidanceAt(input.guidance ?? [], fiscal, week);
   const analysts = clamp(Math.round(input.analysts), 3, 8);
+  const quarterFirst = Math.max(quarterLast - 12, fiscal.first);
+  const stub = (quarterLast - quarterFirst + 1) / 13;
+  const dispersion = 1 - 0.2 * clamp(input.clarity ?? 0, 0, 1);
   const quarters: FinancialResult[] = [],
     years: FinancialResult[] = [],
     forwards: FinancialResult[] = [];
   for (let j = 0; j < analysts; j++) {
-    const bias = (stableUnit(seed, issuer, j, 37) - 0.5) * 0.16;
-    const marginBias = (stableUnit(seed, issuer, j, 97) - 0.5) * 0.06;
-    const weight =
-      guidance && ytd
-        ? 0.15 + (0.5 * clamp(input.trust ?? 50, 0, 100)) / 100
-        : 0;
+    const bias = (stableUnit(seed, issuer, j, 37) - 0.5) * 0.16 * dispersion;
+    const marginBias =
+      (stableUnit(seed, issuer, j, 97) - 0.5) * 0.06 * dispersion;
+    const weight = guidance
+      ? (0.15 + (0.5 * clamp(input.trust ?? 50, 0, 100)) / 100) *
+        (ytd ? 1 : 0.5)
+      : 0;
     const parts: FinancialResult[] = [];
     for (let q = 0; q < 4; q++) {
       const end = quarterLast + 13 * q;
@@ -270,19 +280,23 @@ export function estimateConsensus(
           marginBias * expectedSales,
       };
       // Guidance applies only to the same fiscal period and remaining quarters.
-      if (weight && end <= fiscal.last && guidance && ytd) {
-        const remaining = (fiscal.last - quarterLast) / 13 + 1;
+      if (weight && end <= fiscal.last && guidance) {
+        const remaining = (fiscal.last - quarterLast) / 13 + stub;
         const blended = map(
           (k) =>
             projected[k] * (1 - weight) +
-            ((guidance.result[k] - ytd[k]) / remaining) * weight,
+            (ytd
+              ? (guidance.result[k] - ytd[k]) / remaining
+              : (guidance.result[k] * 13) / (fiscal.last - fiscal.first + 1)) *
+              weight,
         );
         blended.sales = Math.max(0, blended.sales);
         parts.push(rounded(blended));
       } else parts.push(rounded(projected));
     }
-    quarters.push(parts[0]);
     forwards.push(sum(parts));
+    if (stub < 1) parts[0] = map((k) => whole(Math.round(parts[0][k] * stub)));
+    quarters.push(parts[0]);
     if (ytd)
       years.push(
         sum([ytd, ...parts.slice(0, (fiscal.last - quarterLast) / 13 + 1)]),
@@ -292,14 +306,14 @@ export function estimateConsensus(
     week,
     analysts,
     quarter: {
-      first: quarterLast - 12,
+      first: quarterFirst,
       last: quarterLast,
       range: range(quarters),
     },
     ...(years.length ? { fiscal: { ...fiscal, range: range(years) } } : {}),
     forward: {
-      first: quarterLast - 12,
-      last: quarterLast + 39,
+      first: quarterFirst,
+      last: quarterFirst + 51,
       range: range(forwards),
     },
   };
@@ -346,7 +360,7 @@ export function reviewGuidance(
       (r) =>
         r.first === period.first &&
         r.last === period.last &&
-        r.published < period.last,
+        r.published <= period.last,
     )
     .slice()
     .sort((a, b) => a.published - b.published);
@@ -420,7 +434,9 @@ export function recordPublicQuarter(
     actuals,
     reviews,
     surprises: surprise ? [...old.surprises, surprise] : old.surprises,
-    consensus: snapshot ? [...old.consensus, snapshot] : old.consensus,
+    consensus: snapshot
+      ? appendConsensus(old.consensus, snapshot)
+      : old.consensus,
   };
 }
 export function predictedValuation(
@@ -433,4 +449,16 @@ export function predictedValuation(
       ? snapshot.forward.range.median.net / outstanding
       : null;
   return { eps, per: eps != null && eps > 0 ? price / eps : null };
+}
+
+export function appendConsensus(
+  history: ConsensusSnapshot[],
+  row: ConsensusSnapshot,
+) {
+  return [
+    ...history.filter(
+      (r) => r.week !== row.week || r.quarter.last !== row.quarter.last,
+    ),
+    row,
+  ];
 }

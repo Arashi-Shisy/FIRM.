@@ -1,4 +1,9 @@
-import { recordPublicQuarter, type StockOutlook } from "./stockOutlook";
+import type { StockOutlook, FinancialResult } from "./stockOutlook";
+import {
+  publishGuidance,
+  publishQuarter,
+  refreshExpectations,
+} from "./disclosure";
 import { indexPosition, reweightStockIndex } from "./stockIndex";
 import { proposals } from "./capitalPolicy";
 import {
@@ -65,7 +70,8 @@ export interface Stock {
     equity: number;
     growth: number;
   };
-  ir?: { week: number; message: string; impact: number };
+  irWeeks?: number[];
+  ir?: { clarity?: number; week: number; message: string; impact: number };
   events: { week: number; text: string }[];
   capitalHistory?: {
     week: number;
@@ -86,7 +92,7 @@ export interface Offer {
 }
 export type StockCommand =
   | Offer
-  | { type: Policy; qty?: number; price?: number }
+  | { type: Policy; qty?: number; price?: number; guidance?: FinancialResult }
   | { type: "buy" | "sell"; target: number; qty: number };
 export const outstanding = (x: Stock) => x.issued - x.treasury;
 export const cutoff = (week: number) => Math.floor((week - 1) / 13) * 13;
@@ -587,6 +593,12 @@ function dealing(g: Game, id: number, c: StockCommand) {
           e.proceeds = qty * price;
         }
         disclose(x, b, cutoff(g.week), true);
+        const last = b.quarters.findLast(
+          (r) => r[A.Count + 1] <= cutoff(g.week),
+        );
+        if (last && last[A.Count] > 0)
+          publishQuarter(g, id, last, g.week, true);
+        if (c.guidance) publishGuidance(g, id, c.guidance);
       }
       x.adjustment = (x.adjustment ?? 0) + qty * price;
       print(g, id, g.week, price, qty);
@@ -815,8 +827,7 @@ export function matchStocks(g: Game, w: number) {
     stocks = e.exchange!;
   if (e.auction?.week === w) return;
   const auction = (e.auction = { week: w, fills: 0 });
-  const halted = new Set<number>(),
-    surprises = new Map<number, number>();
+  const halted = new Set<number>();
   for (const [id, x] of stocks.entries()) {
     if (!x.listed) continue;
     const b = bookOf(g, id);
@@ -826,52 +837,24 @@ export function matchStocks(g: Game, w: number) {
       continue;
     }
     if (w % 13 === 0 && x.report?.week !== w) {
-      const previous = x.report;
       disclose(x, b, w);
       if (x.report?.week === w) {
-        if (previous) {
-          const expected = previous.annual * (1 + previous.growth);
-          surprises.set(
-            id,
-            Math.tanh(
-              (x.report.annual - expected) /
-                Math.max(1, Math.abs(expected), x.price * outstanding(x) * 0.1),
-            ) * 0.06,
-          );
-        }
         const f = e.firms[id];
         const actual = b.quarters.findLast((d) => d[A.Count + 1] === w);
-        if (actual && w > 0) {
-          const { sales, operating, net } = earnings(actual);
-          x.outlook = recordPublicQuarter(
-            x.outlook,
-            {
-              first: actual[A.Count],
-              last: actual[A.Count + 1],
-              published: w,
-              result: { sales, operating, net },
-            },
-            {
-              seed: e.capitalSeed ?? 0,
-              issuer: f ? id : -1, // Home slot moves when NPCs incorporate.
-              analysts:
-                x.price * outstanding(x) >= 100000
-                  ? 8
-                  : x.price * outstanding(x) >= 20000
-                    ? 5
-                    : 3,
-              founded: f ? f.foundedWeek : (g.playerFoundedWeek ?? 1),
-            },
-          );
-        }
+        if (actual && w > 0) publishQuarter(g, id, actual, w);
         if (f)
           x.publicUnits = f.products.map((i) => [i, f.lastSales[i], f.sold[i]]);
         event(x, w, "四半期決算");
       }
     }
+    if (x.ir?.week === w) {
+      (x.irWeeks ??= []).push(w);
+      if (x.outlook && x.report?.week !== w)
+        refreshExpectations(g, id, w, false);
+    }
     bar(x, w);
   }
-  auction.fills = clearMarket(e, w, halted, surprises, (id, price, qty) =>
+  auction.fills = clearMarket(e, w, halted, (id, price, qty) =>
     print(g, id, w, price, qty),
   );
   e.investors.forEach((v, i) => (v.shares = stocks.at(-1)!.funds[i]));

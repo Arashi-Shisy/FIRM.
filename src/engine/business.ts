@@ -1,3 +1,4 @@
+import { npcGuidance } from "./disclosure";
 import { openingOutput } from "./generation";
 import { recordEntry } from "./entry";
 import { reviewSize, type SizeReview } from "./companySize";
@@ -959,6 +960,13 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       contracts.byCompany[c.id],
       c.id,
     ));
+    if (
+      week > 0 &&
+      c.controller === "policy" &&
+      a !== g &&
+      g.economy.exchange?.[c.id]?.listed
+    )
+      npcGuidance(a, c.id, schedule, c.employees);
     if (schedule.sales.size) {
       const required = new Set(schedule.sales.keys());
       function mark(id: number) {

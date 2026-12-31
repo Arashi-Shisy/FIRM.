@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Panel, Table, money, useGame } from "../components/ui";
+import { Hint } from "./Guide";
+import { Modal, Panel, Table, money, useGame } from "../components/ui";
 import {
   actualPeriod,
   fiscalPeriod,
@@ -10,7 +11,7 @@ import {
   type FiscalPeriod,
   type StockOutlook,
 } from "../engine/stockOutlook";
-import { privateGuidanceDraft } from "../engine/forecastDraft";
+import { plannedGuidance } from "../engine/forecastDraft";
 import { owner, outstanding, sharePrice, type Stock } from "../engine/stocks";
 import { gameDate } from "./display";
 
@@ -130,7 +131,12 @@ export function StockOutlookView({
   const publicRows = publishedActuals(ledger?.actuals ?? [], week);
   const snapshots = (ledger?.consensus ?? []).filter((r) => r.week <= week);
   const forecast = snapshots.at(-1);
-  const fiscal = forecast?.fiscal ?? fiscalPeriod(week);
+  const fiscal =
+    forecast?.fiscal ??
+    ledger?.guidance.findLast(
+      (r) => r.published <= week && r.last === fiscalPeriod(week).last,
+    ) ??
+    fiscalPeriod(week);
   const guidance = guidanceAt(ledger?.guidance ?? [], fiscal, week);
   const last = publicRows.at(-1);
   const prior = actualPeriod(
@@ -147,8 +153,30 @@ export function StockOutlookView({
   const reviews = (ledger?.reviews ?? []).filter((r) => r.week <= week);
   const surprises = (ledger?.surprises ?? []).filter((r) => r.week <= week);
   const confidence = reviews.at(-1);
+  const surprise = surprises.at(-1);
+  const revisions =
+    ledger?.guidance.filter(
+      (r) => r.published <= week && r.last === fiscal.last,
+    ) ?? [];
+  const gap =
+    guidance && forecast?.fiscal
+      ? guidance.result.net - forecast.fiscal.range.median.net
+      : undefined;
   return (
     <Panel title="業績予想・市場の期待">
+      <Hint
+        text={
+          (surprise
+            ? "直近決算の純利益は事前予想比" +
+              signed(surprise.difference.net) +
+              "。"
+            : "") +
+          (gap != null
+            ? "通期の会社予想は市場予想比" + signed(gap) + "。"
+            : "") +
+          "増益でも期待を下回れば売られ、赤字でも予想より損失が小さければ買われることがあります。"
+        }
+      />
       <div className="tabs" aria-label="業績予想の表示切替">
         {["予想比較", "予想推移", "決算サプライズ・信頼度"].map((name, i) => (
           <button
@@ -175,7 +203,8 @@ export function StockOutlookView({
             ) : (
               "新規の四半期決算公表後に市場予想を形成します。"
             )}
-            {"　"}会社予想 {guidance ? gameDate(guidance.published) : "未公表"}
+            {"　"}会社予想{revisions.length > 1 ? "（修正）" : ""}{" "}
+            {guidance ? gameDate(guidance.published) : "未公表"}
           </article>
           <Table
             titles="指標 前年実績 当年度累計実績 会社予想 市場予想 市場予想下限〜上限"
@@ -205,7 +234,7 @@ export function StockOutlookView({
             {"　"}予想PER {v.per == null ? "—" : fmt(v.per) + "倍"}
             <br />
             <small>
-              今後52週の市場予想を使用。会社予想とは別の推計です。未公表の実績を補完しません。株価への予想の反映は未接続です。
+              今後52週の市場予想を使用。会社予想とは別の推計です。未公表の実績を補完しません。予想は投資家の注文に反映され、株価は約定で決まります。
             </small>
           </article>
         </>
@@ -225,6 +254,19 @@ export function StockOutlookView({
               </button>
             ))}
           </div>
+          <Table
+            titles="会社発表 区分 公表値 前回差"
+            rows={revisions
+              .map((r, i) => [
+                gameDate(r.published),
+                i ? "修正" : "初回",
+                amount(r.result[metric]),
+                i
+                  ? signed(r.result[metric] - revisions[i - 1].result[metric])
+                  : "—",
+              ])
+              .reverse()}
+          />
           {ledger && (
             <ForecastTrend
               state={ledger}
@@ -309,7 +351,7 @@ export function IRGuidanceDraft() {
     id === g.companies.length
       ? (g.playerFoundedWeek ?? 1)
       : (g.economy.firms[id]?.foundedWeek ?? 1);
-  const sample = privateGuidanceDraft(g.book, g.week, founded);
+  const sample = plannedGuidance(g, founded);
   const official = x?.listed
     ? guidanceAt(x.outlook?.guidance ?? [], sample, g.week)
     : undefined;
@@ -317,6 +359,11 @@ export function IRGuidanceDraft() {
     <GuidanceForm
       key={id + ":" + g.week}
       sample={sample}
+      market={
+        x?.outlook?.consensus.findLast(
+          (r) => r.week <= g.week && r.fiscal?.last === sample.last,
+        )?.fiscal?.range.median
+      }
       official={official?.result}
       listed={!!x?.listed}
     />
@@ -324,18 +371,36 @@ export function IRGuidanceDraft() {
 }
 function GuidanceForm({
   sample,
+  market,
   official,
   listed,
 }: {
-  sample: ReturnType<typeof privateGuidanceDraft>;
+  sample: ReturnType<typeof plannedGuidance>;
+  market?: FinancialResult;
   official?: FinancialResult;
   listed: boolean;
 }) {
   const [draft, setDraft] = useState<Partial<FinancialResult>>(
     sample.expected ?? {},
   );
+  const { g, dispatch } = useGame();
+  const [confirm, setConfirm] = useState(false);
+  const valid =
+    metrics.every(([k]) => Number.isSafeInteger(draft[k])) &&
+    (draft.sales ?? -1) >= 0;
+  const tip = !valid
+    ? "売上高は0以上、利益は赤字も含め、万円単位の整数で入力してください。"
+    : (market
+        ? "純利益は市場予想比" + signed(draft.net! - market.net) + "。"
+        : "市場予想はまだありません。") +
+      (draft.sales! < sample.actual.sales
+        ? "売上高が確定累計を下回っています。"
+        : draft.net! > sample.expected.net
+          ? "試算を上回る利益には、販売増や原価低減の裏付けが必要です。"
+          : "期末直前の大幅修正は信頼度を下げます。計画が変わった時点で見直しましょう。");
   return (
     <Panel title="IR・業績予想（社内試算）">
+      <Hint text={tip} />
       <div className="forecastDraftBody">
         <article>
           {fiscalLabel(sample)}　残り{sample.remaining}週　
@@ -343,11 +408,11 @@ function GuidanceForm({
           <br />
           <small>
             直近{sample.sampleWeeks}
-            週の確定実績から通期を試算します。将来の生産・採用・営業計画による変化は任意で織り込んでください。未公表の社内試算であり、市場に送信されません。
+            週の実績と生産・店舗の販売枠、契約、費用計画から通期を試算します。正式公表までは未公表の社内試算です。
           </small>
         </article>
         <Table
-          titles="指標 累計実績 通期試算 任意試算 会社公表予想"
+          titles="指標 累計実績 通期試算 任意試算 会社公表予想 市場予想"
           rows={metrics.map(([k, name]) => [
             name,
             amount(sample.actual[k]),
@@ -367,15 +432,59 @@ function GuidanceForm({
               }
             />,
             amount(official?.[k]),
+            amount(market?.[k]),
           ])}
         />
         <article>
           <button type="button" onClick={() => setDraft(sample.expected ?? {})}>
             通期試算値に戻す
           </button>
+          {listed && (
+            <button
+              type="button"
+              disabled={!valid}
+              onClick={() => setConfirm(true)}
+            >
+              {official ? "予想修正を確認" : "公表内容を確認"}
+            </button>
+          )}
           <small>
-            金額は万円。公表操作・市場への反映は次の実装で接続します。
+            {!valid
+              ? tip
+              : listed
+                ? "金額は万円。同じ週の再公表はその週の予想を更新します。"
+                : "上場後に正式公表できます。"}
           </small>
+          {confirm && (
+            <Modal
+              size="medium"
+              title={g.name + "　通期予想の" + (official ? "修正" : "公表")}
+              close={() => setConfirm(false)}
+              ok="正式公表する"
+              submit={() => {
+                dispatch({
+                  type: "guidance",
+                  result: draft as FinancialResult,
+                });
+                setConfirm(false);
+              }}
+            >
+              <Hint text={tip} />
+              <p>
+                {fiscalLabel(sample)}
+                　公表後は市場予想と投資家の判断に反映されます。
+              </p>
+              <Table
+                titles="指標 公表済み 今回公表 市場予想"
+                rows={metrics.map(([k, name]) => [
+                  name,
+                  amount(official?.[k]),
+                  amount(draft[k]),
+                  amount(market?.[k]),
+                ])}
+              />
+            </Modal>
+          )}
         </article>
       </div>
     </Panel>

@@ -43,7 +43,7 @@ export interface Economy {
   stockIndex?: StockIndex;
   capitalSeed?: number;
   auction?: { week: number; fills: number };
-  announcement?: { message: string; impact: number };
+  announcement?: { clarity?: number; message: string; impact: number };
   groups: Group[];
   profiles: (ReturnType<typeof profile> & {
     genius?: boolean;

@@ -14,6 +14,8 @@ npm run test:strategies -- --mode=smoke
 
 調達・営業の複数品目、契約と顧客配分、安全在庫は `node --import tsx --test tests/trade-network.test.js tests/trade-assets.test.js tests/markets.test.js` で検証する。割当画面の追加・解除・再表示は `tests/supply.browser.js`、長期の取引継続・管理枠不足は world の `network`、在庫回転は strategies の `turnover` に記録する。
 
+業績予想の重点確認には `node --import tsx --test tests/stock-outlook.test.js tests/guidance.test.js` を使う。
+
 個別テストは実際の変更先に合わせて選択する。[実装索引](CODE_MAP.md) を参照。world の短期は20・500社、seed42、各13週の週次監査と500社の保存復元。strategies の短期は20社、seed42、品目5、13週で4戦略を固定・拡大従来・拡大併用の12条件で確認する。短期検証は長期の市場数・成長・黒字の判定を行わない。
 
 重点検証の例：
@@ -65,7 +67,7 @@ npm run test:world
 npm run test:strategies
 ```
 
-- world：20・300社を各104週、500社を260週、seed42/7/2026、計9条件（1,404週）。全週の従来監査、500社の創業・倒産・参入・撤退・設備・規模・経営方針の発生、最終販売市場数75以上（全3シード）、seed42での圧縮復元後の再現性を維持する。
+- world：20・300社を各104週、500社を260週、seed42/7/2026、計9条件（1,404週）。全週の従来監査、500社の創業・倒産・参入・撤退・設備・規模・経営方針の発生、最終販売市場数75以上（全3シード）、seed42での圧縮復元後の再現性を維持する。復元後の翌週は全銘柄の公表履歴・価格・持株も厳密比較する。各条件の `stocks` に期間中の約定件数、IPO件数、最終売買可能銘柄数、株価（円）の最小・10%・中央値・90%・最大を記録する。
 - strategies：20社・全3シード・2品目・4戦略、固定、拡大従来、拡大併用、52週（計72条件）と500社・seed42・2品目の大口契約52週（計2条件）。従来通り各戦略に黒字かつ存続の条件が存在し、500社大口条件の契約納入・黒字・存続を確認する。倒産後は従来通り試行を終了する。
 - 世界・NPC・会計・生産・取引・株式など共通の経済挙動を変える場合は関連する完全検証を最終版で行う。追加の採用・開発・株価性能検証は対応する `tests/labor.sim.js`、`tests/investment.sim.js`、`tests/stock-prices.sim.js` も必要に応じて `node --import tsx <path>` で実行する。既存の合格基準を変更せず、原因を分析する。
 

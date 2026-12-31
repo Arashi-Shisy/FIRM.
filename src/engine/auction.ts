@@ -10,22 +10,19 @@ export function clearMarket(
   e: Economy,
   w: number,
   halted: Set<number>,
-  surprises: Map<number, number>,
   settle: (id: number, price: number, qty: number) => void,
 ) {
   const stocks = e.exchange!;
   let fills = 0;
   const market = investorMarket(stocks, e.investors.length, w, halted);
-  for (const [id, s] of market.quotes) {
-    const x = stocks[id];
-    const news =
-      (surprises.get(id) ?? 0) + (x.ir?.week === w ? x.ir.impact * 0.01 : 0);
+  for (const s of market.quotes.values()) {
+    const news = (s.news ?? 0) * 0.06;
     const shift =
       news +
       (e.demand - 100) / 1200 +
       (20 - e.rate) / 500 +
       Math.min(0.02, s.yield / 10) +
-      s.value * 0.08;
+      s.value * (0.08 - Math.abs(news));
     s.repricing =
       stockOrderTarget(s.price, s.price * (1 + shift)) / s.price - 1;
   }

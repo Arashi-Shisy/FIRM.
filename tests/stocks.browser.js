@@ -11,6 +11,12 @@ for (let i = 0; i < 5; i++) g = apply(g, { type: "hire", id: i });
 g.book = openBook(1000, 0, 0, 0, 500);
 post(g.book, A.Cash, A.Sales, 500);
 for (let i = 0; i < 13; i++) advance(g);
+// A listed legacy issuer has a public report but no saved forecasts.
+const legacy = g.economy.exchange.findIndex((x, i) => i > 0 && x.listed);
+assert.ok(legacy > 0);
+delete g.economy.exchange[legacy].outlook;
+g.economy.exchange[0].irWeeks = [10, 12];
+g.economy.exchange[0].ir = { week: 12, message: "設備投資 260万円", impact: 1 };
 const built = process.env.BUILT === "1";
 const server = built
   ? await preview({
@@ -119,6 +125,12 @@ try {
     .waitFor();
   await click("株式市場");
   await click("上場銘柄");
+  await click(g.companies[legacy].name);
+  await click("銘柄分析");
+  await click("業績予想");
+  await p.getByText(/新規の四半期決算公表後/).waitFor();
+  await click("株式市場");
+  await click("上場銘柄");
   await click(g.companies[0].name);
   await click("銘柄分析");
   // Verify the current shared period selector by changing from a quarter to a year.
@@ -131,6 +143,10 @@ try {
     "true",
   );
   await p.locator(".candles svg").waitFor();
+  assert.equal(
+    (await p.locator(".candles svg").textContent()).match(/IR発信/g)?.length,
+    2,
+  );
   await click("業績予想");
   await p.getByText(/市場予想更新.*分析/).waitFor();
   await p
@@ -192,6 +208,44 @@ try {
     await p.getByLabel("売上高 任意試算（万円）").inputValue(),
     "9000",
   );
+  const net = p.getByLabel("純利益 任意試算（万円）");
+  await net.fill("-321");
+  await click("公表内容を確認");
+  assert.match(await p.locator("dialog[open]").innerText(), /321/);
+  await p.keyboard.press("Escape");
+  await click("公表内容を確認");
+  await click("正式公表する");
+  await click("次週へ");
+  await p
+    .getByText(/第 16 週/)
+    .first()
+    .waitFor();
+  await click("財務・銀行");
+  await click("開発・広報");
+  await click("IR・業績予想");
+  await net.fill("432");
+  await click("予想修正を確認");
+  await click("正式公表する");
+  await p
+    .locator(".forecastDraftBody td")
+    .filter({ hasText: /432/ })
+    .first()
+    .waitFor();
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  await click("次週へ");
+  await p
+    .getByText(/第 17 週/)
+    .first()
+    .waitFor();
+  await click("企業・IPO");
+  await click("資本政策");
+  await click("自社株を分析");
+  await click("株価推移");
+  assert.match(await p.locator(".candles svg").textContent(), /業績予想公表/);
+  assert.match(await p.locator(".candles svg").textContent(), /業績予想修正/);
+  assert.match(await p.locator(".candles svg").textContent(), /四半期決算/);
+  await click("業績予想");
+  await p.getByText(/432/).first().waitFor();
   await click("ニュース");
   await click("重要のみ");
   await p.locator(".headline").filter({ hasText: "株式を新規上場" }).waitFor();

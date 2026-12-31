@@ -1,3 +1,4 @@
+import { plannedGuidance } from "../engine/forecastDraft";
 import { StockOutlookView } from "./StockOutlookView";
 import { Hint } from "./Guide";
 import { cashPlan } from "../engine/accounting";
@@ -63,9 +64,19 @@ export function Order({
     action === "ipo" ? ipoReference(g, id) : Math.round(x.price);
   const [qty, set] = useState(ratio ? 2 : action === "ipo" ? 5 : 1),
     [price, bid] = useState(reference);
+  const [include, setInclude] = useState(false);
+  const projection =
+    action === "ipo"
+      ? plannedGuidance(g, g.playerFoundedWeek ?? 1).expected
+      : undefined;
   const cmd: StockCommand = trade
     ? { type: action, target, qty }
-    : { type: action, qty, ...(issue ? { price } : {}) };
+    : {
+        type: action,
+        qty,
+        ...(issue ? { price } : {}),
+        ...(include && projection ? { guidance: projection } : {}),
+      };
   function preview(state: Game) {
     const y = state.economy.exchange![id],
       n = outstanding(y),
@@ -179,6 +190,18 @@ export function Order({
           </small>
         </label>
       )}
+      {projection && (
+        <label>
+          <input
+            type="checkbox"
+            checked={include}
+            onChange={(e) => setInclude(e.target.checked)}
+          />
+          上場と同時に通期試算を公表（売上高 {money(projection.sales)}、営業利益{" "}
+          {money(projection.operating)}、純利益 {money(projection.net)}
+          ）。編集する場合は上場後に開発・広報から公表できます。
+        </label>
+      )}
       {ratio && (
         <p>
           {action === "split" ? "1株 → " + qty + "株" : qty + "株 → 1株"}
@@ -271,11 +294,14 @@ export function Candles({ x }: { x: Stock }) {
       week: r.published,
       text: "四半期決算",
     })),
-    ...(x.outlook?.guidance ?? []).map((r) => ({
+    ...(x.outlook?.guidance ?? []).map((r, i, rows) => ({
       week: r.published,
-      text: "業績予想・修正",
+      text: i && rows[i - 1].last === r.last ? "業績予想修正" : "業績予想公表",
     })),
-    ...(x.ir ? [{ week: x.ir.week, text: "IR発信" }] : []),
+    ...(x.irWeeks ?? (x.ir ? [x.ir.week] : [])).map((week) => ({
+      week,
+      text: "IR発信",
+    })),
   ].filter((r) => r.week <= g.week);
   const marker = (end: number) =>
     events.filter((r) => r.week <= end && r.week > end - span);

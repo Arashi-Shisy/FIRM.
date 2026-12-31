@@ -290,6 +290,7 @@ export interface PublicStockSignal {
   risk: number;
   announced: boolean;
   repricing?: number;
+  news?: number;
 }
 export function publicStockSignal(
   x: Stock,
@@ -301,7 +302,53 @@ export function publicStockSignal(
   const report = x.report && x.report.week <= week ? x.report : undefined;
   const bps = report ? (report.equity + (x.adjustment ?? 0)) / n : 0;
   const eps = report ? report.annual / n : 0;
-  const fair = report ? fairStockPrice(bps, eps, report.growth) : x.price;
+
+  const o = x.outlook,
+    snapshot = o?.consensus.findLast(
+      (r) => r.week <= week && r.forward.last >= week,
+    );
+  const range = snapshot?.forward.range,
+    expected = range?.median;
+  const trust = (o?.reviews.findLast((r) => r.week <= week)?.score ?? 50) / 100;
+  const scale = expected
+    ? Math.max(1, Math.abs(expected.net), expected.sales * 0.05)
+    : 1;
+  const uncertainty = range
+    ? clamp((range.high.net - range.low.net) / scale, 0, 2) / 2
+    : 0;
+  const weight = (0.25 + trust * 0.4) * (1 - uncertainty * 0.65);
+  const growth = report?.growth ?? 0;
+  const trend =
+    expected && !report
+      ? weight * clamp(expected.net / Math.max(1, expected.sales), -0.5, 0.5)
+      : expected && report?.sales
+        ? growth +
+          weight *
+            (clamp(expected.sales / (4 * report.sales) - 1, -0.5, 0.5) - growth)
+        : growth;
+  const fair = report
+    ? fairStockPrice(
+        bps,
+        eps,
+        trend,
+        expected ? { eps: expected.net / n, weight } : undefined,
+      )
+    : x.price;
+  const latest = o?.surprises.at(-1);
+  const surprise = latest?.week === week ? latest : undefined;
+  // Compare like horizons. On earnings dates the surprise alone drives the event.
+  const prior =
+    snapshot?.week === week && !surprise
+      ? o?.consensus.findLast(
+          (r) => r.week < week && r.forward.last === snapshot.forward.last,
+        )
+      : undefined;
+  const news =
+    surprise?.signal ??
+    (prior && expected
+      ? Math.tanh((expected.net - prior.forward.range.median.net) / scale)
+      : 0);
+
   const earlier = x.bars.filter((b) => b.week <= week - 4).at(-1)?.close;
   const momentum =
     earlier && earlier > 0 ? clamp(x.price / earlier - 1, -0.5, 0.5) : 0;
@@ -314,12 +361,14 @@ export function publicStockSignal(
     price: x.price,
     fair,
     value: clamp(fair / x.price - 1, -0.75, 1),
-    growth: clamp(report?.growth ?? 0, -0.5, 0.5),
+    growth: clamp(trend, -0.5, 0.5),
+    news,
     yield: clamp(payout / x.price, 0, 0.25),
     momentum,
     risk: clamp(
       (report ? Number(bps <= 0) * 0.5 + (eps < 0 ? 0.25 : 0) : 0.35) +
-        Math.abs(momentum) * 0.5,
+        Math.abs(momentum) * 0.5 +
+        uncertainty * 0.15,
       0,
       1,
     ),
