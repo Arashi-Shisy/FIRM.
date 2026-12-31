@@ -290,3 +290,68 @@ test("卸売在庫が多いメーカーは直営の採算が合う場合だけ�
     assert.equal(m.targets[id].action === "拡大", cost === 5);
   }
 });
+
+import { hiringGoal } from "../src/engine/recruitment.ts";
+import { invalidateIndex } from "../src/engine/indexes.ts";
+import { openingsByLoss } from "../src/engine/workforce.ts";
+test("中途目標は欠員・採用能力・給与余力で制限し、契約履行の欠員を優先", () => {
+  assert.equal(hiringGoal(5, 60, 500, 10, 10), 3);
+  assert.equal(hiringGoal(5, 60, 200, 10, 10), 2);
+  assert.equal(hiringGoal(5, 60, 99, 10, 10), 0);
+  const { g, c, s, id } = setup("factory");
+  const pending = [
+    { role: 4, vacancy: { role: 4 }, ids: [] },
+    { role: 2, inbound: id, ids: [] },
+  ];
+  g.economy.contracts.push({
+    status: "active",
+    seller: c.id,
+    buyer: 1,
+    item: id,
+    sku: id,
+    count: 100,
+    price: 20,
+  });
+  const copy = structuredClone(g);
+  assert.equal(openingsByLoss(copy, c.id, pending)[0].role, 2);
+  invalidateIndex(s);
+  s.units.push(...pending);
+  redeploy(c, [c.employees[2]]);
+  assert.equal(pending[1].ids.length, 1);
+});
+
+import { updateStaffing } from "../src/engine/workforce.ts";
+test("新卒募集を維持し別担当で複数欠員を中途募集。資金不足なら着手しない", () => {
+  const { g, s, c } = setup("factory");
+  const staff = c.employees.filter(
+    (i) => g.economy.profiles[i].executive == null,
+  );
+  const graduate = recruitment(g, 1, 1, 1, 8);
+  const recruiter = staff.pop();
+  for (const i of staff) g.people[i].skills[4] = 80;
+  s.units.splice(
+    0,
+    s.units.length,
+    { name: "採用戦略室", role: 4, ids: [recruiter], task: graduate },
+    { role: 1, ids: staff, task: { role: 1, item: 0 } },
+    ...Array.from({ length: 3 }, () => ({ role: 6, inbound: 1, ids: [] })),
+  );
+  g.week = 29;
+  updateStaffing(c, false);
+  const low = structuredClone(g);
+  low.economy.firms[0].book.balance[A.Cash] = 0;
+  recruitingRound(low);
+  assert.equal(
+    low.economy.firms[0].business.units.filter((u) => u.role === 4).length,
+    1,
+  );
+  recruitingRound(g);
+  const hr = s.units.filter((u) => u.role === 4);
+  assert.equal(hr.length, 2);
+  assert.equal(hr[0].task.campaign.mode, 1);
+  assert.equal(hr[1].task.campaign.mode, 0);
+  assert.equal(hr[1].task.campaign.goal, 3);
+  assert.notEqual(hr[0].ids[0], hr[1].ids[0]);
+  recruitingRound(g);
+  assert.equal(s.units.filter((u) => u.role === 4).length, 2);
+});

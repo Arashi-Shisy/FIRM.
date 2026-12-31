@@ -148,6 +148,8 @@ test("契約は商談後に成立し、実在庫だけを先に掛売・決済�
 });
 test("仕入商談の対案・承諾・約定分の継続購入と同一商談の重複防止", () => {
   let g = contract(true, 999);
+  // Isolate the counteroffer from the new discretionary remainder.
+  g.units[0].task.priceLimit = 1;
   const old = mine(g);
   const other = team(g, 6);
   assert.throws(

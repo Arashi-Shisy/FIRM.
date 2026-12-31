@@ -30,7 +30,13 @@ function desk(g, options = {}, contract = false) {
       buy: true,
       ...options,
     },
-    terms: contract ? { price: 3, term: 13 } : undefined,
+    terms: contract
+      ? {
+          price: 3,
+          term: 13,
+          ...(typeof contract === "number" ? { count: contract } : {}),
+        }
+      : undefined,
   });
 }
 function stop(g, id) {
@@ -572,4 +578,203 @@ test("取引先の配置と数量推計を分離し、欠員・契約専任・�
   const buyer = offers(g, 0, false)[0];
   assert.equal(buyer.staffing.role, 6);
   assert.match(staffingRecord(buyer.staffing), /先方調達/);
+});
+
+import { clearMarkets, materialFlows } from "../src/engine/exchange.ts";
+import { indexFor } from "../src/engine/indexes.ts";
+test("総目標100を維持し、約定60と残り40または未達込み50を同じ枠で調達", () => {
+  for (const delivered of [60, 50]) {
+    const g = desk(restore(initial), { count: 100, credit: true }, 60);
+    const d = pending(g);
+    stop(g, primary);
+    const f = g.economy.firms[primary];
+    Object.assign(f.business.inventory[0], {
+      qty: delivered,
+      cost: 2,
+      value: 2,
+      book: 2 * delivered,
+    });
+    f.book.balance[A.Inventory] += 2 * delivered;
+    f.book.balance[A.Cash] -= 2 * delivered;
+    const forecast = cashPlan(g);
+    assert.equal(forecast.creditOut, 180);
+    assert.ok(forecast.spotCreditOut > 0);
+    assert.equal(d.count, 60);
+    advance(g);
+    const u = g.units[0];
+    assert.equal(u.task.count, 100);
+    assert.equal(d.last, delivered);
+    assert.equal(d.history[0].missing, 60 - delivered);
+    assert.equal(
+      u.trades.filter((x) => !x.contract).reduce((n, r) => n + r.count, 0),
+      100 - delivered,
+    );
+    assert.equal(u.managed, 3);
+    assert.equal(g.items[0].qty, 100);
+    assert.equal(
+      -g.book.balance[A.Payable],
+      u.trades.reduce((n, r) => n + r.amount, 0),
+    );
+  }
+  assert.throws(() => desk(restore(initial), { count: 50 }, 60), /総目標/);
+});
+test("対案受諾と更新で総目標を維持し契約の重複と上限超過を防ぐ", () => {
+  let g = desk(restore(initial), { count: 100 }, 60);
+  const d = g.economy.contracts.at(-1);
+  d.status = "counter";
+  d.count = 45;
+  g = apply(g, { type: "respond", action: "accept", id: d.id });
+  assert.equal(g.units[0].task.count, 100);
+  g.economy.contracts.at(-1).status = "expired";
+  assert.throws(
+    () => apply(g, { type: "respond", action: "renew", id: d.id, count: 101 }),
+    /総目標/,
+  );
+  g = apply(g, { type: "respond", action: "renew", id: d.id, count: 70 });
+  assert.equal(g.units[0].task.count, 100);
+  assert.equal(g.economy.contracts.at(-1).count, 70);
+  assert.equal(
+    g.economy.contracts.filter(
+      (x) => x.status === "talk" && x.owner === g.controlledId,
+    ).length,
+    1,
+  );
+});
+test("素材の生産後スナップショットで社内使用・契約・転売分を重複させない", () => {
+  const g = restore(initial);
+  const create = (name, qty, role, need, own, sell, buy, resale = false) => {
+    const a = {
+      ...g,
+      name,
+      items: [{ ...g.items[0], qty }],
+      units: [{ role, inbound: 0, ids: [0] }],
+    };
+    return {
+      state: a,
+      plan: {
+        needs: new Map([[0, need]]),
+        sales: new Map([[0, sell]]),
+        buys: new Map([[0, buy]]),
+        internal: new Map([[0, own]]),
+        resale: new Map(resale ? [[0, need]] : []),
+      },
+    };
+  };
+  const seller = create("供給", 120, 2, 20, 20, 60, 0),
+    middle = create("卸", 0, 2, 60, 0, 60, 60, true),
+    buyer = create("需要", 10, 6, 110, 110, 0, 60);
+  const frame = materialFlows(g, [seller, middle, buyer], () => 0);
+  frame.capture(2);
+  const flow = frame.flows.get(0);
+  assert.deepEqual(
+    [flow.demand, flow.contractDemand, flow.contractSupply, flow.spotSupply],
+    [100, 60, 60, 40],
+  );
+  middle.state.items[0].qty = 60;
+  assert.equal(flow.spotSupply, 40);
+  g.economy.trades = [
+    { from: "供給", to: "卸", item: 0, qty: 60, amount: 120, week: g.week },
+    { from: "卸", to: "需要", item: 0, qty: 60, amount: 180, week: g.week },
+  ];
+  clearMarkets(g, g.week, [], frame);
+  assert.deepEqual(g.economy.markets[0].material, {
+    contractDemand: 60,
+    contractSupply: 60,
+    spotSupply: 40,
+    traded: 120,
+    fulfilled: 60,
+    unmet: 40,
+  });
+});
+test("予定BOMは事業機会にのみ加算、成約・在庫・契約数量は変えない", () => {
+  const g = restore(initial);
+  const m = g.economy.markets[5];
+  m.demand = 100;
+  m.supply = 0;
+  const before = indexFor(g).opportunity[0];
+  (g.economy.firms[0].business.management ??= {
+    specialty: "製造",
+    events: [],
+  }).project = { market: 5, name: "新規" };
+  invalidateIndex(g);
+  const copy = structuredClone(g);
+  assert.ok(indexFor(g).opportunity[0] > before);
+  assert.deepEqual(g, copy);
+});
+
+test("売り手の目標100個。約定60個と同一社のスポット40個に双方が計3ptを使う", () => {
+  const company = offers(initial, 5, false)[0].company;
+  const g = desk(
+    restore(initial),
+    { buy: false, company, item: 5, count: 100, backups: [] },
+    60,
+  );
+  const d = pending(g);
+  d.price = 15;
+  playerPost(g, A.Inventory, A.Cash, 500);
+  Object.assign(g.items[5], { qty: 100, book: 500, cost: 5, value: 5 });
+  const b = g.economy.firms[company].business;
+  const ids = b.units.flatMap((u) => u.ids);
+  const purchasing = {
+    role: 6,
+    ids: [ids.pop()],
+    task: {
+      role: 6,
+      buy: true,
+      item: 5,
+      company: g.controlledId,
+      review: 99,
+      count: 100,
+    },
+  };
+  b.units = [
+    purchasing,
+    ...ids.slice(0, 10).map((id) => {
+      g.people[id].skills[3] = 84;
+      g.economy.profiles[id].experience = 0;
+      return {
+        role: 3,
+        ids: [id],
+        task: { role: 3, list: [5], rate: 120, name: "店" + id },
+      };
+    }),
+  ];
+  const buyer = firmState(g, company);
+  for (let i = 0; i < 10; i++) install(buyer, retail);
+  advance(g);
+  const sales = g.economy.trades.filter(
+    (t) => t.from === g.name && t.week === g.week - 1,
+  );
+  assert.deepEqual(
+    sales.map((t) => [t.contractId, t.qty]),
+    [
+      [d.id, 60],
+      [undefined, 40],
+    ],
+  );
+  assert.equal(g.items[5].qty, 0);
+  assert.deepEqual([purchasing.managed, g.units[0].managed], [3, 3]);
+  assert.equal(d.amount, 900);
+  assert.equal(
+    g.history.at(-1).sales,
+    sales.reduce((n, t) => n + t.amount, 0),
+  );
+  assert.equal(
+    g.book.balance.reduce((n, v) => n + v, 0),
+    0,
+  );
+});
+test("NPCが自発的に販路を開拓し、実績を基に売り手から商談する", () => {
+  const g = world("検証", 2026, "test", { companies: 20 });
+  for (let i = 0; i < 104; i++) advance(g);
+  const sellers = g.economy.contracts.filter(
+    (d) => d.owner === d.seller && d.delivered > 0,
+  );
+  assert.ok(sellers.length > 0);
+  assert.ok(sellers.every((d) => d.delivered <= d.due && d.count > 0));
+  assert.ok(
+    g.economy.firms.some((f) =>
+      f.business.units.some((u) => u.inbound != null && u.task?.role === 2),
+    ),
+  );
 });

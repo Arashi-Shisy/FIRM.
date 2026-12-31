@@ -161,6 +161,7 @@ export function investmentTip(g: Game, key: string) {
   );
 }
 type Draft = {
+  contractCount?: number;
   index: number;
   task: Extract<Task, { role: 0 | 1 | 2 | 6 }>;
   install?: "small" | "large" | "";
@@ -331,12 +332,16 @@ export function assignmentTip(
   if (role === 2 || role === 6) {
     if (!price || !n)
       return "見積もりと希望数量を確認するまで契約は見送りましょう。";
-    let current = `提示${price}万円×週${qty}個×${term || 1}週で${fmt(price * qty * (term || 1))}万円。`;
+    const agreed = term ? (draft?.contractCount ?? qty) : 0;
+    const quoted = term ? agreed : qty;
+    let current = `提示${price}万円×週${quoted}個×${term || 1}週で${fmt(price * quoted * (term || 1))}万円。`;
+    if (term)
+      current += `総目標${qty}個のうち契約${agreed}個、スポット${Math.max(0, qty - agreed)}個/週。未履行分も補完対象です。スポットの収支は未確定です。`;
     const ability = unit ? skill(state, unit) : 60;
     const allowance = unit && !unit.ids.length ? 0 : qty;
     const points = tradePoints(ability);
     const load =
-      (term ? 1 : 2) +
+      (term ? 1 + Number(agreed < qty) * 2 : 2) +
       2 *
         (draft && isTrade(draft.task) ? (draft.task.backups?.length ?? 0) : 0);
     current += `前週使用${unit?.managed ?? 0}pt、管理枠は週${points}pt、全候補利用時${load}pt（商談時3pt）。${load > points ? "補完先の優先順を確認しましょう。" : ""}`;

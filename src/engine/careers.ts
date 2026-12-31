@@ -1,4 +1,4 @@
-import { recruiting } from "./workforce";
+import { openingsByLoss, recruiting } from "./workforce";
 import { isTrade } from "./types";
 import { fame } from "./publicity";
 import { A } from "./accounting";
@@ -312,8 +312,8 @@ export function careers(g: Game) {
     const company = (vacancy + offset) % e.firms.length,
       f = e.firms[company];
     if (company === g.controlledId || f.book.failed != null) continue;
-    const opening = f.business!.units.find(
-      (u) => u.vacancy || (u.inbound != null && !u.ids.length),
+    const opening = openingsByLoss(g, company, f.business!.units).find(
+      (u) => !recruiting(f.business!.units, u.role),
     );
     if (
       !opening ||

@@ -26,7 +26,7 @@ function revisionDraft(g: Game, d: Contract) {
     (u) => isTrade(u.task) && u.task.contractId === d.id,
   );
   const task = g.units[index]?.task;
-  if (isTrade(task)) return { index, task: { ...task, count: d.count } };
+  if (isTrade(task)) return { index, task, contractCount: d.count };
 }
 export function InvestmentChoice({
   name,
@@ -404,7 +404,7 @@ export function Contracts() {
           search={(d) =>
             g.companies[partner(d)].name + product(d) + labels[d.status]
           }
-          titles="取引先 品目 進捗 対応 単価(万円) 個/週 決済 残期間・満了 履行率 取引額(万円) 自社売上/粗利(万円) 未達理由・数量"
+          titles="取引先 品目 進捗 対応 単価(万円) 総目標/契約/直近スポット(個/週) 決済 残期間・満了 履行率 取引額(万円) 自社売上/粗利(万円) 未達理由・数量"
           row={(d) => {
             const action = (action: "close" | "accept" | "renew") => {
               try {
@@ -440,7 +440,12 @@ export function Contracts() {
                 ) && <button onClick={() => action("close")}>終了</button>}
               </>,
               d.price,
-              d.count,
+              (() => {
+                const link = revisionDraft(g, d);
+                return link
+                  ? `${link.task.count} / ${d.count} / ${g.units[link.index].trades?.reduce((n, r) => n + (r.contract ? 0 : r.count), 0) ?? 0}`
+                  : `— / ${d.count} / —`;
+              })(),
               d.credit ? "翌週" : "即時",
               d.end
                 ? Math.max(0, d.end - g.week + 1) + "週 / 第" + d.end + "週"
@@ -505,8 +510,8 @@ export function Contracts() {
               text={assignmentTip(
                 g,
                 draft.seller === mine ? draft.sku : draft.item,
-                2,
-                draft.count,
+                draft.buyer === mine ? 6 : 2,
+                revisionDraft(g, draft)?.task.count ?? draft.count,
                 draft.price,
                 draft.term,
                 draft.buyer === mine,
@@ -514,7 +519,7 @@ export function Contracts() {
                 0,
                 0,
                 undefined,
-                draft.buyer === mine ? revisionDraft(g, draft) : undefined,
+                revisionDraft(g, draft),
               )}
             />
           )}
@@ -530,12 +535,12 @@ export function Contracts() {
             />
           </label>
           <label>
-            週次数量
+            契約数量（総目標 {revisionDraft(g, edit)?.task.count}個/週）
             <input
               name="count"
               type="number"
               min="1"
-              max="999"
+              max={revisionDraft(g, edit)?.task.count ?? 999}
               required
               defaultValue={edit.count}
               onChange={(e) => revise({ ...draft!, count: +e.target.value })}

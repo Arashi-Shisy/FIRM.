@@ -47,9 +47,13 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
   const attempted = new Set<string>();
   for (const u of units) {
     const t = u.task;
-    // Under the full-contract baseline there is no backup shortfall to fill.
-    // Unsettled/active contract desks are not independent spot assignments.
-    if (t?.role !== 6 || !t.buy || t.contractId || !u.ids.length) continue;
+    if (t?.role !== 6 || !t.buy || !u.ids.length) continue;
+    const deal = t.contractId
+      ? g.economy.contracts.find((d) => d.id === t.contractId)
+      : undefined;
+    if (t.contractId && deal?.status !== "active" && deal?.status !== "pending")
+      continue;
+    if (t.count === (deal?.count ?? 0)) continue;
     const id = t.item;
     if (remaining.get(id) == null) {
       remaining.set(
@@ -63,10 +67,13 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
         ),
       );
     }
-    let left = Math.min(t.count, remaining.get(id)!);
+    let left = Math.min(t.count - (deal?.count ?? 0), remaining.get(id)!);
     if (left <= 0) continue;
-    let points = tradePoints(skill(scope, u));
-    for (const company of [t.company, ...(t.backups ?? [])].slice(0, 3)) {
+    let points =
+      tradePoints(skill(scope, u)) - (deal ? loadPoints.contract : 0);
+    for (const company of deal
+      ? [...(t.backups ?? []), t.company]
+      : [t.company, ...(t.backups ?? [])]) {
       if (!left || points < loadPoints.spot) break;
       if (
         company === (g.controlledId ?? g.companies.length) ||

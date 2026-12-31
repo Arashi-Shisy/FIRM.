@@ -5,7 +5,7 @@ import { A } from "../src/engine/accounting.ts";
 import { holdings } from "../src/engine/facilities.ts";
 
 import { materials } from "../src/engine/catalog.ts";
-function simulate(initial, mode, volume, market) {
+function simulate(initial, mode, volume, market, mixed = false) {
   let g = restore(initial);
   const bulk = g.companies.length === 500;
   const start = g.cash,
@@ -53,16 +53,22 @@ function simulate(initial, mode, volume, market) {
         buy,
         company: q.company,
         backups,
-        count: buy ? committed : limit,
+        count: buy && !mixed ? committed : limit,
         credit: true,
       },
       buy
-        ? { price: q.price + 1, term: 52 }
+        ? { price: q.price + 1, count: committed, term: 52 }
         : bulk
           ? { price: q.price - 1, term: 52 }
-          : undefined,
+          : mixed && q.capacity
+            ? {
+                price: Math.max(1, q.price - 1),
+                count: Math.min(q.capacity, committed),
+                term: 52,
+              }
+            : undefined,
     );
-    if (buy && limit > committed)
+    if (!mixed && buy && limit > committed)
       team(6, {
         item,
         buy,
@@ -209,11 +215,18 @@ for (const seed of [42, 7, 2026]) {
               ? 16
               : Math.max(7, Math.min(16, outlet))
           : 7;
+        // Keep the original split-desk expansion as a control for the same seed and volume.
+        if (scale) {
+          const control = simulate(initial, mode, volume, market);
+          console.log(
+            JSON.stringify({ seed, scale, volume, control: true, ...control }),
+          );
+        }
         const row = {
           seed,
           scale,
           volume,
-          ...simulate(initial, mode, volume, market),
+          ...simulate(initial, mode, volume, market, scale),
         };
         results.push(row);
         console.log(JSON.stringify(row));

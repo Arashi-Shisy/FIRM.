@@ -16,7 +16,7 @@ import {
 } from "./facilities";
 import { indexFor } from "./indexes";
 import { finished } from "./publicity";
-import { isTrade, type Unit, type Task } from "./types";
+import { isTrade, type Unit, type Game, type Task } from "./types";
 
 export interface Workforce {
   observations?: { week: number; lines: Record<number, Activity> }[];
@@ -181,6 +181,47 @@ export function recruiting(units: Unit[], role: number) {
 }
 export const vacant = (u: Unit) =>
   !u.ids.length && (!!u.vacancy || u.inbound != null);
+export function vacancyLoss(g: Game, company: number, u: Unit) {
+  const b = g.economy.firms[company].business!,
+    t = u.vacancy;
+  const sku = t?.role === 3 ? t.list[0] : (t?.item ?? u.inbound);
+  if (sku == null) return 0;
+  const p = b.inventory[sku] ?? g.items[sku],
+    lookup = indexFor(g);
+  const id = p?.own ? lookup.categories.get(p.category!)! : sku;
+  const row = b.management?.observations?.at(-1)?.lines[id];
+  const due = lookup.contracts[company].reduce(
+    (sum, d) =>
+      sum +
+      (d.item === id ||
+      (u.role === 6 &&
+        d.seller === company &&
+        materials(b.inventory[d.sku] ?? g.items[d.item]).some(
+          (m) => m.id === id,
+        ))
+        ? d.count * d.price
+        : 0),
+    0,
+  );
+  const lost =
+    u.role === 6
+      ? Math.max(0, (row?.need ?? 0) - (row?.bought ?? 0))
+      : u.role === 2
+        ? row?.stock
+        : u.role === 1
+          ? row?.capacity
+          : row?.sold;
+  return due + (lost ?? 1) * (g.economy.markets[id]?.average ?? 1);
+}
+export function openingsByLoss(g: Game, id: number, units: Unit[]) {
+  const jobs = units.filter(vacant);
+  return jobs.length < 2
+    ? jobs
+    : jobs
+        .map((u) => ({ u, loss: vacancyLoss(g, id, u) }))
+        .sort((a, b) => b.loss - a.loss)
+        .map((x) => x.u);
+}
 function unassigned(c: Company) {
   const g = c.state,
     busy = new Set(g.units.flatMap((u) => u.ids));
@@ -191,8 +232,7 @@ function unassigned(c: Company) {
 }
 export function redeploy(c: Company, free = unassigned(c)) {
   const g = c.state;
-  for (const u of g.units) {
-    if (!vacant(u)) continue;
+  for (const u of openingsByLoss(g, c.id, g.units)) {
     if (!free.length) {
       const donor = g.units.find((v) => v.ids.length > 1 && v.role !== 0);
       if (!donor) break;
@@ -229,6 +269,37 @@ export function staffPlan(c: Company, tight: boolean) {
     if (u.task?.role === 5 && finished(u.task) && tight) u.task = null;
     if (u.task?.role === 0 && u.task.done && tight && !m.project) u.task = null;
     if (!u.task && !u.vacancy && u.inbound == null) u.ids = [];
+  }
+  if (g.units.some(vacant)) {
+    // Redeploy genuinely idle staff before commissioning another search.
+    const rows = m.observations ?? [];
+    for (const u of g.units) {
+      if (u.task?.role === 5 && finished(u.task)) {
+        u.task = null;
+        u.ids = [];
+      }
+      if (u.inbound == null || !u.ids.length || u.task || rows.length < 13)
+        continue;
+      const id = u.inbound;
+      if (indexFor(g).contracts[c.id].some((d) => d.item === id)) continue;
+      if (
+        !g.units.some(
+          (v) =>
+            v !== u && v.role === u.role && v.ids.length && v.inbound === id,
+        )
+      )
+        continue;
+      if (
+        rows.every(
+          (r) =>
+            (u.role === 2 ? r.lines[id]?.clients : r.lines[id]?.suppliers) ===
+            0,
+        )
+      ) {
+        delete u.inbound;
+        u.ids = [];
+      }
+    }
   }
   redeploy(c);
   const idle: Record<number, number> = {};
@@ -304,6 +375,8 @@ export function quarterly(
   const rows = m.observations ?? [],
     wage = g.economy.wage;
   if (rows.length < 8) return;
+  // Expand the workforce in steps. Existing vacancies and missed commitments come first.
+  const canStaff = () => !g.units.some(vacant);
   const targets: NonNullable<Workforce["targets"]> = {};
   let spare = availableCash(c, reserve);
   const assets = holdings(g.book);
@@ -400,6 +473,7 @@ export function quarterly(
       x.own &&
       lines.length &&
       !shops.length &&
+      canStaff() &&
       !pending.length &&
       sales.length &&
       weeks.filter((w) => w.stock >= 3 && w.sold < w.stock).length >= 7 &&
@@ -549,6 +623,7 @@ export function quarterly(
     }
     if (
       pending.length ||
+      (!canStaff() && !sum.missed) ||
       spare < 100 ||
       [...lines, ...shops, ...sales, ...buys].some(vacant)
     )
@@ -756,7 +831,7 @@ export function quarterly(
       continue;
     for (const u of [...buys, ...sales]) {
       const t = u.task;
-      if (isTrade(t) && !t.contractId) t.count = Math.max(t.count, volume);
+      if (isTrade(t)) t.count = Math.max(t.count, volume);
     }
     target.volume = volume;
     target.action = "拡大";

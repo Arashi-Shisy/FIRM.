@@ -32,7 +32,7 @@ import { entrant } from "./economy";
 import { field, materials, roles, skill } from "./catalog";
 import { indexFor, shareIndex } from "./indexes";
 import { execute } from "./operations";
-import { clearMarkets, negotiate, receive } from "./exchange";
+import { materialFlows, clearMarkets, negotiate, receive } from "./exchange";
 
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
@@ -555,7 +555,23 @@ function reviewPartners(
         g.companies[j].channel !== "小売")
     )
       continue;
+    if (
+      !t.buy &&
+      !peer.state.units.some(
+        (u) =>
+          u.role === 6 &&
+          u.ids.length &&
+          (u.inbound === id || u.task?.item === id),
+      )
+    )
+      continue;
     const q = negotiate(g, { ...t, company: j }, ability, g.week, peer);
+    if (
+      !t.buy &&
+      (q.price <= (g.items[t.item].cost ?? 0) ||
+        (style === "技術重視" && q.quality < g.items[id].q * 0.65))
+    )
+      continue;
     if (!q.accepted || !q.capacity) continue;
     const score =
       Math.min(q.capacity, t.count) * (style === "販路重視" ? 5 : 3) +
@@ -618,7 +634,8 @@ function order(
   if (room <= 0) return miss("仕入資金・需要枠なし");
   const stock =
     (seller.state.items[sku].qty ?? 0) -
-    (seller.plan!.pendingSales.get(sku) ?? 0);
+    (seller.plan!.pendingSales.get(sku) ?? 0) -
+    (seller.plan!.internal.get(sku) ?? 0);
   const count = Math.min(room, limit, offer.capacity, stock, match.room);
   if (count <= 0) return miss(t.buy ? "供給不足" : "販売在庫なし");
   if (!transfer(seller, buyer, sku, count, offer.price, !!t.credit))
@@ -668,32 +685,36 @@ function tradeRound(
   spot: Spot,
 ) {
   const a = c.state;
-  const contract = u.trades?.find((x) => x.contract);
+  const contract = t.contractId ? u.trades?.find((x) => x.contract) : undefined;
   if (t.contractId && !contract) return;
-  let left = Math.min(desk.remaining, t.count - (contract?.count ?? 0));
+  let left = desk.remaining - desk.held;
   if (left <= 0) {
     return;
   }
-  if (t.buy && !contract) {
+  if (t.buy) {
     left = Math.min(
       left,
       (c.plan!.needs.get(t.item) ?? 0) - (a.items[t.item].qty ?? 0),
     );
     if (left <= 0) {
-      u.status = "在庫充足";
+      if (!contract) u.status = "在庫充足";
       return;
     }
   }
   const ability = skill(a, u);
   reviewPartners(all, c, t, ability, categoryOf(c, t.item));
   const peers = contract
-    ? (t.backups ?? [])
+    ? [
+        ...(t.backups ?? []),
+        ...(contract.count > 0 && contract.count < t.count ? [t.company] : []),
+      ]
     : [t.company, ...(t.backups ?? [])];
   const results = [];
   for (const company of peers) {
     if (!left) break;
-    // A reciprocal request or contract for this peer has already consumed points.
-    if (desk.peers.has(company)) continue;
+    // A reciprocal spot request has already consumed points. A contract uses a separate quote.
+    if (desk.peers.has(company) && !(contract && company === t.company))
+      continue;
     const result = order(all, c, t, ability, left, company, desk, spot);
     if (c.controller === "policy" && result.reason) {
       const a = activity(c, categoryOf(c, t.item));
@@ -850,7 +871,9 @@ export function operate(g: Game, week: number) {
 
       // A wholesaler may deliver one phase later than a manufacturer.
       const runAt =
-        isTrade(t) && t.contractId ? Math.max(stage, phase + 3) : stage;
+        isTrade(t) && t.contractId && g.companies[t.company]?.channel === "卸売"
+          ? Math.max(stage, phase + 3)
+          : stage;
       (priority.has(u) ? urgent : phases)[runAt].push(() => {
         if (isTrade(t)) {
           const desk = contracts.budgets.get(u);
@@ -870,7 +893,58 @@ export function operate(g: Game, week: number) {
       });
     }
   }
+  // Open one outbound route per surplus item. Keep the desk available to incoming orders.
+  if (week > 0)
+    for (const c of all) {
+      if (!c.plan || c.controller !== "policy" || (week + c.id) % 13) continue;
+      const a = c.state;
+      for (const u of a.units) {
+        const id = u.inbound;
+        if (id == null || u.role !== 2 || !u.ids.length || u.task) continue;
+        const sku = c.output.get(id);
+        if (
+          sku == null ||
+          a.units.some((v) => v.task?.role === 2 && v.task.item === sku)
+        )
+          continue;
+        const rows =
+          a.economy.firms[c.id]?.business?.management?.observations ?? [];
+        if (rows.length < 8) continue;
+        const stock = a.items[sku].qty ?? 0;
+        const typical =
+          rows.reduce(
+            (n, r) => n + (r.lines[id]?.made ?? 0) - (r.lines[id]?.retail ?? 0),
+            0,
+          ) / Math.max(1, rows.length);
+        const spare = Math.floor(
+          Math.min(
+            stock + (c.plan.planned.get(sku) ?? 0),
+            stock / 3 + Math.max(0, typical),
+          ) -
+            (c.plan.internal.get(id) ?? 0) -
+            (c.plan.sales.get(sku) ?? 0),
+        );
+        if (spare <= 0) continue;
+        const task: Trade = {
+          role: 2,
+          item: sku,
+          buy: false,
+          company: -1,
+          count: Math.min(999, spare),
+          credit: true,
+          label: a.items[id].name + " 卸売",
+        };
+        reviewPartners(all, c, task, skill(a, u), id);
+        if (task.company < 0) continue;
+        u.task = task;
+        phases[depth(id) * 4 + 3].push(() => {
+          const desk = contracts.budgets.get(u);
+          if (desk) tradeRound(all, c, u, task, desk, contracts.spot);
+        });
+      }
+    }
   contracts.review();
+  const snapshots = materialFlows(g, all, depth);
 
   // Each stage clears contracted deliveries before discretionary orders.
   const deliveries = new Map<number, typeof contracts.active>();
@@ -890,18 +964,19 @@ export function operate(g: Game, week: number) {
     scheduled.push(d);
     deliveries.set(stage, scheduled);
   }
-  // Rotate procurement priority so late entrants also get a chance at scarce inputs.
+  // Rotate spot priority so late entrants also get a chance at scarce inputs.
   for (const [stage, phase] of phases.entries()) {
+    snapshots.capture(stage);
     for (const d of deliveries.get(stage) ?? []) contracts.fulfill(d);
     for (const run of urgent[stage]) run();
     const start =
-      stage % 4 === 0 && stage > 0 && phase.length
+      (stage % 4 === 0 || (week>0 && stage%4===3)) && stage > 0 && phase.length
         ? Math.floor(((((week * 0.61803398875) % 1) + 1) % 1) * phase.length)
         : 0;
     for (let j = 0; j < phase.length; j++) phase[(start + j) % phase.length]();
   }
   runMedia(all);
-  clearMarkets(g, week, all);
+  clearMarkets(g, week, all, snapshots);
   recordWeek(g, all, week);
   for (const c of all) {
     const a = c.state,

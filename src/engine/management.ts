@@ -19,6 +19,7 @@ import {
 } from "./facilities";
 import { join, minimum } from "./careers";
 import { field, materials, roles, skill } from "./catalog";
+import { negotiate } from "./exchange";
 import { canTrade } from "./partners";
 import { assign } from "./commands";
 import { expertise, forecast, throughput } from "./design";
@@ -134,7 +135,8 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
     const m = g.economy.firms[c.id].business!.management!;
     if (m.idleSince) delete m.idleSince[id];
     team.ids.push(id);
-    assign(g, team, task);
+    if (task.role === 2 && task.company === -1) team.inbound = task.item;
+    else assign(g, team, task);
   }
   if (hires)
     g.economy.firms[c.id].business!.management!.events.push({
@@ -167,7 +169,11 @@ function routeVolume(c: Company, id: number) {
     0,
   );
   const potential = g.items[id].mat
-    ? Math.max(orders, Math.min(demand, buyers.length * 4))
+    ? Math.max(
+        orders,
+        Math.min(demand, buyers.length * 8),
+        Math.max(0, lookup.opportunity[id] - m.supply),
+      )
     : Math.max(orders, demand * 0.5);
   return Math.min(
     throughput(g.items[id], 60, 0),
@@ -222,7 +228,11 @@ function expandDistribution(
       (j) =>
         j !== c.id &&
         canTrade(g, id, j, true) &&
-        g.economy.firms[j].products.includes(id),
+        (g.economy.firms[j].products.includes(id) ||
+          (!resale && g.companies[j].channel === "卸売")) &&
+        g.economy.firms[j].business?.management?.observations?.some(
+          (r) => (r.lines[id]?.stock ?? 0) > 0,
+        ),
     );
     if (supplier == null) continue;
     const buyer = resale
@@ -237,7 +247,11 @@ function expandDistribution(
     const output =
       g.economy.firms[supplier].business!.management?.observations ?? [];
     const ready = output.filter((r) => (r.lines[id]?.stock ?? 0) > 0);
-    if (ready.length < 5) continue;
+    if (
+      ready.length < 3 ||
+      (market.demand <= market.supply && ready.length < 7)
+    )
+      continue;
     const volume = Math.min(
       8,
       Math.floor(
@@ -245,7 +259,12 @@ function expandDistribution(
       ),
       Math.ceil(market.demand / (market.products.length + 2)),
     );
-    const cost = market.average,
+    const cost = negotiate(g, {
+        item: id,
+        company: supplier,
+        buy: true,
+        count: volume,
+      }).price,
       price = resale ? p.price : Math.max(cost, p.price) * 1.2;
     const profit =
       (price - cost) * volume -
@@ -351,7 +370,7 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       item: id,
       company,
       buy: true,
-      count: 10,
+      count: Math.min(999, Math.max(10, volume * count)),
       credit: true,
       label: g.items[id].name + " 仕入",
     });
@@ -378,14 +397,14 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       label: p.name + " 販売",
     });
   if (
-    customer != null &&
+    (customer != null || (p.mat && indexFor(g).opportunity[market] > 0)) &&
     !g.units.some((u) => u.role === 2 && u.inbound === market)
   ) {
     tasks.push({
       role: 2,
       item: sku,
       buy: false,
-      company: customer,
+      company: customer ?? -1,
       count: 10,
       credit: true,
       label: p.name + " 卸売",
@@ -401,7 +420,8 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   );
   if (additions.some((key) => (owned.get(key)?.capacity ?? 0) > 989))
     return false;
-  if (p.mat && customer == null) return false;
+  if (p.mat && customer == null && !indexFor(g).opportunity[market])
+    return false;
   const costs = materials(p).reduce(
     (n, m) => n + m.count * g.economy.markets[m.id].average,
     operatingCost(p),
@@ -501,7 +521,12 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     if (
       sku >= 0 &&
       week % 13 === 0 &&
-      week - (g.items[sku].launched ?? week) >= 13
+      week - (g.items[sku].launched ?? week) >=
+        (materials(g.items[market]).some(
+          (part) => !indexFor(g).sellers[part.id].length,
+        )
+          ? 39
+          : 13)
     ) {
       delete m.project;
       record(g.items[market].name + "の参入を見送り。販路不足");
@@ -802,6 +827,24 @@ function adjustOperations(
       );
       t.stock = Math.min(t.stock, goal.volume + 2);
     }
+    const committed = lookup.contracts[c.id].reduce(
+      (n, d) => n + (d.seller === c.id && d.sku === t.item ? d.count : 0),
+      0,
+    );
+    if (committed) {
+      t.target = Math.max(t.target, Math.ceil(committed / lines));
+      t.stock = Math.max(t.stock, committed);
+      for (const part of materials(x)) {
+        const purchase = g.units.find(
+          (v) => v.task?.role === 6 && v.task.item === part.id,
+        )?.task;
+        if (purchase?.role === 6)
+          purchase.count = Math.min(
+            999,
+            Math.max(purchase.count, committed * part.count),
+          );
+      }
+    }
     surplus ||= !t.target;
     busy ||=
       shortage &&
@@ -854,7 +897,10 @@ function selectMarket(
     market = -1;
   if (
     startup ||
-    !m.events.some((e) => e.market != null && week - e.week < 52)
+    !m.events.some(
+      (e) =>
+        e.market != null && week - e.week < (style === "成長投資" ? 26 : 39),
+    )
   ) {
     const inputs = new Set(
       f.products.flatMap((i) => materials(g.items[i]).map((x) => x.id)),
@@ -887,13 +933,21 @@ function selectMarket(
           p.ref ? [p.ref.company] : [],
         ),
       ]).size;
+      if (!demand) continue;
+      const expected = x.mat
+        ? Math.max(demand.demand, lookup.opportunity[id])
+        : demand.demand;
       if (
-        !demand ||
-        demand.demand < 3 ||
-        parts.some((a) => !lookup.sellers[a.id].length)
+        expected < 3 ||
+        parts.some(
+          (a) =>
+            !lookup.sellers[a.id].length &&
+            !plans.has(a.id) &&
+            !lookup.opportunity[a.id],
+        )
       )
         continue;
-      const gap = (demand.demand - demand.supply) / demand.demand;
+      const gap = (expected - demand.supply) / expected;
       if (gap < -0.25 || (style === "堅実経営" && (gap < 0.15 || !rivals)))
         continue;
       const spec = forecast(
@@ -947,7 +1001,9 @@ function selectMarket(
         continue;
       const score =
         Math.min(35, margin / 3) +
-        gap * 20 -
+        gap * 20 +
+        Math.min(16, (demand.material?.unmet ?? 0) / 2) -
+        lookup.pipeline[id] * 10 -
         rivals * 3 +
         Math.min(10, observed / 2) +
         spec.tech * 0.22 +

@@ -137,6 +137,15 @@ export function productionPlan(
   }
   for (const [id, n] of buys) needs.set(id, Math.max(n, needs.get(id) ?? 0));
   const orders = new Map<number, number>();
+  const assigned = new Map(
+    deals
+      .filter(
+        (d) =>
+          d.buyer === company &&
+          (d.status === "pending" || d.status === "active"),
+      )
+      .map((d) => [d.id, d.count]),
+  );
   for (const u of g.units) {
     const t = u.task;
     if (!u.ids.length || t?.role !== 6 || !t.buy) continue;
@@ -151,7 +160,8 @@ export function productionPlan(
       Math.min(
         room,
         Math.floor(Math.max(0, g.cash - reservedCash) / price),
-        (orders.get(id) ?? 0) + t.count,
+        (orders.get(id) ?? 0) +
+          Math.max(0, t.count - (assigned.get(t.contractId ?? -1) ?? 0)),
       ),
     );
   }
@@ -163,6 +173,7 @@ export function productionPlan(
     pendingSales: new Map(sales),
     needs,
     internal,
+    resale,
     maintenance: upkeep(g.book),
     orders,
     shops,

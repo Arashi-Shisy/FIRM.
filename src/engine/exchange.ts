@@ -48,7 +48,16 @@ export interface Product {
   sold: number;
   bySegment: number[];
 }
+export interface MaterialFlow {
+  contractDemand: number;
+  contractSupply: number;
+  spotSupply: number;
+  traded: number;
+  fulfilled: number;
+  unmet: number;
+}
 export interface Market {
+  material?: MaterialFlow;
   id: number;
   size: number;
   growth: number;
@@ -137,7 +146,8 @@ function baseCost(g: Game, id: number): number {
 function pressure(m?: Market) {
   return m
     ? bound(
-        (m.demand - m.supply) / Math.max(1, m.demand + m.supply),
+        (m.demand - m.supply + (m.material?.unmet ?? 0) * 0.5) /
+          Math.max(1, m.demand + m.supply),
         -0.65,
         0.65,
       )
@@ -458,25 +468,102 @@ export function productStats(g: Pick<Game, "brand">, x: Item) {
     awareness: awareness(x),
   };
 }
-export function clearMarkets(g: Game, week: number, all: Company[]) {
+// Snapshot each material once, after its production phase and before its first delivery.
+// The same goods may be invoiced twice in transit. Only downstream use clears demand.
+export function materialFlows(
+  g: Game,
+  all: Company[],
+  depth: (id: number) => number,
+) {
+  const flows = new Map<
+    number,
+    MaterialFlow & { demand: number; buyers: Map<string, number> }
+  >();
+  const phases = new Map<number, Array<() => void>>();
+  for (const c of all) {
+    const plan = c.plan;
+    if (!plan) continue;
+    const a = c.state;
+    const sales = new Map<number, number>();
+    for (const u of a.units) {
+      if (!u.ids.length || u.role !== 2) continue;
+      const id = u.task?.role === 2 ? u.task.item : u.inbound;
+      if (id != null && a.items[id]?.mat)
+        sales.set(
+          id,
+          (sales.get(id) ?? 0) + (u.task?.role === 2 ? u.task.count : Infinity),
+        );
+    }
+    for (const id of new Set([
+      ...plan.needs.keys(),
+      ...plan.sales.keys(),
+      ...sales.keys(),
+    ])) {
+      if (!a.items[id]?.mat) continue;
+      const phase = depth(id) * 4 + 2;
+      const jobs = phases.get(phase) ?? [];
+      jobs.push(() => {
+        let flow = flows.get(id);
+        if (!flow) {
+          flow = {
+            demand: 0,
+            contractDemand: 0,
+            contractSupply: 0,
+            spotSupply: 0,
+            fulfilled: 0,
+            unmet: 0,
+            traded: 0,
+            buyers: new Map(),
+          };
+          flows.set(id, flow);
+        }
+        const stock = inputQty(a, id),
+          due = plan.sales.get(id) ?? 0,
+          ordered = plan.buys.get(id) ?? 0;
+        const internal = plan.internal.get(id) ?? 0;
+        const exportable = Math.min(stock, sales.get(id) ?? 0);
+        const held = Math.min(due, exportable);
+        flow.contractSupply += held;
+        flow.spotSupply += Math.max(
+          0,
+          Math.min(exportable - held, stock - held - internal),
+        );
+        const resale = plan.resale.has(id);
+        const need = resale ? internal : (plan.needs.get(id) ?? 0);
+        const gap = Math.max(0, need - Math.max(0, stock - held));
+        const demand = resale ? gap : Math.max(gap, ordered);
+        flow.demand += demand;
+        flow.contractDemand += Math.min(demand, ordered);
+        if (demand) flow.buyers.set(a.name, demand);
+      });
+      phases.set(phase, jobs);
+    }
+  }
+  return {
+    capture(stage: number) {
+      for (const fn of phases.get(stage) ?? []) fn();
+    },
+    flows,
+  };
+}
+export function clearMarkets(
+  g: Game,
+  week: number,
+  all: Company[],
+  snapshots?: ReturnType<typeof materialFlows>,
+) {
   const e = g.economy;
   const listings = g.items.map(() => [] as Listing[]);
-  const materialDemand = g.items.map(() => 0),
-    materialSupply = g.items.map(() => 0);
   const launchCount = new Map<string, number>();
   const revenues = new Map<import("./types").Unit, number>();
   const trades = e.trades.filter((t) => t.week === week);
   for (const c of all) {
     const a = c.state;
     if (a.book?.failed != null) continue;
-    for (const [id, n] of c.plan?.orders ?? [])
-      if (g.items[id].mat) materialDemand[id] += n;
     const remaining = a.items.map((x) => x.qty ?? 0);
     for (const x of a.items)
       if (x.category && x.launched === week)
         launchCount.set(x.category, (launchCount.get(x.category) ?? 0) + 1);
-    for (const [id, x] of a.items.entries())
-      if (x.mat) materialSupply[id] += x.qty ?? 0;
     for (const u of a.units) {
       const t = u.task;
       if (!u.ids.length || !t) continue;
@@ -693,12 +780,29 @@ export function clearMarkets(g: Game, week: number, all: Company[]) {
       const qty = deals.reduce((s, t) => s + t.qty, 0);
       const amount = deals.reduce((s, t) => s + t.amount!, 0);
       const average = qty ? round(amount / qty) : (prev?.average ?? p.price);
-      const demand = Math.max(qty, materialDemand[id]);
-      materialSupply[id] += qty;
+      const snapshot = snapshots?.flows.get(id);
+      let fulfilled = 0;
+      for (const t of deals) {
+        const left = snapshot?.buyers.get(t.to) ?? 0;
+        const used = Math.min(left, t.qty);
+        fulfilled += used;
+        if (used) snapshot!.buyers.set(t.to, left - used);
+      }
+      const demand = snapshot?.demand ?? 0,
+        contractSupply = snapshot?.contractSupply ?? 0,
+        spotSupply = snapshot?.spotSupply ?? 0;
       e.markets[id] = {
         id,
         demand,
-        supply: materialSupply[id],
+        supply: contractSupply + spotSupply,
+        material: {
+          contractDemand: snapshot?.contractDemand ?? 0,
+          contractSupply,
+          spotSupply,
+          traded: qty,
+          fulfilled,
+          unmet: demand - fulfilled,
+        },
         average,
         size: demand,
         growth: 0,

@@ -316,6 +316,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
     unit = g.units[index],
     role = unit.role;
   const current = unit.task;
+  const [agreed, setAgreed] = useState<number>();
   const [term, changeTerm] = useState(0);
   const [limit, cap] = useState(
     current?.role === 1 ? current.target : undefined,
@@ -591,7 +592,13 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
           index,
           ...(size === "small" || size === "large" ? { install: size } : {}),
           ...((role === 2 || role === 6) && term
-            ? { terms: { term, price: Number(f.get("price")) } }
+            ? {
+                terms: {
+                  term,
+                  count: agreed ?? count,
+                  price: Number(f.get("price")),
+                },
+              }
             : {}),
         });
         open(null);
@@ -632,6 +639,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
                 : (role === 2 || role === 6) && deal
                   ? {
                       index,
+                      contractCount: term ? (agreed ?? count) : 0,
                       task: {
                         role,
                         label: p.name,
@@ -986,7 +994,7 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
             主力の不足分を上から順に補完します。処理枠・数量は登録先で共有。契約は主力のみで、補完にはスポット条件が適用されます。
           </small>
           <label>
-            {term ? "契約数量" : "希望取引上限"}（個/週）
+            週次総取引目標（個/週）
             <input
               name="count"
               required
@@ -997,7 +1005,23 @@ function Assignment({ index, step }: { index: number; step?: Step }) {
               onChange={(e) => setCount(+e.target.value)}
             />
           </label>
-          {!buy && !term && (
+          {term > 0 && (
+            <label>
+              契約数量（個/週）
+              <input
+                name="contractCount"
+                type="number"
+                required
+                min={1}
+                max={count}
+                value={agreed ?? count}
+                onChange={(e) => setAgreed(+e.target.value)}
+              />
+              スポット目標 {Math.max(0, count - (agreed ?? count))}
+              個/週＋契約未履行分
+            </label>
+          )}
+          {!buy && (
             <label>
               希望上乗せ率（原価比%・交渉により変動）
               <input

@@ -1,4 +1,5 @@
-﻿import type { Game } from "./types";
+import { materials } from "./catalog";
+import type { Game } from "./types";
 function build(g: Game, week: number) {
   const ids = new Map(g.companies.map((c, i) => [c.name, i]));
   const categories = new Map(
@@ -6,6 +7,8 @@ function build(g: Game, week: number) {
   );
   const sellers = g.items.map(() => [] as number[]),
     buyers = g.items.map(() => [] as number[]);
+  const pipeline = g.items.map(() => 0),
+    opportunity = g.items.map(() => 0);
   const staff = g.companies.map(() => ({
     payroll: 0,
     productivity: 0,
@@ -13,6 +16,8 @@ function build(g: Game, week: number) {
   }));
   for (const [i, f] of g.economy.firms.entries()) {
     if (f.book.failed != null) continue;
+    const project = f.business?.management?.project;
+    if (project) pipeline[project.market] += 1;
     const outputs = new Set<number>();
     for (const u of f.business?.units ?? []) {
       const task = u.task ?? u.vacancy;
@@ -31,6 +36,26 @@ function build(g: Game, week: number) {
     a.count++;
     a.payroll += g.people[i].salary;
     a.productivity += (g.people[i].skills[p.job] + p.motivation) / 140;
+  }
+  // Convert uncovered consumer demand and feasible project starts into indicative BOM lots.
+  // These do not create orders, cash flows, capacity or actual market demand.
+  function inputs(id: number, qty: number) {
+    if (qty <= 0) return;
+    for (const part of materials(g.items[id])) {
+      const n = part.count * qty;
+      opportunity[part.id] += n;
+      if (!sellers[part.id].length) inputs(part.id, n);
+    }
+  }
+  for (const [id, m] of (g.economy.markets ?? []).entries()) {
+    const p = g.items[id];
+    if (!m || !p || p.own) continue;
+    if (p.mat) {
+      opportunity[id] += m.material?.unmet ?? 0;
+      continue;
+    }
+    const gap = Math.max(0, m.demand - m.supply);
+    inputs(id, Math.min(gap, Math.ceil(gap * 0.2) + pipeline[id] * 6));
   }
   // Only observed company/item pairs. The trade ledger retains thirteen weeks.
   const volumes = new Map<string, Map<number, number>>();
@@ -91,6 +116,8 @@ function build(g: Game, week: number) {
       .slice(0, 2),
   );
   return {
+    pipeline,
+    opportunity,
     performance,
     volumes,
     contracts,

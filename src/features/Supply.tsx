@@ -184,7 +184,7 @@ export function Supply({
               {u.status}
               {isTrade(u.task) &&
                 u.trades?.map((r) => (
-                  <span key={r.company}>
+                  <span key={r.company + "-" + !!r.contract}>
                     　{g.companies[r.company]?.name}（
                     {r.contract ? "契約" : "スポット"}）{r.count}個・{r.amount}
                     万円 {r.reason}

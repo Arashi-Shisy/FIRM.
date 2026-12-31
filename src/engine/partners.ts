@@ -108,8 +108,12 @@ export function tradeStaffing(
     people += count;
     // Existing owned contracts reserve that desk; other contracts and earlier
     // trades may also consume candidates' points in the coming week.
-    if (isTrade(u.task) && u.task.contractId) locked++;
-    else if (!isTrade(u.task) || u.task.count > 0) candidates++;
+    if (isTrade(u.task) && u.task.contractId) {
+      const id = u.task.contractId;
+      const contract = lookup.contracts[company]?.find((d) => d.id === id);
+      if (contract && contract.count < u.task.count) candidates++;
+      else locked++;
+    } else if (!isTrade(u.task) || u.task.count > 0) candidates++;
   }
   return {
     role,
@@ -155,7 +159,9 @@ export function offers(
     }))
     .sort((a, b) =>
       buy
-        ? a.price - b.price
+        ? Number(b.capacity > 0 && b.staffing.candidates > 0) -
+            Number(a.capacity > 0 && a.staffing.candidates > 0) ||
+          a.price - b.price
         : b.price - a.price ||
           Number(b.accepted) - Number(a.accepted) ||
           b.capacity - a.capacity,

@@ -9,7 +9,7 @@ import { note } from "./lifecycle";
 import { A } from "./accounting";
 import { facility, holdings, loadFor } from "./facilities";
 
-export type Terms = { price: number; term: number };
+export type Terms = { price: number; term: number; count?: number };
 export interface Contract extends Terms {
   id: number;
   owner: number;
@@ -78,7 +78,9 @@ function create(
   item: number,
   prior?: Contract,
 ) {
-  validate(terms, t.count);
+  const quantity = terms.count ?? t.count;
+  validate(terms, quantity);
+  if (quantity > t.count) throw Error("契約数量は週次総目標以下にしてください");
   const buyer = t.buy ? owner : t.company,
     seller = t.buy ? t.company : owner;
   if (buyer === seller || sku < 0) throw Error("供給元を確認してください");
@@ -109,7 +111,7 @@ function create(
     sku,
     price: terms.price,
     term: terms.term,
-    count: t.count,
+    count: quantity,
     credit: !!t.credit,
     opened: g.week,
     status: "talk",
@@ -158,7 +160,7 @@ function bind(u: Unit, d: Contract) {
     company: buy ? d.seller : d.buyer,
     buy,
     item: buy ? d.item : d.sku,
-    count: d.count,
+    count: isTrade(u.task) ? u.task.count : d.count,
     credit: d.credit,
     contractId: d.id,
     label: "継続契約 #" + d.id,
@@ -196,7 +198,7 @@ export function respond(g: Game, c: Response) {
     throw Error("満了後に更新できます");
   const t = u.task as Trade;
   const terms = c.terms ?? d;
-  const count = c.count ?? d.count;
+  const count = c.count ?? c.terms?.count ?? d.count;
   validate(terms, count);
   d.status = "closed";
   bind(
@@ -204,8 +206,8 @@ export function respond(g: Game, c: Response) {
     create(
       g,
       d.owner,
-      { ...t, count, credit: c.credit ?? d.credit },
-      terms,
+      { ...t, credit: c.credit ?? d.credit },
+      { ...terms, count },
       d.sku,
       d.item,
       d,
@@ -216,6 +218,7 @@ export type Desk = {
   unit: Unit;
   left: number;
   remaining: number;
+  held: number;
   item?: number;
   peers: Set<number>;
 };
@@ -240,12 +243,17 @@ export function contractRound(g: Game, all: Company[], week: number) {
       if (
         s.unit.role !== role ||
         s.left < cost ||
-        s.remaining <= 0 ||
+        s.remaining <= s.held ||
         (s.item != null && s.item !== item)
       )
         return false;
       const t = s.unit.task;
-      if (isTrade(t) && t.contractId) return false;
+      if (
+        isTrade(t) &&
+        t.contractId &&
+        (cost !== loadPoints.spot || !activeIds.has(t.contractId))
+      )
+        return false;
       if (
         all[id].controller === "human" &&
         (!isTrade(t) || ![t.company, ...(t.backups ?? [])].includes(peer))
@@ -300,7 +308,10 @@ export function contractRound(g: Game, all: Company[], week: number) {
       (remote.buy ? price > remote.priceLimit : price < remote.priceLimit)
     )
       return { reason: "先方価格条件外", room: 0 };
-    return { room: Math.min(other.remaining, desk.remaining), other };
+    return {
+      room: Math.min(other.remaining - other.held, desk.remaining - desk.held),
+      other,
+    };
   }
   const byCompany = all.map(() => [] as Contract[]);
   // Incoming commitments provide stock for a wholesaler's outgoing commitments.
@@ -339,6 +350,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
     }
     if (d.status === "active") register(d);
   }
+  const activeIds = new Set(active.map((d) => d.id));
   const initiator = (d: Contract) =>
     desks[d.owner].find(
       (x) => isTrade(x.unit.task) && x.unit.task.contractId === d.id,
@@ -408,7 +420,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
     const spare = (id: number, n: number) =>
       n - (reserved.get(reservation(d, id)) ?? 0);
     const room = Math.min(
-      remote.remaining,
+      remote.remaining - remote.held,
       spare(d.seller, supply),
       spare(d.buyer, demand),
       Math.floor(
@@ -457,7 +469,11 @@ export function contractRound(g: Game, all: Company[], week: number) {
           ? "契約成立"
           : d.reason;
     if (a.controller === "policy" && d.status === "counter") {
-      d.status = d.price <= offer.price * 1.1 ? "pending" : "rejected";
+      d.status = (
+        t.buy ? d.price <= offer.price * 1.1 : d.price >= offer.price * 0.9
+      )
+        ? "pending"
+        : "rejected";
     }
     if (d.status === "pending") {
       bind(desk.unit, d);
@@ -477,6 +493,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
             const desk: Desk = {
               unit,
               left: tradePoints(skill(c.state, unit)),
+              held: 0,
               remaining: isTrade(task) ? task.count : Infinity,
               item: isTrade(task)
                 ? c.state.items[task.item].own
@@ -503,7 +520,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
       if (desk) {
         const t = desk.unit.task as Trade;
         delete t.contractId;
-        t.label = g.items[d.item].name + " 仕入";
+        t.label = g.items[d.item].name + (t.buy ? " 仕入" : " 卸売");
       }
       d.status = "closed";
     }
@@ -529,6 +546,72 @@ export function contractRound(g: Game, all: Company[], week: number) {
         continue;
       for (const desk of desks[c.id]) {
         const t = desk.unit.task;
+        if (
+          isTrade(t) &&
+          !t.buy &&
+          !t.contractId &&
+          t.company >= 0 &&
+          desk.item != null &&
+          desk.left >= loadPoints.talk
+        ) {
+          const item = desk.item,
+            peer = all[t.company],
+            key = t.company + "/" + item;
+          if (
+            !peer?.plan ||
+            booked.has(key) ||
+            !counterpart(peer.id, 6, item, c.id, loadPoints.talk)
+          )
+            continue;
+          const history = f.business?.management?.observations ?? [];
+          const recent = history.slice(-13);
+          const source =
+            recent.reduce((n, r) => {
+              const row = r.lines[item];
+              return n + (row ? row.made + row.bought - row.retail : 0);
+            }, 0) / Math.max(1, recent.length);
+          const q = negotiate(a, t, skill(a, desk.unit), week, peer);
+          const stock = a.items[t.item].qty ?? 0;
+          const sustainable = Math.max(
+            0,
+            source +
+              stock / 13 -
+              (c.plan.internal.get(item) ?? 0) -
+              (c.plan.sales.get(t.item) ?? 0),
+          );
+          const count = Math.floor(
+            Math.min(
+              t.count,
+              sustainable,
+              q.capacity,
+              peer.state.cash / (q.price * 4),
+            ) * (style === "堅実経営" ? 0.55 : 0.75),
+          );
+          if (
+            !count ||
+            !q.accepted ||
+            q.price <= (a.items[t.item].cost ?? 0) ||
+            !q.history ||
+            (q.fulfillment ?? 100) < 65
+          )
+            continue;
+          const d = create(
+            g,
+            c.id,
+            t,
+            {
+              count,
+              price: q.price,
+              term: style === "堅実経営" ? 52 : style === "成長投資" ? 26 : 13,
+            },
+            t.item,
+            item,
+          );
+          t.contractId = d.id;
+          answer(d);
+          booked.add(key);
+          break;
+        }
         if (
           !isTrade(t) ||
           !t.buy ||
@@ -585,6 +668,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
   }
   // Reserve counterpart capacity before any spot orders, even for earlier inputs.
   const bookedDesks = new Map<number, Desk>();
+  const allocations = new Map<number, number>();
   function reserve() {
     for (const d of active) {
       const local = initiator(d),
@@ -605,6 +689,14 @@ export function contractRound(g: Game, all: Company[], week: number) {
         continue;
       }
       charge(remote, loadPoints.contract, d.item, d.owner);
+      const allocated = Math.min(
+        d.count,
+        local.remaining - local.held,
+        remote.remaining - remote.held,
+      );
+      local.held += allocated;
+      remote.held += allocated;
+      allocations.set(d.id, allocated);
       bookedDesks.set(d.id, remote);
     }
   }
@@ -615,7 +707,9 @@ export function contractRound(g: Game, all: Company[], week: number) {
       x = seller.state.items[d.sku],
       desk = initiator(d);
     const remote = bookedDesks.get(d.id);
-    const sales = Math.min(desk?.remaining ?? 0, remote?.remaining ?? 0);
+    const sales = allocations.get(d.id) ?? 0;
+    if (desk) desk.held -= sales;
+    if (remote) remote.held -= sales;
     const stock = x?.qty ?? 0;
     // Release this reservation only; earlier spot orders cannot spend it.
     if (buyer.plan) {

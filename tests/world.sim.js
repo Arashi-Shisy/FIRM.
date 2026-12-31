@@ -78,6 +78,35 @@ function markets(g) {
       .length,
   };
 }
+// Primary bottleneck on the final week, using actual production and listing evidence.
+function bottlenecks(g) {
+  const reasons = {};
+  for (const [id, m] of g.economy.markets.entries()) {
+    if (g.items[id].mat || m.products.some((p) => p.sold > 0)) continue;
+    const firms = indexFor(g)
+      .sellers[id].map((j) => g.economy.firms[j])
+      .filter((f) => f.products.includes(id));
+    const rows = firms.map(
+      (f) => f.business.management?.observations?.at(-1)?.lines[id],
+    );
+    const reason = m.supply
+      ? "価格・競争"
+      : !firms.length
+        ? "供給企業不在"
+        : !rows.some((r) => r?.capacity)
+          ? "生産欠員"
+          : rows.some((r) => r?.funds)
+            ? "資金不足"
+            : rows.some((r) => r?.material) &&
+                !rows.some((r) => r?.stock || r?.made)
+              ? "素材不足"
+              : !rows.some((r) => r?.slots || r?.salesPoints)
+                ? "販売担当・商談不足"
+                : "小売販路・配分";
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
+  }
+  return reasons;
+}
 const thinMarkets = [];
 for (const companies of [20, 300, 500]) {
   for (const seed of [42, 7, 2026]) {
@@ -109,6 +138,16 @@ for (const companies of [20, 300, 500]) {
       seed,
       weeks,
       ...workforce(g),
+      bottlenecks: bottlenecks(g),
+      sellerDeals: g.economy.contracts.filter(
+        (d) => d.status === "active" && d.owner === d.seller,
+      ).length,
+      volume: g.economy.trades
+        .filter((t) => t.week >= g.week - 13)
+        .reduce((n, t) => n + t.qty, 0),
+      contracted: g.economy.trades
+        .filter((t) => t.week >= g.week - 13 && t.contractId)
+        .reduce((n, t) => n + t.qty, 0),
       initial,
       final: markets(g),
       generated,
