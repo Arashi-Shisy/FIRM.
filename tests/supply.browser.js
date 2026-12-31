@@ -307,6 +307,35 @@ try {
   await p.setViewportSize({ width: 1180, height: 750 });
   await click("全展開");
   assert.match(await p.locator(".chainSummary").innerText(), /自社製品在庫/);
+  const tradeRows = p.locator(".chainTradeRows");
+  assert.ok(await tradeRows.count());
+  for (const table of await tradeRows.all()) {
+    const ids = await table
+      .locator(".chainTradePartner")
+      .evaluateAll((rows) => rows.map((row) => row.dataset.company));
+    assert.equal(ids.length, new Set(ids).size);
+    for (const row of await table.locator(".chainTradePartner").all()) {
+      assert.equal(await row.locator("button.entity").count(), 1);
+      assert.equal(await row.locator(".chainTradeNumber").count(), 2);
+    }
+  }
+  const partnerDetail = p.locator(".chainPartnerToggle:visible").first();
+  if (await partnerDetail.count()) {
+    await partnerDetail.click();
+    assert.equal(await partnerDetail.getAttribute("aria-expanded"), "true");
+    await partnerDetail.click();
+    assert.equal(await partnerDetail.getAttribute("aria-expanded"), "false");
+  }
+  assert.equal(
+    await p.locator('[data-chain-node="retail"] .chainTradeRows').count(),
+    0,
+  );
+  if (process.env.QA_SHOTS) {
+    await p.setViewportSize({ width: 1506, height: 938 });
+    await p.locator('[data-chain-node="wholesale"]').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: join(tmpdir(), "firm-chain-tidy.png") });
+    await p.setViewportSize({ width: 1180, height: 750 });
+  }
   assert.ok(
     await p.evaluate(() => {
       const el = document.querySelector('.content[data-page="7"]');

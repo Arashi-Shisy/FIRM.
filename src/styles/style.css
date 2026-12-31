@@ -2581,3 +2581,100 @@ dialog:has(.comparison) article {
 .chainNode .chainWorkerTop > small {
   grid-column: auto;
 }
+
+/* Supply: item > operation > unit > counterparty. Align actuals by column. */
+.chainNode .chainWorker {
+  margin: 0 6px 5px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.chainNode .chainWorker.blocked {
+  border-color: color-mix(in srgb, var(--negative) 55%, var(--line));
+}
+.chainWorkerItem {
+  display: block;
+  color: var(--sub);
+}
+.chainTradeRows {
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.chainTradeHead,
+.chainTradeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(34px, .38fr) minmax(46px, .5fr) 16px;
+  gap: 5px;
+  align-items: center;
+}
+.chainTradeHead {
+  color: var(--sub);
+  padding: 3px 0;
+}
+.chainTradeHead > :not(:first-child),
+.chainTradeRow > :not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.chainTradePartner {
+  border-top: 1px solid var(--line);
+  padding: 4px 0 2px;
+}
+.chainTradeIdentity {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+}
+.chainTradeIdentity .entity {
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.chainTradeIdentity > small {
+  color: var(--sub);
+  white-space: nowrap;
+}
+.chainTradeNumber {
+  color: var(--text);
+}
+.chainTradeDetail {
+  font-size: var(--note);
+  color: var(--sub);
+}
+.chainPartnerToggle {
+  padding: 0;
+  width: 16px;
+  min-width: 0;
+  min-height: 16px;
+}
+.chainPartnerToggle.warn {
+  color: var(--negative);
+}
+.chainTradeDetail {
+  border-top: 1px dashed var(--line);
+  margin-top: 3px;
+  padding-top: 3px;
+}
+.chainTradeDetail > small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.chainTradeSettingGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 6px;
+  color: var(--sub);
+}
+.chainTradeSettingGrid b {
+  text-align: right;
+  color: var(--text);
+}
+.chainWorkerLine + .chainWorkerLine {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}

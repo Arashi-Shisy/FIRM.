@@ -5,7 +5,8 @@ import { ItemOptions, ItemSelect } from "../components/ItemSelect";
 import { tradePoints, isTrade } from "../engine/types";
 import { ChainAssets, CostComparison } from "./TradeAssets";
 import { useView } from "../components/navigation";
-import { UnitLink, CompanyLink } from "./Connections";
+import { UnitLink } from "./Connections";
+import { SupplyTradeRows } from "./SupplyTradeRows";
 import { PersonLink } from "./Personnel";
 import { ProductDetails } from "./ProductDetails";
 import { RoleIcon, Gauge, ProductIcon } from "../components/Visual";
@@ -99,7 +100,7 @@ export function Supply({
     return (
       <button
         type="button"
-        className="chainNodeToggle"
+        className="chainNodeToggle chainItemToggle"
         aria-expanded={isOpen(id)}
         aria-label={`${label}の詳細`}
         title={isOpen(id) ? "折り畳む" : "展開する"}
@@ -148,32 +149,32 @@ export function Supply({
       specific,
       ...preset,
     };
-    const units = g.units.flatMap((unit, index) => {
-      if (!isTrade(unit.task))
-        return unit.task && test(unit.task) ? [{ u: unit, index }] : [];
-      return lines(unit.task)
-        .filter(test)
-        .map((task) => ({
-          index,
-          u: {
-            ...unit,
-            task,
-            trades: unit.trades?.filter(
-              (r) => (r.item ?? unit.task?.item) === task.item,
-            ),
-          },
-        }));
+    const units = g.units.flatMap((u, index) => {
+      const tasks = isTrade(u.task)
+        ? lines(u.task).filter(test)
+        : u.task && test(u.task)
+          ? [u.task]
+          : [];
+      if (!tasks.length) return [];
+      const reports = tasks.map((task) => {
+        const result = isTrade(task) ? tradeLineReport(u, task) : undefined;
+        return {
+          task,
+          result,
+          status: result?.status ?? u.status ?? "未稼働",
+          issue: result?.issue ?? /不足|なし/.test(u.status ?? ""),
+        };
+      });
+      return [{ u, index, reports, issue: reports.some((r) => r.issue) }];
     });
-    const reports = units.map(({ u, index }) => {
-      const result = isTrade(u.task)
-        ? tradeLineReport(g.units[index], u.task)
-        : undefined;
-      return {
-        status: result?.status ?? u.status ?? "未稼働",
-        issue: result?.issue ?? /不足|なし/.test(u.status ?? ""),
-      };
-    });
-    const issues = reports.filter((r) => r.issue).length;
+    const trade = role === 2 || role === 6;
+    const tradeReports = units.flatMap(({ reports }) =>
+      reports.flatMap((r) => (r.result ? [r.result] : [])),
+    );
+    const hasRecords = tradeReports.some((r) => r.records.length);
+    const quantity = tradeReports.reduce((sum, r) => sum + r.qty, 0);
+    const amount = tradeReports.reduce((sum, r) => sum + r.amount, 0);
+    const issues = units.filter((u) => u.issue).length;
     return (
       <div className="chainCrew">
         <button
@@ -201,85 +202,88 @@ export function Supply({
           </span>
         </button>
         {units.length > 0 && (
-          <div
-            className="chainCrewMini"
-            title={units
-              .map(
-                ({ u }, i) =>
-                  `${u.name}：${reports[i].status}${role === 3 ? "（店舗全体）" : ""}`,
-              )
-              .join("／")}
-          >
+          <div className="chainCrewMini">
             <span>
-              {units[0].u.name}
-              {units.length > 1 ? ` 他${units.length - 1}` : ""}
+              {trade
+                ? hasRecords
+                  ? `前週 ${quantity.toLocaleString("ja-JP")}個 / ${amount.toLocaleString("ja-JP")}万円`
+                  : "前週取引記録なし"
+                : units[0].u.name +
+                  (units.length > 1 ? ` 他${units.length - 1}` : "")}
             </span>
             <small className={issues ? "warn" : ""}>
-              {issues ? `要確認 ${issues}` : reports[0].status}
+              {issues
+                ? `要確認 ${issues}`
+                : trade
+                  ? ""
+                  : units[0].reports[0].status}
               {role === 3 && !issues ? "（店舗全体）" : ""}
             </small>
           </div>
         )}
-        {units.map(({ u, index }) => {
-          const report = isTrade(u.task)
-            ? tradeLineReport(g.units[index], u.task)
-            : undefined;
-          return (
-            <div
-              key={u.name + "/" + u.task?.item}
-              className={
-                "worker chainWorker " +
-                ((report ? report.issue : /不足|なし/.test(u.status || ""))
-                  ? "blocked"
-                  : "")
-              }
-            >
-              <div className="chainWorkerTop">
-                <UnitLink index={index} />
-                <small>{u.ids.length}名</small>
-                {isTrade(u.task) ? (
-                  <CompanyLink id={u.task.company} />
-                ) : (
-                  u.ids.length > 0 && <PersonLink id={u.ids[0]} />
-                )}
-              </div>
-              <div className="chainWorkerResult">
-                {u.task?.role === 0 && <Gauge value={u.task.progress ?? 0} />}
-                <span title={report?.status ?? u.status}>
-                  {report?.status ?? u.status ?? "未稼働"}
-                  {role === 3 ? "（店舗全体）" : ""}
-                </span>
-                {isTrade(u.task) && (
-                  <small>
-                    {report?.points ?? 0}/
-                    {tradePoints(skill(g, g.units[index]))}pt
-                  </small>
-                )}
-              </div>
-              {isTrade(u.task) && (
-                <details className="chainBreakdown">
-                  <summary>取引条件・実績</summary>
-                  <small>
-                    週次上限 {u.task.count}個 ・ 品目{report?.points ?? 0}pt ・
-                    全品目使用{u.managed ?? 0}pt
-                  </small>
-                  {u.task.backups?.map((id, i) => (
-                    <div key={id}>
-                      補完{i + 1} <CompanyLink id={id} />
-                    </div>
-                  ))}
-                  {u.trades?.map((r, i) => (
-                    <div key={r.company + "-" + !!r.contract + "-" + i}>
-                      <CompanyLink id={r.company} />{" "}
-                      {r.contract ? "契約" : "スポット"} {r.count}個・{r.amount}
-                      万円 {r.reason}
-                    </div>
-                  ))}
-                </details>
-              )}
+        {units.map(({ u, index, reports, issue }) => (
+          <div
+            key={index}
+            className={"worker chainWorker " + (issue ? "blocked" : "")}
+          >
+            <div className="chainWorkerTop">
+              <UnitLink index={index} />
+              <small>{u.ids.length}名</small>
+              {!trade && u.ids.length > 0 && <PersonLink id={u.ids[0]} />}
             </div>
-          );
-        })}
+            {reports.map(({ task, result, status }) => (
+              <div className="chainWorkerLine" key={task.item ?? task.role}>
+                {isTrade(task) &&
+                  (reports.length > 1 || task.item !== step.target) && (
+                    <small className="chainWorkerItem">
+                      {items[task.item]?.name}
+                    </small>
+                  )}
+                <div className="chainWorkerResult">
+                  {task.role === 0 && <Gauge value={task.progress ?? 0} />}
+                  <span title={status}>
+                    {status}
+                    {role === 3 ? "（店舗全体）" : ""}
+                  </span>
+                </div>
+                {isTrade(task) && (
+                  <>
+                    <SupplyTradeRows unit={u} task={task} />
+                    <details className="chainBreakdown chainTradeSettings">
+                      <summary>取引条件・管理枠</summary>
+                      <div className="chainTradeSettingGrid">
+                        <span>週次上限</span>
+                        <b>{task.count}個</b>
+                        <span>品目管理</span>
+                        <b>品目{result?.points ?? 0}pt</b>
+                        <span>全品目使用／上限</span>
+                        <b>
+                          {u.managed ?? 0}/{tradePoints(skill(g, u))}pt
+                        </b>
+                        {task.priceLimit != null && (
+                          <>
+                            <span>{task.buy ? "仕入上限" : "販売下限"}</span>
+                            <b>{task.priceLimit}万円/個</b>
+                          </>
+                        )}
+                        {task.buy && task.safety != null && (
+                          <>
+                            <span>目標在庫</span>
+                            <b>
+                              {task.safety === "auto"
+                                ? "自動"
+                                : task.safety + "個"}
+                            </b>
+                          </>
+                        )}
+                      </div>
+                    </details>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
     );
   }
@@ -309,6 +313,22 @@ export function Supply({
             計画上の残不足（目安） <b>{gapOf(id)}個</b>
           </span>
         </div>
+        <div className="chainCrewList">
+          {!items[id].mat ? (
+            <article>
+              自社製品も使用可{" "}
+              <button onClick={() => set([id, -1])}>{name}の工程へ</button>
+            </article>
+          ) : (
+            crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
+              target: id,
+            })
+          )}
+          {crew("仕入 / 調達", 6, (t) => isTrade(t) && t.item === id && t.buy, {
+            target: id,
+            buy: true,
+          })}
+        </div>
         <div className="chainExpandable">
           <button
             className="chainCostLink"
@@ -318,7 +338,7 @@ export function Supply({
             内製／外製比較 <ChevronRight />
           </button>
           <details className="chainBreakdown">
-            <summary>設備・在庫計画・内製／外製比較</summary>
+            <summary>設備・在庫計画</summary>
             <ChainAssets id={id} />
           </details>
           {items[id].component && (
@@ -348,22 +368,6 @@ export function Supply({
               ))}
             </details>
           )}
-        </div>
-        <div className="chainCrewList">
-          {!items[id].mat ? (
-            <article>
-              自社製品も使用可{" "}
-              <button onClick={() => set([id, -1])}>{name}の工程へ</button>
-            </article>
-          ) : (
-            crew("内製 / 生産", 1, (t) => t.role === 1 && t.item === id, {
-              target: id,
-            })
-          )}
-          {crew("仕入 / 調達", 6, (t) => isTrade(t) && t.item === id && t.buy, {
-            target: id,
-            buy: true,
-          })}
         </div>
       </>,
     );
@@ -444,37 +448,6 @@ export function Supply({
       <small className="chainNote">
         設備・人員・週産上限・他製品の消費を除く
       </small>
-      <div className="chainExpandable">
-        <Table
-          titles="製品 在庫(個) 前週生産(個) 前週販売(個)"
-          rows={items.flatMap((p, i) =>
-            matches(i)
-              ? [
-                  [
-                    <button className="entity" onClick={() => show(i)}>
-                      {p.name}
-                      {!p.own ? "（仕入品）" : ""}
-                    </button>,
-                    p.qty ?? 0,
-                    p.weekly?.made ?? "—",
-                    p.weekly?.sold ?? "—",
-                  ],
-                ]
-              : [],
-          )}
-        />
-        <button
-          className="chainCostLink"
-          type="button"
-          onClick={() => setCostDetail(target)}
-        >
-          内製／外製比較 <ChevronRight />
-        </button>
-        <details className="chainBreakdown">
-          <summary>設備・取引計画・内製／外製比較</summary>
-          <ChainAssets id={target} />
-        </details>
-      </div>
       <div className="chainCrewList">
         {crew("開発・改良", 0, dev)}
         {crew("製品生産", 1, (t) => t.role === 1 && matches(t.item))}
@@ -485,6 +458,39 @@ export function Supply({
             (t) => isTrade(t) && t.buy && t.item === category,
             { buy: true },
           )}
+      </div>
+      <div className="chainExpandable">
+        {!specific && (
+          <Table
+            titles="製品 在庫(個) 前週生産(個) 前週販売(個)"
+            rows={items.flatMap((p, i) =>
+              matches(i)
+                ? [
+                    [
+                      <button className="entity" onClick={() => show(i)}>
+                        {p.name}
+                        {!p.own ? "（仕入品）" : ""}
+                      </button>,
+                      p.qty ?? 0,
+                      p.weekly?.made ?? "—",
+                      p.weekly?.sold ?? "—",
+                    ],
+                  ]
+                : [],
+            )}
+          />
+        )}
+        <button
+          className="chainCostLink"
+          type="button"
+          onClick={() => setCostDetail(target)}
+        >
+          内製／外製比較 <ChevronRight />
+        </button>
+        <details className="chainBreakdown">
+          <summary>設備・取引計画</summary>
+          <ChainAssets id={target} />
+        </details>
       </div>
     </>,
     "focus",
@@ -522,13 +528,13 @@ export function Supply({
           {disclosure("retail", "消費者向け店頭販売")}
         </h3>,
         <>
+          <div className="chainCrewList">{crew("店舗 / 小売", 3, retail)}</div>
           <div className="chainExpandable">
             <details className="chainBreakdown">
               <summary>店舗設備・取引詳細</summary>
               <ChainAssets />
             </details>
           </div>
-          <div className="chainCrewList">{crew("店舗 / 小売", 3, retail)}</div>
           <div className="chainMarketEnd">
             <Store /> 消費者市場 <ChevronRight />
           </div>

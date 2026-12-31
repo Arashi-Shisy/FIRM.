@@ -4,7 +4,10 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { weeklyNews, staffSnapshot } from "../src/engine/news.ts";
 import { world, advance } from "../src/engine/index.ts";
-import { tradeLineReport } from "../src/features/tradeReport.ts";
+import {
+  tradeLineReport,
+  tradeCounterparties,
+} from "../src/features/tradeReport.ts";
 import { briefing } from "../src/features/briefing.ts";
 import { state } from "../src/features/Overview.tsx";
 import { ProductDetails } from "../src/features/ProductDetails.tsx";
@@ -73,6 +76,36 @@ test("複数品目の管理pt・実績・不足理由は共有枠から分離し
     tradeLineReport(u, u.task.more[0]).issue,
     true,
     "補完しても契約未履行は残す",
+  );
+});
+test("取引先は一社一行、契約・スポットを合算し、実績なしと0件を区別", () => {
+  const t = { ...task(0), backups: [1, 2] };
+  const u = {
+    task: { ...t, more: [task(1)] },
+    trades: [
+      { item: 0, company: 0, count: 4, amount: 20, contract: true },
+      { item: 0, company: 0, count: 3, amount: 18 },
+      { item: 0, company: 1, count: 0, amount: 0, reason: "供給不足" },
+      { item: 0, company: 1, count: 0, amount: 0, reason: "供給不足" },
+      { item: 0, company: 3, count: 2, amount: 12 },
+      { item: 1, company: 0, count: 99, amount: 99 },
+    ],
+  };
+  const rows = tradeCounterparties(u, t);
+  assert.deepEqual(
+    rows.map((r) => [r.company, r.label, r.recorded, r.qty, r.amount]),
+    [
+      [0, "主力", true, 7, 38],
+      [1, "補完1", true, 0, 0],
+      [2, "補完2", false, 0, 0],
+      [3, "前週のみ", true, 2, 12],
+    ],
+  );
+  assert.deepEqual([rows[0].contractQty, rows[0].spotQty], [4, 3]);
+  assert.deepEqual(rows[1].reasons, ["供給不足"]);
+  assert.equal(
+    rows.reduce((n, r) => n + r.qty, 0),
+    tradeLineReport(u, t).qty,
   );
 });
 test("凪は複数品目のうち2品目目の取引問題を知らせる", () => {

@@ -40,3 +40,60 @@ export function tradeLineReport(u: Unit, task: Trade) {
     status,
   };
 }
+
+// A counterparty may appear in both contract and spot records, including several
+// partial fills. Display each company once, keeping unexecuted plans distinct.
+export function tradeCounterparties(u: Unit, task: Trade) {
+  const rows = new Map<
+    number,
+    {
+      company: number;
+      label: string;
+      recorded: boolean;
+      qty: number;
+      amount: number;
+      contractQty: number;
+      contractAmount: number;
+      spotQty: number;
+      spotAmount: number;
+      reasons: string[];
+    }
+  >();
+  const entry = (company: number, label = "前週のみ") => {
+    let row = rows.get(company);
+    if (!row) {
+      row = {
+        company,
+        label,
+        recorded: false,
+        qty: 0,
+        amount: 0,
+        contractQty: 0,
+        contractAmount: 0,
+        spotQty: 0,
+        spotAmount: 0,
+        reasons: [],
+      };
+      rows.set(company, row);
+    }
+    return row;
+  };
+  entry(task.company, "主力");
+  task.backups?.forEach((id, i) => entry(id, "補完" + (i + 1)));
+  for (const record of tradeLineReport(u, task).records) {
+    const row = entry(record.company);
+    row.recorded = true;
+    row.qty += record.count;
+    row.amount += record.amount;
+    if (record.contract) {
+      row.contractQty += record.count;
+      row.contractAmount += record.amount;
+    } else {
+      row.spotQty += record.count;
+      row.spotAmount += record.amount;
+    }
+    if (record.reason && !row.reasons.includes(record.reason))
+      row.reasons.push(record.reason);
+  }
+  return [...rows.values()];
+}
