@@ -2839,3 +2839,56 @@ dialog:has(.comparison) article {
   > .groupBranch::before {
   display: none;
 }
+
+/* Two projected organizational trees, with independently scrolling branches. */
+.reorg { min-width: 0; }
+.reorgForm, .reorgToolbar, .reorgReview, .reorgPaneActions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s);
+  margin-block: var(--s);
+}
+.reorgForm > label, .reorgForm > div { display: grid; gap: calc(var(--s) / 2); min-width: 0; flex: 1 1 140px; }
+.reorgForm input, .reorgForm select { width: 100%; min-width: 0; }
+.reorgMetrics b { font-size: var(--title); overflow-wrap: anywhere; }
+.reorgBoard { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: var(--s); align-items: stretch; }
+.reorgPane { min-width: 0; border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; overflow: hidden; }
+.reorgPaneHead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s); padding: var(--s); background: var(--head); border-bottom: 1px solid var(--line); }
+.reorgPaneHead b { flex: 1 1 auto; overflow-wrap: anywhere; }
+.reorgPane[data-side="destination"] .reorgPaneHead { background: var(--sel); }
+.reorgPaneActions { padding-inline: var(--s); margin-block: calc(var(--s) / 2); }
+.reorgTree { min-height: 180px; height: clamp(180px,36vh,440px); overflow: auto; padding: var(--s); }
+.reorgChildren { border-left: 1px solid var(--line); margin-left: calc(var(--s) / 2); padding-left: calc(var(--s) / 2); }
+.reorgBranch, .reorgLane { min-width: 0; padding-bottom: calc(var(--s) / 2); }
+.reorgRow { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--s) / 2); padding: calc(var(--s) / 2); border: 1px solid var(--line); border-radius: var(--r); min-width: 0; background: var(--head); }
+.reorgRow[data-selected="true"] { border-left: 3px solid var(--blue); background: var(--sel); }
+.reorgRow input[type="checkbox"] { flex: 0 0 auto; width: auto; min-width: 0; }
+.reorgRow .branchToggle { flex: 0 0 auto; }
+.reorgRow select { max-width: 100%; min-width: 0; font-size: var(--label); }
+.reorgNodeName { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; }
+.reorgNodeName small { display: inline; color: var(--sub); }
+.reorgDetail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reorgRole { background: transparent; border: 0; }
+.reorgBranch[data-kind="person"] .reorgRow { background: transparent; border-color: transparent; }
+.reorgBranch[data-kind="person"] .reorgRow[data-selected="true"] { background: var(--sel); border-left-color: var(--blue); }
+.reorgArrow { align-self: center; color: var(--sub); }
+.reorgArrow svg { width: 20px; }
+.reorgMobile { display: none; }
+.reorgReview { border-top: 1px solid var(--line); padding-top: var(--s); }
+.reorgReview b { display: flex; align-items: center; gap: var(--s); }
+.reorgReview svg { width: 16px; }
+.reorgAssets { max-height: 45vh; overflow: auto; border: 1px solid var(--line); padding: var(--s); }
+.reorgAsset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s); border-bottom: 1px solid var(--line); padding-block: calc(var(--s) / 2); }
+.reorgAsset b { flex: 1 1 120px; overflow-wrap: anywhere; }
+.reorgChecks { max-height: 22vh; overflow: auto; padding: var(--s); border: 1px solid var(--line); color: var(--sub); }
+.reorgChecks small { display: block; }
+@media(max-width: 760px) {
+  .reorgBoard { grid-template-columns: minmax(0,1fr); }
+  .reorgMobile { display: flex; }
+  .reorgArrow, .reorgBoard[data-mobile="source"] .reorgPane[data-side="destination"], .reorgBoard[data-mobile="destination"] .reorgPane[data-side="source"] { display: none; }
+  .reorgTree { height: clamp(180px,36vh,360px); }
+}
+.reorgRow select { width: auto; max-width: min(100%, 15em); flex: 0 1 auto; }
+@media(max-width: 560px) {
+  .reorgMetrics b { font-size: var(--body); }
+  .reorgRow select { max-width: 100%; }
+}
+.reorgMobile { scroll-margin-top: calc(var(--s) * 6); }

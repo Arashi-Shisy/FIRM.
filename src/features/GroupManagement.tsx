@@ -9,6 +9,7 @@ import {
   type GroupAccess,
 } from "../engine/groupManagement";
 import { fmt } from "./Stocks";
+import { Reorganization } from "./Reorganization";
 
 const accessLabel: Record<GroupAccess, string> = {
   home: "自社経営",
@@ -143,42 +144,49 @@ export function GroupManagement({ choose }: { choose: (id: number) => void }) {
   };
   return (
     <Panel title={g.name + "　｜　グループ経営"}>
-      <div className="groupMetrics" aria-label="グループの概要">
-        <div>
-          <small>子会社（直接・間接）</small>
-          <b>{companies.length ? companies.length - 1 : 0} 社</b>
+      {tab !== 3 && (
+        <div className="groupMetrics" aria-label="グループの概要">
+          <div>
+            <small>子会社（直接・間接）</small>
+            <b>{companies.length ? companies.length - 1 : 0} 社</b>
+          </div>
+          <div>
+            <small>完全支配・稼働中</small>
+            <b>{full} 社</b>
+          </div>
+          <div>
+            <small>CEO自律・監督対象</small>
+            <b>{open.length - full} 社</b>
+          </div>
+          <div>
+            <small>その他の出資関係</small>
+            <b>{investments.length} 件</b>
+          </div>
         </div>
-        <div>
-          <small>完全支配・稼働中</small>
-          <b>{full} 社</b>
-        </div>
-        <div>
-          <small>CEO自律・監督対象</small>
-          <b>{open.length - full} 社</b>
-        </div>
-        <div>
-          <small>その他の出資関係</small>
-          <b>{investments.length} 件</b>
-        </div>
-      </div>
+      )}
       <div className="tabs">
-        {["資本関係図", "グループ企業一覧", "関連会社・その他出資"].map(
-          (label, i) => (
-            <button
-              type="button"
-              key={label}
-              className={tab === i ? "on" : ""}
-              aria-pressed={tab === i}
-              onClick={() => setTab(i)}
-            >
-              {label}
-            </button>
-          ),
-        )}
+        {[
+          "資本関係図",
+          "グループ企業一覧",
+          "関連会社・その他出資",
+          "組織再編",
+        ].map((label, i) => (
+          <button
+            type="button"
+            key={label}
+            className={tab === i ? "on" : ""}
+            aria-pressed={tab === i}
+            onClick={() => setTab(i)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
-      <article className="groupNotice">
-        現状は資本関係と経営権限の候補を確認できます。CEOの任免・直接操作・連結決算は次の実装で解放予定です。
-      </article>
+      {tab !== 3 && (
+        <article className="groupNotice">
+          現状は資本関係と経営権限の候補を確認できます。CEOの任免・直接操作・連結決算は次の実装で解放予定です。
+        </article>
+      )}
       {tab === 0 && (
         <>
           <small className="groupLegend">
@@ -274,6 +282,7 @@ export function GroupManagement({ choose }: { choose: (id: number) => void }) {
           />
         </>
       )}
+      {tab === 3 && <Reorganization />}
       {tab === 2 && (
         <>
           <small>

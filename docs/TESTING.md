@@ -39,7 +39,7 @@ npm run build
 |---|---|
 | `npm run test:browser:supply` | 創業、開発・取引・割当、主要経営画面 |
 | `npm run test:browser:stocks` | IPO・株式・資本政策 |
-| `npm run test:browser:group` | 資本関係図、グループ企業/出資一覧、企業分析への遷移、製品ミニグラフの領域内表示 |
+| `npm run test:browser:group` | 資本関係図、グループ企業/出資一覧、組織再編案（部分選択・残存案・吸収統合・モバイル）、企業分析への遷移、製品ミニグラフの領域内表示 |
 | `npm run test:browser:slots` | クラウドセーブ、競合・復元、端末切替 |
 | `npm run test:browser:desk` | 社長室、専門画面への直接切替、表示状態の維持、秘書の助言・個別ダイアログ |
 | `npm run test:browser` | 上記5本すべて |

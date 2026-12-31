@@ -35,6 +35,31 @@ product.life.rows = Array.from({ length: 10 }, (_, i) => [
   null,
 ]);
 g.week = 11;
+const people = g.people
+  .flatMap((p, i) =>
+    g.economy.profiles[i].employer == null &&
+    g.economy.profiles[i].executive == null &&
+    !g.economy.profiles[i].retired
+      ? [i]
+      : [],
+  )
+  .slice(0, 3);
+for (const id of people) g.people[id].hired = true;
+g.units = [
+  {
+    name: "LYNX製造",
+    role: 1,
+    ids: people.slice(0, 2),
+    task: { role: 1, item: g.items.length - 1, label: "LYNX 生産" },
+  },
+];
+g.economy.groups = [
+  { name: "情報機器事業部", division: true, children: [1], manager: people[2] },
+  { name: "製造部", division: false, children: [0], manager: null },
+];
+g.economy.firms[2].business.groups = [
+  { name: "承継部署", division: false, children: [0], manager: null },
+];
 
 const built = process.env.BUILT === "1";
 const server = built
@@ -76,11 +101,9 @@ try {
     })
     .click();
   assert.equal(await p.locator(".groupNode").count(), 4);
-  let indirect = p
-    .locator(".groupNode")
-    .filter({
-      has: p.getByRole("button", { name: g.companies[1].name, exact: true }),
-    });
+  let indirect = p.locator(".groupNode").filter({
+    has: p.getByRole("button", { name: g.companies[1].name, exact: true }),
+  });
   assert.match(await indirect.innerText(), /直接 100% · 本社持分 60%/);
   assert.equal(await indirect.getAttribute("data-access"), "supervise");
   assert.equal(
@@ -107,6 +130,57 @@ try {
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   if (process.env.QA_SHOTS)
     await p.screenshot({ path: "/tmp/firm-group-mobile.png" });
+  await p.setViewportSize({ width: 1506, height: 938 });
+  await click("組織再編");
+  await p
+    .getByRole("textbox", { name: "新会社名", exact: true })
+    .fill("NAGIVIA 子会社");
+  await p
+    .getByRole("checkbox", { name: "情報機器事業部を移管", exact: true })
+    .check();
+  const source = p.locator('.reorgPane[data-side="source"]'),
+    dest = p.locator('.reorgPane[data-side="destination"]');
+  assert.match(await dest.innerText(), /NAGIVIA 子会社/);
+  assert.match(await dest.innerText(), /LYNX製造/);
+  await source
+    .getByRole("button", { name: "LYNX製造を展開", exact: true })
+    .click();
+  await source
+    .getByRole("checkbox", {
+      name: g.people[people[0]].name + "を移管",
+      exact: true,
+    })
+    .uncheck();
+  assert.match(
+    await p.locator(".reorgMetrics").innerText(),
+    /移管対象\s*2 名・1 ユニット/,
+  );
+  await click("元会社の残存案");
+  assert.match(await source.innerText(), /残存案/);
+  assert.match(await source.innerText(), new RegExp(g.people[people[0]].name));
+  await click("移管対象を選択");
+  await click("資産・契約の候補を見る");
+  assert.match(await p.locator(".reorgAssets").innerText(), /LYNX Notebook/);
+  await click("詳細を閉じる");
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: "/tmp/reorg-desktop.png" });
+  await click("吸収合併");
+  assert.equal(await p.getByLabel("移管元企業").locator("option").count(), 1);
+  await p.getByLabel("承継部署の承継方法").selectOption(home + ":department:1");
+  assert.equal(await dest.getByText("承継部署", { exact: true }).count(), 0);
+  assert.match(await dest.innerText(), /製造部/);
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: "/tmp/reorg-absorb.png" });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click("移管先の組織案");
+  assert.ok(await dest.isVisible());
+  assert.equal(await source.isVisible(), false);
+  assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
+  if (process.env.QA_SHOTS)
+    await p.screenshot({ path: "/tmp/reorg-mobile.png" });
+  await click("資本関係図");
+  await p.setViewportSize({ width: 1506, height: 938 });
+  await p.setViewportSize({ width: 390, height: 844 });
   await click("製品・在庫");
   await p.locator(".strip .spark svg").waitFor();
   async function chartFits() {
