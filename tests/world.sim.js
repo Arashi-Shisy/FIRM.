@@ -2,7 +2,8 @@ import { cohort } from "./cohort.js";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import { workforce } from "./workforce.js";
 import assert from "node:assert/strict";
-import { world, advance } from "../src/engine/index.ts";
+import { seedWorld, startWorld } from "../src/engine/catalog.ts";
+import { advance } from "../src/engine/index.ts";
 import { A, carrying, statements } from "../src/engine/accounting.ts";
 import { indexFor } from "../src/engine/indexes.ts";
 import { encode, decode } from "../src/storage/cloud.ts";
@@ -124,7 +125,9 @@ try {
     for (const seed of options.seeds) {
       context = { companies, seed, phase: "generation", week: null };
       const start = performance.now();
-      const g = world("検証", seed, "test", { companies });
+      const seeded = seedWorld("検証", seed, "test", { companies });
+      const layout = markets(seeded);
+      const g = startWorld(seeded);
       const initial = markets(g);
       const generated = Math.round(performance.now() - start);
       assert.equal(
@@ -132,7 +135,8 @@ try {
         companies === 500 ? 150 : companies === 300 ? 100 : 56,
       );
       if (companies >= 300) {
-        assert.ok(initial.empty && initial.sole && initial.max >= 4);
+        assert.ok(layout.empty && layout.sole && layout.max >= 4);
+        audit(g, context);
         assert.ok(g.economy.firms.every((f) => f.book.failed == null));
       }
       const weeks = options.weeks ?? (companies === 500 ? 260 : 104);

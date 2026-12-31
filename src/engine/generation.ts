@@ -1,9 +1,25 @@
-﻿import { allocateIndustries } from "./industries";
+﻿import { potentialDemand } from "./consumerDemand";
+import { allocateIndustries } from "./industries";
 import type { Game, Item } from "./types";
 import { groups, materials, random, field } from "./catalog";
 import { nameNpcCompanies } from "./naming";
 
 export const worldDefaults = { companies: 500, categories: 100 };
+export const isStandardWorld = (companies: number | undefined, items: number) =>
+  companies === worldDefaults.companies &&
+  items === worldDefaults.categories + 50;
+
+// Installed capacity is estimated once. Only staffed lines can produce stock.
+export function openingOutput(items: Item[], makers: number[]) {
+  return items.map((p, id) => {
+    if (p.mat || !makers[id]) return 0;
+    const coverage = makers[id] === 1 ? 0.65 : makers[id] === 2 ? 0.86 : 0.98;
+    return (
+      potentialDemand(worldDefaults.companies, true, p.price, id) * coverage
+    );
+  });
+}
+
 const families = [
   [
     "情報機器",

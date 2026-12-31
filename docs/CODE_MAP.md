@@ -4,7 +4,7 @@
 
 | 改修対象 | エンジン・入口 | UI | 主なテスト | 仕様 |
 |---|---|---|---|---|
-| 世界生成・規模・命名 | `catalog.ts` world、`generation.ts`、`industries.ts`、`economy.ts` initialize、`naming.ts`、`namingDictionary.ts`、`personNaming.ts`、`personNameDictionary.ts` | `World.tsx` | `game.test.js`、`naming.test.js`、`person-naming.test.js`、`world.sim.js` | [自律経済](WORLD_SIMULATION.md) |
+| 世界生成・規模・命名 | `catalog.ts` world/seedWorld/startWorld、`week.ts` prepareMarkets、`generation.ts` openingOutput、`industries.ts`、`economy.ts` initialize、`naming.ts`、`namingDictionary.ts`、`personNaming.ts`、`personNameDictionary.ts` | `World.tsx` | `game.test.js`、`naming.test.js`、`person-naming.test.js`、`world.sim.js` | [自律経済](WORLD_SIMULATION.md) |
 | 週送り・NPC経営 | `week.ts` advance、`business.ts` operate、`management.ts` decide、`workforce.ts` quarterly、`startups.ts` | `World.tsx`、`CompanyLink`（Connections.tsx） | `management.test.js`、`workforce.test.js`、`growth-policy.test.js`、`world.sim.js` | [会社モデル](COMPANY_MODEL.md)、[自律経済](WORLD_SIMULATION.md) |
 | NPC創業・再建・自主廃業 | `startups.ts` incorporate、`entryPlan.ts` candidates、`entry.ts` enter/recordEntry、`closure.ts` closeVoluntarily | `Connections.tsx`、`World.tsx` | `startup-lifecycle.test.js`、`management.test.js`、`world.sim.js`、`cohort.js` | [NPC企業のライフサイクル](NPC_LIFECYCLE.md) |
 | 実績に基づく企業規模・沿革 | `companySize.ts`（測定・四半期判定）、`business.ts` 決算 | `World.tsx`、`Connections.tsx` | `company-size.test.js`、`stocks.browser.js` | [企業規模](GAME_GUIDE.md#世界の規模と市場) |
@@ -22,7 +22,7 @@
 | 組織再編（新設・吸収合併の試算） | `reorganization.ts` reorganizationOptions/reorganizationOrganization/toggleSubtree/previewReorganization（読み取り専用） | `Reorganization.tsx`（GroupManagement.tsx） | `reorganization.test.js`、`group.browser.js` | [組織再編](CAPITAL_FOUNDATION.md#組織再編の選択試算基盤) |
 | ニュース・凪の助言 | `news.ts`、各機能の共通計算 | `briefing.ts`、`advice.ts`、`Office.tsx`、`Guide.tsx`、`News.tsx` | `news.test.js`、`office.test.js`、`desk.browser.js` | [UI](UI_IMPLEMENTATION.md) |
 | 長期履歴・期間表示 | `history.ts`、`accounting.ts`、`exchange.ts`、`publicity.ts`、`lifecycle.ts`、`stocks.ts` | `src/components/Periods.tsx`、`Overview.tsx`、`Financials.tsx`、`World.tsx`、`ProductMarkets.tsx`、`ProductLife.tsx`、`Stocks.tsx`、`Investments.tsx` | `history.test.js`、`history-ranges.test.js`、`history-ui.test.js`、`markets.test.js` | [長期履歴](GAME_GUIDE.md#長期履歴の表示) |
-| セーブ・旧データ・再現性 | `commands.ts` restore、`week.ts`、`src/storage/cloud.ts`、`src/storage/local.ts`、`src/storage/slots.ts`、`src/workers/simulation.ts` | `Cloud.tsx`、`src/main.tsx` | `game.test.js`、`history.test.js`、`history-ranges.test.js`、`slots.browser.js`、`world.sim.js` | [セーブ](GAME_GUIDE.md#セーブ) |
+| セーブ・旧データ・再現性 | `commands.ts` restore、`week.ts`、`src/storage/cloud.ts`、`src/storage/local.ts`、`src/storage/slots.ts`、`src/workers/simulation.ts`、`src/workers/week.worker.ts` | `Cloud.tsx`、`src/main.tsx` | `game.test.js`、`history.test.js`、`history-ranges.test.js`、`slots.browser.js`、`world.sim.js` | [セーブ](GAME_GUIDE.md#セーブ) |
 | UI・画面遷移・表示 | `src/main.tsx`、`src/components/`、`src/styles/` | `Screens.tsx`、`display.ts`、`src/components/Directory.tsx`、`src/components/Comparison.tsx`、`src/components/ItemSelect.tsx`、`OfferComparison.tsx` | `display.test.js`、`comparison-ui.test.js`、`filter-ui.test.js`、`category-ui.test.js`、`layout-ui.test.js`、`org-compact-ui.test.js`、各ブラウザテスト | [デザインシステム](DESIGN_SYSTEM.md)、[UI](UI_IMPLEMENTATION.md) |
 | DB・公開 | `supabase/migrations/`、`src/storage/cloud.ts`、`.github/workflows/pages.yml`、`vite.config.ts` | `Cloud.tsx` | `db.test.js`、`slots.browser.js` | [DB手順](DB_MIGRATIONS.md) |
 

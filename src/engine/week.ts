@@ -1,3 +1,4 @@
+import { consumerMarketMetrics } from "./marketDiagnostics";
 import { closeVoluntarily } from "./closure";
 import { recruitingRound } from "./recruitment";
 import { staffSnapshot, weeklyNews } from "./news";
@@ -7,11 +8,43 @@ import { careers } from "./careers";
 import type { Game } from "./types";
 import { incorporate } from "./startups";
 import { reviewExecutives } from "./executives";
-export function advance(g: Game) {
-  if (g.book?.failed) throw Error("倒産した会社です");
+function beginWeek(g: Game) {
   for (const [id, f] of g.economy.firms.entries())
     if (f.business?.management?.entry?.closing) closeVoluntarily(g, id);
   incorporate(g);
+}
+function personnelRound(g: Game) {
+  const events = careers(g);
+  reviewExecutives(g);
+  return events;
+}
+export function prepareMarkets(g: Game, progress?: (week: number) => void) {
+  for (let w = 1; w <= 104; w++) {
+    beginWeek(g);
+    markets(g, g.week, true, true);
+    personnelRound(g);
+    g.week++;
+    recruitingRound(g);
+    progress?.(w);
+    if (w < 52 || w % 13) continue;
+    const rows = g.economy.markets
+      .filter((m) => m && !m.material)
+      .map(consumerMarketMetrics);
+    const total = rows.reduce((n, m) => n + m.demand, 0);
+    const supply = rows.reduce((n, m) => n + m.supply, 0);
+    const competitive = rows.filter((m) => m.knownProducers >= 2);
+    const active = g.economy.firms.filter((f) => f.history.at(-1)?.sales);
+    if (
+      supply >= total * 0.82 &&
+      competitive.length >= rows.length * 0.65 &&
+      active.length >= g.companies.length * 0.65
+    )
+      break;
+  }
+}
+export function advance(g: Game) {
+  if (g.book?.failed) throw Error("倒産した会社です");
+  beginWeek(g);
   const { wages, interest } = cashPlan(g);
   const active = g.units.filter((u) => u.task && u.ids.length);
   markets(g, g.week);
@@ -21,8 +54,7 @@ export function advance(g: Game) {
     if (p.hired) p.previousSkills = p.skills.slice();
     else if (p.previousSkills) delete p.previousSkills;
   const staff = staffSnapshot(g);
-  const events = careers(g);
-  reviewExecutives(g);
+  const events = personnelRound(g);
   if (g.history.length >= 104) g.history.splice(0, g.history.length - 103);
   g.history.push({
     week: g.week++,

@@ -1,3 +1,4 @@
+import { seedWorld, startWorld } from "../src/engine/catalog.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, advance, apply, restore } from "../src/engine/index.ts";
@@ -10,7 +11,7 @@ import {
 } from "../src/engine/stocks.ts";
 
 test("500社の初期上場構成は規模別10・24・18・3社、非上場では創業者が全株を保有する", () => {
-  const g = world("上場構成", 42, "capital");
+  const g = seedWorld("上場構成", 42, "capital");
   const e = g.economy;
   assert.equal(e.investors.filter((v) => v.profile.kind === "機関").length, 20);
   assert.equal(
@@ -23,7 +24,7 @@ test("500社の初期上場構成は規模別10・24・18・3社、非上場で�
     if (x.listed) {
       counts[f.plants >= 12 ? 0 : f.plants >= 6 ? 1 : f.plants >= 2 ? 2 : 3]++;
       assert.ok(f.business.listed != null);
-      assert.ok(x.report);
+      assert.equal(x.report, undefined);
     } else {
       assert.equal(x.founder, outstanding(x));
       assert.ok(x.funds.every((q) => q === 0));
@@ -38,6 +39,18 @@ test("500社の初期上場構成は規模別10・24・18・3社、非上場で�
     );
   }
   assert.deepEqual(counts, [10, 24, 18, 3]);
+  startWorld(g);
+  for (const x of e.exchange) {
+    if (x.listed) assert.ok(x.report);
+    assert.equal(
+      x.issued,
+      x.founder +
+        x.treasury +
+        x.funds.reduce((n, q) => n + q, 0) +
+        Object.values(x.holders).reduce((n, h) => n + h.qty, 0),
+    );
+  }
+  assert.equal(listingFor(g)[0][1], 0);
   assert.equal(e.exchange.at(-1).listed, false);
   assert.equal(e.exchange.at(-1).founder, 10);
   assert.deepEqual(
@@ -48,7 +61,10 @@ test("500社の初期上場構成は規模別10・24・18・3社、非上場で�
   const ranks = initialListedCompanies(g);
   assert.equal(ranks.size, 55);
   assert.equal(g.seed, seed);
-  const privateId = e.exchange.findIndex((x) => !x.listed);
+  const privateId = e.exchange.findIndex(
+    (x, i) => !x.listed && e.firms[i]?.history.at(-1)?.profit < 0,
+  );
+  assert.ok(privateId >= 0);
   assert.throws(
     () => apply(g, { type: "buy", target: privateId, qty: 1 }),
     /取引対象/,

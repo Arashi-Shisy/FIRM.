@@ -83,7 +83,9 @@ try {
   await page.getByRole("button", { name: "ニューゲーム", exact: true }).click();
   await page.fill("[name=name]", "表示検証");
   await page.getByRole("button", { name: "設立する", exact: true }).click();
-  await page.getByRole("button", { name: "次週へ", exact: true }).click();
+  await page
+    .getByRole("button", { name: "次週へ", exact: true })
+    .click({ timeout: 120000 });
   await page
     .getByRole("button", { name: "次週へ", exact: true })
     .waitFor({ state: "visible" });
@@ -97,6 +99,10 @@ try {
     await click("市場情報", nav);
     await click("市場分析");
     await check("市場分析");
+    await page
+      .getByText(/店頭需給.*供給メーカー/)
+      .first()
+      .waitFor({ state: "attached" });
     await optional("推移グラフ");
     await optional("需給指標");
     for (const name of ["競合・シェア", "購買層", "企業間取引"])

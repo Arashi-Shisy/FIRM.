@@ -1,3 +1,4 @@
+import { openingOutput } from "./generation";
 import { recordEntry } from "./entry";
 import { reviewSize, type SizeReview } from "./companySize";
 import { allocateOrders, customer, type Bid } from "./allocation";
@@ -89,7 +90,7 @@ export function catalogue(g: Game) {
         }) as Item,
     );
 }
-export function initializeBusinesses(g: Game, seed = false) {
+export function initializeBusinesses(g: Game, seed = false, standard = false) {
   g.controlledId ??= g.companies.length;
   const firms = g.economy.firms;
   if (firms.every((f) => f.business)) return;
@@ -109,9 +110,15 @@ export function initializeBusinesses(g: Game, seed = false) {
   for (const f of firms)
     for (const id of f.products) {
       sellers[id]++;
-      if (!base[id].mat)
+      if (!standard && !base[id].mat)
         requireInputs(id, expanded ? 4.5 * linesPerProduct(f.plants) : 10);
     }
+  const output = standard ? openingOutput(base, sellers) : [];
+  if (standard) {
+    output.forEach((n, id) => {
+      if (n) requireInputs(id, n);
+    });
+  }
   const clients = base.map(() => 0);
   for (const info of g.companies)
     for (const id of info.buys ?? []) clients[id]++;
@@ -119,6 +126,7 @@ export function initializeBusinesses(g: Game, seed = false) {
   g.economy.profiles.forEach((p, id) => {
     if (p.employer != null) staff[p.employer].push(id);
   });
+  const anchors = new Set<number>();
   const contracted = new Set<number>();
   firms.forEach((f, i) => {
     if (f.business) return;
@@ -154,6 +162,7 @@ export function initializeBusinesses(g: Game, seed = false) {
     const needs = new Map<number, number>(),
       list: number[] = [];
     let next = base.length;
+    const storeLines: number[] = [];
     for (const id of f.products) {
       const p = base[id];
       const sku = p.mat ? id : next++;
@@ -188,10 +197,20 @@ export function initializeBusinesses(g: Game, seed = false) {
         };
         list.push(sku);
       }
-      const lines = p.mat
-        ? Math.max(1, Math.ceil(required[id] / Math.max(1, sellers[id]) / 8))
-        : linesPerProduct(f.plants) +
-          Math.ceil(required[id] / Math.max(1, sellers[id]) / 10);
+      // Plan around 7 components or 7.5 finished units per staffed line.
+      const lines = standard
+        ? Math.max(
+            1,
+            Math.round(
+              (output[id] + required[id]) / sellers[id] / (p.mat ? 7 : 7.5),
+            ),
+          )
+        : p.mat
+          ? Math.max(1, Math.ceil(required[id] / Math.max(1, sellers[id]) / 8))
+          : linesPerProduct(f.plants) +
+            Math.ceil(required[id] / Math.max(1, sellers[id]) / 10);
+      if (standard && !p.mat)
+        for (let j = 0; j < Math.ceil(lines * 0.72); j++) storeLines.push(sku);
       for (let j = 0; j < lines; j++)
         add({ role: 1, item: sku, label: p.name + " 生産" });
       for (const m of materials(p))
@@ -253,6 +272,16 @@ export function initializeBusinesses(g: Game, seed = false) {
         label: "製品改良",
       });
     const owned = list.filter((id) => b.inventory[id]?.own);
+    if (standard && info.channel === "小売") {
+      for (const id of list) {
+        // Concentrate the first retail route, then add independent outlets.
+        const slots = !anchors.has(id)
+          ? Math.max(1, Math.ceil(output[id] / 23))
+          : 1;
+        anchors.add(id);
+        for (let j = 0; j < slots; j++) storeLines.push(id);
+      }
+    }
     const stores = Array.from(
       {
         length: Math.max(
@@ -267,7 +296,8 @@ export function initializeBusinesses(g: Game, seed = false) {
                   : 0,
               )
             : 0,
-          Math.ceil(owned.length * 0.7 * linesPerProduct(f.plants)),
+          storeLines.length ||
+            Math.ceil(owned.length * 0.7 * linesPerProduct(f.plants)),
         ),
       },
       () => [] as number[],
@@ -277,6 +307,7 @@ export function initializeBusinesses(g: Game, seed = false) {
       expanded &&
       owned.length === 1 &&
       f.plants === 1 &&
+      (!standard || storeLines.length <= 2) &&
       sellers[f.products[0]] > 1 &&
       !contracted.has(f.products[0]) &&
       g.companies.some(
@@ -289,7 +320,7 @@ export function initializeBusinesses(g: Game, seed = false) {
         j < Math.max(list.length, stores.length) && list.length;
         j++
       )
-        stores[j % stores.length].push(list[j % list.length]);
+        stores[j % stores.length].push(storeLines[j] ?? list[j % list.length]);
     stores.forEach((items, j) => {
       if (items.length)
         add({
@@ -368,8 +399,15 @@ export function initializeBusinesses(g: Game, seed = false) {
         0,
         ...[...needs.keys()].map((id) => base[id].price),
       );
+      // Fund two input cycles of eight units per line, in addition to fixed costs.
       const funds =
         b.units.length * (g.industrial ? 850 : 65) +
+        (standard
+          ? [...needs].reduce(
+              (sum, [id, n]) => sum + base[id].price * n * 16,
+              0,
+            )
+          : 0) +
         800 +
         (g.industrial ? 60 * exposure : 0);
       f.book.balance[A.Cash] += funds;
@@ -433,7 +471,11 @@ export function firmState(
     },
   };
 }
-export function companiesForWeek(g: Game, week: number) {
+export function companiesForWeek(
+  g: Game,
+  week: number,
+  beforeFounding = false,
+) {
   const lookup = indexFor(g, week),
     base = catalogue(g);
   const staff = g.companies.map(() => [] as number[]);
@@ -464,7 +506,7 @@ export function companiesForWeek(g: Game, week: number) {
   for (const i of g.economy.firms.keys()) {
     add(firmState(g, i, week, base), i, staff[i]);
   }
-  if (week === g.week) {
+  if (!beforeFounding && week === g.week) {
     g.book ??= playerBook(g);
     add(g, g.companies.length, own);
   }
@@ -833,8 +875,8 @@ function* tradeRound(
       ? (t.buy ? "仕入 " : "売却 ") + qty + " 個 / " + amount + "万円"
       : results[0].reason);
 }
-export function operate(g: Game, week: number) {
-  const all = companiesForWeek(g, week);
+export function operate(g: Game, week: number, beforeFounding = false) {
+  const all = companiesForWeek(g, week, beforeFounding);
   const contracts = contractRound(g, all, week);
   const plans = new Set<number>();
   const pool =

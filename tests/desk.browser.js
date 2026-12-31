@@ -33,6 +33,7 @@ try {
   await click("ニューゲーム");
   await p.fill("[name=name]", "テスト産業");
   await click("設立する");
+  await p.waitForSelector(".shell", { timeout: 120000 });
 
   await p.locator(".office .nagi img").first().waitFor({ state: "attached" });
   await p.evaluate(() =>

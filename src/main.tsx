@@ -184,6 +184,7 @@ function App() {
     { page, go, home, memory, revision, contract } = useNavigation(),
     [popup, open] = useState<Popup | null>(null);
   const [selection, setSelection] = useState<[number, number]>([5, -1]);
+  const [preparedWeeks, setPreparedWeeks] = useState<number>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const close = () => open(null);
@@ -490,18 +491,35 @@ function App() {
           close={close}
           ok="設立する"
           submit={async (f) => {
-            const { state, json } = await run({
-              kind: "create",
-              name: String(f.get("name")).trim(),
-              companies:
-                Number(import.meta.env.VITE_COMPANY_COUNT) || undefined,
-            });
-            load(state);
-            void store(state, json);
+            setPreparedWeeks(0);
+            try {
+              const { state, json } = await run(
+                {
+                  kind: "create",
+                  name: String(f.get("name")).trim(),
+                  companies:
+                    Number(import.meta.env.VITE_COMPANY_COUNT) || undefined,
+                },
+                setPreparedWeeks,
+              );
+              load(state);
+              void store(state, json);
+            } finally {
+              setPreparedWeeks(undefined);
+            }
           }}
         >
           <p>初期資金は 1,000 万円です。</p>
           <Field label="会社名" />
+          {preparedWeeks != null && (
+            <p role="status">
+              {preparedWeeks
+                ? "市場を育成中　" +
+                  preparedWeeks +
+                  "週完了（標準52週・最大104週）"
+                : "企業と供給網を準備中…"}
+            </p>
+          )}
         </Modal>
       )}
       {(popup?.kind === "load" || popup?.kind === "cloud") && (

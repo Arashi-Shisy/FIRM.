@@ -1,3 +1,5 @@
+import { isStandardWorld } from "./generation";
+import { potentialDemand } from "./consumerDemand";
 import { field, materials, random } from "./catalog";
 import type { Game, Item } from "./types";
 
@@ -269,7 +271,16 @@ export function allocateIndustries(
   const supplies = items.flatMap((x, i) => (x.mat ? [i] : []));
   const pick = (ids: number[]) => ids[random(rng, ids.length)];
   // Keep inputs used by legacy chains and by other industries open. Entry barriers vary by category.
-  const open = finals.filter((i) => i < 25 || random(rng, 100) >= 14);
+  const standard = isStandardWorld(count, items.length);
+  const open = finals.filter(
+    (i) => i < 25 || random(rng, 100) >= (standard ? 8 : 14),
+  );
+  const producers = items.map(() => 0);
+  const targets = items.map(
+    (p, id) =>
+      potentialDemand(count, true, p.price, id) *
+      (!standard || id < 25 ? 1 : 0.55 + random(rng, 71) / 100),
+  );
   const weights = open.flatMap(
     (i) => Array(1 + random(rng, 4) ** 2).fill(i) as number[],
   );
@@ -305,7 +316,15 @@ export function allocateIndustries(
   }
   for (let i = 0; i < makers; i++) {
     const c = firms[order[i]],
-      id = open[i] ?? pick(weights);
+      id =
+        open[i] ??
+        (standard
+          ? open.reduce((a, b) =>
+              targets[a] / (1 + producers[a]) >= targets[b] / (1 + producers[b])
+                ? a
+                : b,
+            )
+          : pick(weights));
     c.makes!.push(id);
     if (c.plants! >= 6) {
       const related = open.filter(
@@ -314,11 +333,17 @@ export function allocateIndustries(
       for (let j = 0; j < (c.plants! >= 12 ? 5 : 1) && related.length; j++)
         c.makes!.push(related.splice(random(rng, related.length), 1)[0]);
     }
+    for (const item of c.makes!) producers[item]++;
     for (const item of c.makes!)
       for (const part of materials(items[item])) {
-        load[part.id] += part.count;
+        if (!standard) load[part.id] += part.count;
         if (!c.buys!.includes(part.id)) c.buys!.push(part.id);
       }
+  }
+  if (standard) {
+    for (const id of open)
+      for (const part of materials(items[id]))
+        load[part.id] += targets[id] * part.count;
   }
   const propagate = (id: number, n: number) => {
     for (const part of materials(items[id])) {

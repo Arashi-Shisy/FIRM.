@@ -11,6 +11,7 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
         undefined,
         undefined,
         data.companies ? { companies: data.companies } : {},
+        (progress) => self.postMessage({ progress }),
       );
     else {
       current = data.state ?? current;

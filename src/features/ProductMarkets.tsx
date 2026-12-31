@@ -1,4 +1,7 @@
-import { consumerMarketMetrics } from "../engine/marketDiagnostics";
+import {
+  consumerMarketMetrics,
+  marketStage,
+} from "../engine/marketDiagnostics";
 import { useView } from "../components/navigation";
 import { ownMarketIds } from "./marketNavigation";
 import { ItemSelect } from "../components/ItemSelect";
@@ -245,7 +248,10 @@ export function ProductMarkets({
                     </b>
                     {competition && (
                       <p>
-                        実売 {competition.sold} 個/週
+                        店頭需給　{marketStage(competition.supplyRatio)}
+                        {"　"}供給メーカー {competition.knownProducers} 社
+                        {competition.unknownOrigin && "（出所不明を除く）"}
+                        {"　"}実売 {competition.sold} 個/週
                         {"　"}販売率{" "}
                         {competition.sellThrough == null
                           ? "—"

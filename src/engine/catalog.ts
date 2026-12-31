@@ -1,8 +1,14 @@
 import { ownerOf } from "./portfolio";
 import { personNamePool } from "./personNaming";
 import { extendIndustry } from "./industries";
+import { prepareMarkets } from "./week";
 import { founding } from "./news";
-import { worldDefaults, expandCatalog, generateCompanies } from "./generation";
+import {
+  isStandardWorld,
+  worldDefaults,
+  expandCatalog,
+  generateCompanies,
+} from "./generation";
 import { genderFor, initialize, leadership } from "./economy";
 import type { Item, Game, Unit } from "./types";
 export const roles = ["開発", "生産", "営業", "小売", "採用", "広報", "調達"];
@@ -79,12 +85,11 @@ export function materials(p: Item) {
 }
 export function inputIds(g: Game, id: number) {
   const input = g.items[id];
-  return input.mat
-    ? [id]
-    : [
-        id,
-        ...g.items.flatMap((p, i) => (p.category === input.name ? [i] : [])),
-      ];
+  const ids = [id];
+  if (!input.mat)
+    for (let i = 0; i < g.items.length; i++)
+      if (g.items[i].category === input.name) ids.push(i);
+  return ids;
 }
 export function inputQty(g: Game, id: number) {
   return inputIds(g, id).reduce((sum, i) => sum + (g.items[i].qty ?? 0), 0);
@@ -100,7 +105,25 @@ export function world(
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
   id: string = crypto.randomUUID(),
   options: Partial<typeof worldDefaults> = {},
+  progress?: (week: number) => void,
 ): Game {
+  return startWorld(seedWorld(name, seed, id, options), progress);
+}
+
+export function startWorld(g: Game, progress?: (week: number) => void) {
+  if (isStandardWorld(g.worldSize, g.items.length)) {
+    prepareMarkets(g, progress);
+    g.playerFoundedWeek = g.week;
+  }
+  return founding(g);
+}
+
+export function seedWorld(
+  name: string,
+  seed: number,
+  id: string,
+  options: Partial<typeof worldDefaults> = {},
+) {
   const rng = { seed };
   const rand = (max: number) => random(rng, max);
   let items: Item[] = mats.map((name, i) => ({
@@ -144,24 +167,22 @@ export function world(
     skills: newSkills(rng),
     salary: 3 + rand(4),
   }));
-  return founding(
-    initialize({
-      id,
-      name,
-      week: 1,
-      cash: 1000,
-      debt: 0,
-      brand: 0,
-      stock: 100,
-      people,
-      items,
-      units: [],
-      history: [],
-      companies: generateCompanies(items, rng, settings.companies, name),
-      seed: rng.seed,
-      ...(expanded ? { worldSize: settings.companies, industrial: true } : {}),
-    }),
-  );
+  return initialize({
+    id,
+    name,
+    week: 1,
+    cash: 1000,
+    debt: 0,
+    brand: 0,
+    stock: 100,
+    people,
+    items,
+    units: [],
+    history: [],
+    companies: generateCompanies(items, rng, settings.companies, name),
+    seed: rng.seed,
+    ...(expanded ? { worldSize: settings.companies, industrial: true } : {}),
+  });
 }
 export function skill(g: Game, u: Unit) {
   if (!u.ids.length) return 0;

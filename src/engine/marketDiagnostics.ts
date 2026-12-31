@@ -1,5 +1,16 @@
 import type { Market } from "./exchange";
 
+export function marketStage(ratio: number | null) {
+  if (ratio == null) return "需要なし";
+  return ratio < 0.5
+    ? "未開拓"
+    : ratio < 0.85
+      ? "品薄"
+      : ratio < 1
+        ? "均衡"
+        : "成熟競争";
+}
+
 // Read-only consumer-market diagnostics. Quantities are actual shop listings,
 // not inferred production capacity, and a storefront is not a manufacturer.
 export function consumerMarketMetrics(m: Market) {

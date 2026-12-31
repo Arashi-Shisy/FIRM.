@@ -3,6 +3,8 @@
 import { parseArgs } from "node:util";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { catalogue, firmState } from "../src/engine/business.ts";
+import { productionPlan } from "../src/engine/planning.ts";
 import { world, advance } from "../src/engine/index.ts";
 import {
   consumerMarketMetrics,
@@ -29,6 +31,25 @@ if (
 )
   throw Error("Specify 20/300/500 companies, 1..1040 weeks, and uint32 seeds.");
 
+// Staffed, equipment-limited weekly output before inputs and inventory targets.
+function capacitySnapshot(g) {
+  const base = catalogue(g);
+  const ids = new Map(base.map((p, i) => [p.name, i]));
+  const capacity = base.map(() => 0);
+  for (const [i, f] of g.economy.firms.entries()) {
+    if (f.book.failed != null) continue;
+    const state = firmState(g, i, g.week, base);
+    for (const [sku, n] of productionPlan(state, [], i).capacity) {
+      const x = state.items[sku];
+      if (x.own) capacity[ids.get(x.category)] += n;
+    }
+  }
+  return snapshot(g).map((row) => ({
+    ...row,
+    capacity: capacity[row.id],
+    supplyRatio: ratio(capacity[row.id], row.demand),
+  }));
+}
 function snapshot(g) {
   return g.items.flatMap((item, id) =>
     item.mat || item.own || !g.economy.markets[id]
@@ -47,6 +68,18 @@ function aggregate(rows) {
   const sum = (key) => rows.reduce((n, x) => n + x[key], 0);
   return {
     categories: rows.length,
+    stores: sum("sellers"),
+    manufacturers: sum("knownProducers"),
+    competitive: rows.filter((x) => x.knownProducers >= 2).length,
+    distribution: [0, 0.5, 0.85, 1, 1.3].map(
+      (floor, i, bounds) =>
+        rows.filter(
+          (x) =>
+            x.supplyRatio != null &&
+            x.supplyRatio >= floor &&
+            x.supplyRatio < (bounds[i + 1] ?? Infinity),
+        ).length,
+    ),
     shortage: rows.filter((x) => x.demand > x.supply).length,
     surplus: rows.filter((x) => x.demand < x.supply).length,
     equal: rows.filter((x) => x.demand === x.supply).length,
@@ -119,12 +152,20 @@ function period(samples) {
   };
 }
 
+function survivors(g) {
+  return g.economy.firms
+    .slice(0, companies)
+    .filter((f) => f.book.failed == null && !f.business.absorbed).length;
+}
 const report = { companies, weeks, seeds, cases: [] };
 for (const seed of seeds) {
   const start = performance.now();
   const g = world("市場診断", seed, "diagnostic", { companies });
+  const openingWeek = g.week,
+    openingSurvivors = survivors(g);
   const initial = snapshot(g),
     generationMs = Math.round(performance.now() - start);
+  const capacities = capacitySnapshot(g);
   const rows = [],
     annual = [];
   const advanceStart = performance.now();
@@ -132,13 +173,22 @@ for (const seed of seeds) {
     advance(g);
     rows.push(snapshot(g));
     if ((i + 1) % 52 === 0 || i + 1 === weeks) {
-      annual.push({ week: g.week - 1, ...period(rows.splice(0)) });
+      annual.push({
+        week: i + 1,
+        survivors: survivors(g),
+        snapshot: aggregate(rows.at(-1)),
+        ...period(rows.splice(0)),
+      });
     }
   }
   const result = {
     seed,
     generationMs,
+    openingWeek,
+    openingSurvivors,
     weekMs: Math.round((performance.now() - advanceStart) / weeks),
+    capacityDistribution: aggregate(capacities).distribution,
+    capacity: capacities.map(({ id, capacity }) => ({ id, capacity })),
     initial: aggregate(initial),
     initialDetails: initial,
     final: aggregate(snapshot(g)),

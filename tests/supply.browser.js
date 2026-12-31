@@ -33,6 +33,10 @@ try {
   await click("ニューゲーム");
   await p.fill("[name=name]", "テスト産業");
   await click("設立する");
+  await p.waitForSelector(".shell", { timeout: 120000 });
+  const firstWeek = Number(
+    (await p.locator(".weekTotal").innerText()).match(/\d+/)[0],
+  );
   // Finance the test's eleven immediate hires, idle pilot line and retail launch.
   await click("財務・銀行");
   assert.match(await p.locator(".waterfall").innerText(), /計画支出/);
@@ -485,7 +489,7 @@ try {
   await p.locator("dialog .saveList section button").first().click();
   await click("次週へ");
   await p
-    .getByText(/第 8 週/)
+    .getByText("通算第 " + (firstWeek + 7) + " 週", { exact: true })
     .first()
     .waitFor();
   await click("財務・銀行");
@@ -718,8 +722,10 @@ try {
   await p.getByRole("button", { name: "借り入れる" }).waitFor();
   await click("財務分析");
   await click("キャッシュフロー");
+  await click("比較設定");
   await p.getByLabel("比較企業を検索").fill(name);
   await p.getByLabel("比較企業", { exact: true }).selectOption({ label: name });
+  await click("明細");
   await click("期末現金残高");
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   await click("組織");

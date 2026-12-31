@@ -73,7 +73,7 @@ export function reweightStockIndex(
     index.divisor = cap / 100;
   }
 }
-// New worlds call this after burn-in at week 0; old saves start at the first
+// Standard worlds record each actual pre-founding close. Old saves start at the first
 // subsequent real closing observation. Never reconstruct historical index bars
 // from today's constituents. One small row per actual week is retained.
 export function recordStockIndex(g: Game, week: number) {

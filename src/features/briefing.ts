@@ -120,10 +120,10 @@ export function briefing(g: Game): Brief[] {
     list.push({
       label: ["採用", "編成", "配属"][step],
       mood: "normal",
-      score: g.week === 1 ? 65 : 15,
+      score: g.week === (g.playerFoundedWeek ?? 1) ? 65 : 15,
       text:
         step === 0
-          ? g.week === 1
+          ? g.week === (g.playerFoundedWeek ?? 1)
             ? "社長、会社の設立おめでとうございます。秘書の凪です。まずは、最初の事業を一緒に始める仲間を探しましょう。"
             : "社長、現在の従業員は0名です。労働市場で採用候補を確認できます。"
           : step === 1

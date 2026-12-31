@@ -1,5 +1,19 @@
 // A separate, stateless market stream. Never consume the operating RNG.
 // Category names are stable across catalogue migration and SKU insertion.
+export function potentialDemand(
+  companies: number,
+  industrial: boolean,
+  price: number,
+  id: number,
+) {
+  return Math.round(
+    (industrial ? 3.5 : 1) *
+      (1 + (companies - 300) / 800) *
+      (price >= 60 ? 13 : price < 25 ? 30 : 20) *
+      (0.75 + ((id * 7) % 11) / 18),
+  );
+}
+
 function hashText(value: string) {
   let h = 2166136261;
   for (let i = 0; i < value.length; i++)

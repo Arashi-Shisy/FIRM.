@@ -1,4 +1,4 @@
-import { consumerDemand } from "./consumerDemand";
+import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
 import { MARKET_WEEKS, historyGroups, type HistorySpan } from "./history";
@@ -380,11 +380,12 @@ export function negotiate(
 interface Listing extends Product {
   settle: (qty: number) => void;
 }
-function allocate(
-  products: Listing[],
+export function allocate(
+  products: Product[],
   demand: number,
   m: Market,
   basePrice: number,
+  reconsider = true,
 ) {
   let assigned = 0;
   for (let k = 0; k < 4; k++) {
@@ -419,31 +420,68 @@ function allocate(
         ),
       );
     });
-    while (left > 0) {
-      const total = scores.reduce(
-        (s, v, i) => s + (products[i].sold < products[i].supply ? v : 0),
-        0,
-      );
-      if (!total) break;
-      const n = left;
-      let best = -1;
-      products.forEach((p, i) => {
-        if (!scores[i] || p.sold >= p.supply) return;
-        if (best < 0 || scores[i] > scores[best]) best = i;
-        const qty = Math.min(
-          p.supply - p.sold,
-          Math.floor((n * scores[i]) / total),
+    if (!reconsider) {
+      // Preserve the original small-world allocation, including its rounding order.
+      while (left > 0) {
+        const total = scores.reduce(
+          (s, v, i) => s + (products[i].sold < products[i].supply ? v : 0),
+          0,
         );
+        if (!total) break;
+        const n = left;
+        let best = -1;
+        products.forEach((p, i) => {
+          if (!scores[i] || p.sold >= p.supply) return;
+          if (best < 0 || scores[i] > scores[best]) best = i;
+          const qty = Math.min(
+            p.supply - p.sold,
+            Math.floor((n * scores[i]) / total),
+          );
+          p.sold += qty;
+          p.bySegment[k] += qty;
+          left -= qty;
+        });
+        if (left === n) {
+          const p = products[best];
+          p.sold++;
+          p.bySegment[k]++;
+          left--;
+        }
+      }
+      continue;
+    }
+    // First choices are made against the original shelf, including lots
+    // exhausted by earlier cohorts. Reconsider only unmet first choices.
+    let reference = 0;
+    while (left > 0) {
+      const weights = products.map((p, i) =>
+        (reference ? p.supply > p.sold : p.supply > 0) ? scores[i] : 0,
+      );
+      const total = weights.reduce((a, b) => a + b, 0);
+      if (!total) break;
+      const cohort = left;
+      let cumulative = 0,
+        assignedHere = 0,
+        missedValue = 0;
+      left = 0;
+      products.forEach((p, i) => {
+        cumulative += weights[i];
+        const next = Math.round((cohort * cumulative) / total);
+        const wanted = next - assignedHere;
+        assignedHere = next;
+        if (!wanted) return;
+        // Compare each alternative with the mean score of the missed choices.
+        const willingness = reference
+          ? Math.min(1, (scores[i] / reference) ** [1.2, 1.5, 1.8, 1.6][k])
+          : 1;
+        const willing = Math.round(wanted * willingness);
+        const qty = Math.min(willing, p.supply - p.sold);
         p.sold += qty;
         p.bySegment[k] += qty;
-        left -= qty;
+        missedValue += (willing - qty) * scores[i];
+        left += willing - qty;
       });
-      if (left === n) {
-        const p = products[best];
-        p.sold++;
-        p.bySegment[k]++;
-        left--;
-      }
+      if (left) reference = missedValue / left;
     }
   }
 }
@@ -688,12 +726,7 @@ export function clearMarkets(
       Math.max(1, supply);
     const launches = launchCount.get(p.name) ?? 0;
     const base = g.worldSize
-      ? Math.round(
-          (g.industrial ? 3.5 : 1) *
-            (1 + (g.worldSize - 300) / 800) *
-            (p.price >= 60 ? 13 : p.price < 25 ? 30 : 20) *
-            (0.75 + ((id * 7) % 11) / 18),
-        )
+      ? potentialDemand(g.worldSize, !!g.industrial, p.price, id)
       : 14 +
         ((id * 7) % 10) +
         Math.round(
@@ -764,7 +797,7 @@ export function clearMarkets(
       products: [],
       history: [],
     };
-    allocate(products, demand, m, p.price);
+    allocate(products, demand, m, p.price, !!g.industrial);
     let sold = 0,
       amount = 0;
     for (const { settle, ...x } of products) {

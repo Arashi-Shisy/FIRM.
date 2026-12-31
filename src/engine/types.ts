@@ -128,6 +128,7 @@ export interface Game {
   technology?: import("./design").Technology;
   publicity?: import("./publicity").Publicity;
   worldSize?: number;
+  playerFoundedWeek?: number;
   industrial?: boolean;
   news?: import("./news").Article[];
   controlledId?: number;

@@ -1,3 +1,7 @@
+import {
+  consumerMarketMetrics,
+  marketStage,
+} from "../engine/marketDiagnostics";
 import { lines as portfolio, pack } from "../engine/portfolio";
 import { isTrade, tradePoints } from "../engine/types";
 import { awareness, fame } from "../engine/publicity";
@@ -110,6 +114,7 @@ export function productTip(g: Game, id: number) {
     g.economy.markets[
       p.own ? g.items.findIndex((x) => !x.own && x.name === p.category) : id
     ];
+  const market = m && !p.mat ? consumerMarketMetrics(m) : undefined;
   return (
     p.name +
     (p.own || p.mat
@@ -129,7 +134,19 @@ export function productTip(g: Game, id: number) {
         m.supply +
         "個。参考単価は" +
         fmt(m.average) +
-        "万円です。自社の受注量とは分けて考えましょう。")
+        "万円です。自社の受注量とは分けて考えましょう。") +
+    (!market
+      ? ""
+      : marketStage(market.supplyRatio) +
+        "の市場です。" +
+        (market.unavailable > 0 && !market.unsold
+          ? "供給不足は" +
+            market.unavailable +
+            "個です。調達余力と販路を確かめ、増産を検討しましょう。"
+          : (market.unavailable
+              ? "品不足でも売れ残りがあります。増産前に"
+              : "") +
+            "競合との価格・品質の差を比べ、認知度とブランドを確認しましょう。"))
   );
 }
 export function investmentTip(g: Game, key: string) {

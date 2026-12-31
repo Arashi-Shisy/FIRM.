@@ -1,6 +1,9 @@
+import { allocate } from "../src/engine/exchange.ts";
+import { marketStage } from "../src/engine/marketDiagnostics.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  potentialDemand,
   consumerDemand,
   consumerVolatility,
 } from "../src/engine/consumerDemand.ts";
@@ -111,4 +114,65 @@ test("市場診断は供給不足、未購入、売れ残り、実供給店舗�
   assert.equal(variationCoefficient([1, 1, 1]), 0);
   assert.equal(variationCoefficient([0, 0]), null);
   assert.equal(variationCoefficient([1]), null);
+});
+
+test("潜在需要と店頭の需給区分は実売と独立する", () => {
+  assert.equal(potentialDemand(500, true, 30, 0), 66);
+  assert.deepEqual([0, 0.5, 0.85, 1, 1.5].map(marketStage), [
+    "未開拓",
+    "品薄",
+    "均衡",
+    "成熟競争",
+    "成熟競争",
+  ]);
+});
+
+test("同じ需要でも競合の在庫・価格・性能で販売数と粗利が変わる", () => {
+  function sale(price, performance, supply, rival) {
+    const listing = (price, performance, supply) => ({
+      price,
+      performance,
+      supply,
+      age: 10,
+      brand: 55,
+      awareness: 50,
+      reliability: 70,
+      sold: 0,
+      bySegment: [0, 0, 0, 0],
+    });
+    const x = listing(price, performance, supply);
+    const y = listing(100, 95, rival);
+    allocate(
+      [x, y],
+      100,
+      {
+        average: 100,
+        tech: 95,
+        elasticity: 1.2,
+        preference: [0.35, 0.4, 0.15, 0.1],
+      },
+      100,
+    );
+    for (const p of [x, y]) {
+      assert.ok(p.sold <= p.supply);
+      assert.equal(
+        p.sold,
+        p.bySegment.reduce((a, b) => a + b),
+      );
+    }
+    return {
+      qty: x.sold,
+      gross: (price - 70) * x.sold,
+      total: x.sold + y.sold,
+    };
+  }
+  const weak = sale(127, 45, 70, 20);
+  assert.ok(weak.qty < 70 && weak.total < 90);
+  assert.equal(sale(90, 95, 30, 0).qty, 30);
+  assert.equal(sale(90, 95, 60, 0).qty, 60);
+  const standard = sale(100, 95, 100, 100);
+  assert.ok(sale(100, 45, 100, 100).qty < standard.qty);
+  assert.ok(sale(127, 95, 100, 100).qty < standard.qty);
+  assert.ok(sale(100, 45, 100, 100).gross < standard.gross);
+  assert.equal(sale(100, 95, 200, 100).qty, standard.qty);
 });

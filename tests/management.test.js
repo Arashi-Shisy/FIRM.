@@ -1,4 +1,5 @@
 import { shares, yen, valuation, outstanding } from "../src/engine/stocks.ts";
+import { seedWorld, startWorld } from "../src/engine/catalog.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, advance, materials, restore } from "../src/engine/index.ts";
@@ -8,7 +9,7 @@ import { incorporate } from "../src/engine/startups.ts";
 import { A } from "../src/engine/accounting.ts";
 
 test("標準世界の階層、旧ID、初期販路と多段階の供給網", () => {
-  const g = world("標準", 42, "test"),
+  const g = seedWorld("標準", 42, "test"),
     old = world("旧", 42, "test", { companies: 20 });
   assert.deepEqual(
     g.items.slice(0, 56).map((p) => p.name),
@@ -31,26 +32,6 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
   assert.ok(
     pay[Math.floor(pay.length / 2)] >= 400 &&
       pay[Math.floor(pay.length / 2)] < 600,
-  );
-  const listed = g.economy.exchange.filter((x) => x.listed);
-  assert.equal(g.economy.firms[0].book.quarters.length, 4);
-  for (const x of listed) {
-    assert.ok(
-      [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000].includes(
-        x.lot,
-      ),
-    );
-    assert.ok(
-      Math.abs(
-        yen(x) * shares(x, outstanding(x)) - valuation(x, g.week).cap * 10000,
-      ) < 1,
-    );
-  }
-  assert.ok(new Set(listed.map((x) => x.lot)).size > 1);
-  assert.ok(
-    listed.sort(
-      (a, b) => valuation(b, g.week).cap - valuation(a, g.week).cap,
-    )[0].report.sales > 50000,
   );
   assert.equal(g.items.length, 150);
   assert.equal(new Set(g.items.map((p) => p.name)).size, 150);
@@ -82,8 +63,6 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
     else if (index.sellers[id].length)
       assert.ok(index.buyers[id].length, p.name);
   }
-  for (const id of [0, 1, 2, 3, 4, 23])
-    assert.ok(g.economy.trades.some((t) => t.item === id));
   assert.ok(
     g.economy.firms.some(
       (f) =>
@@ -91,6 +70,37 @@ test("標準世界の階層、旧ID、初期販路と多段階の供給網", () 
         !f.business.units.some((u) => u.role === 3),
     ),
   );
+  startWorld(g);
+  assert.equal(g.playerFoundedWeek, g.week);
+  assert.equal(g.history.length, 0);
+  assert.equal(g.book, undefined);
+  assert.equal(g.controlledId, g.companies.length);
+  assert.equal(g.economy.lastIntake, 53);
+  assert.equal(g.economy.stockIndex.lastWeek, g.week - 1);
+  assert.equal(g.news[0].week, g.week);
+  assert.ok(g.economy.firms.some((f) => f.business.management.events.length));
+  const listed = g.economy.exchange.filter((x) => x.listed);
+  assert.equal(g.economy.firms[0].book.quarters.length, (g.week - 1) / 13);
+  for (const x of listed) {
+    assert.ok(
+      [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000].includes(
+        x.lot,
+      ),
+    );
+    assert.ok(
+      Math.abs(
+        yen(x) * shares(x, outstanding(x)) - valuation(x, g.week).cap * 10000,
+      ) < 1,
+    );
+  }
+  assert.ok(new Set(listed.map((x) => x.lot)).size > 1);
+  assert.ok(
+    listed.sort(
+      (a, b) => valuation(b, g.week).cap - valuation(a, g.week).cap,
+    )[0].report.sales > 50000,
+  );
+  for (const id of [0, 1, 2, 3, 4, 23])
+    assert.ok(g.economy.trades.some((t) => t.item === id));
   const distribution = g.companies.filter((c) => c.channel === "卸売");
   assert.ok(
     distribution.some(

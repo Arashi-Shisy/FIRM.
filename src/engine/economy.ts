@@ -1,3 +1,4 @@
+import { isStandardWorld } from "./generation";
 import { reviewGroups } from "./groupPolicy";
 import { revoke, returns } from "./groupControl";
 import { syncGroup, closeGroup } from "./consolidation";
@@ -272,14 +273,16 @@ export function initialize(
   firms.forEach((f, i) => {
     for (let j = 0; j < 2 + Math.ceil(f.plants * 0.65); j++) entrant(g, i);
   });
-  initializeBusinesses(g, true);
+  const standard = seedIndex && isStandardWorld(g.worldSize, g.items.length);
+  initializeBusinesses(g, true, standard);
   initializeStocks(g, true);
   installInvestorUniverse(g, "seed");
   g.economy.capitalSeed = g.seed;
   migrateLife(g, true);
-  for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++)
-    markets(g, w, false);
-  if (seedIndex) recordStockIndex(g, g.week - 1);
+  if (!standard)
+    for (let w = g.week - (g.industrial ? 52 : 13); w < g.week; w++)
+      markets(g, w, false);
+  if (seedIndex && !standard) recordStockIndex(g, g.week - 1);
   else prepareStockIndex(g);
   if (g.industrial && g.week === 1) {
     const employed = g.economy.profiles.filter(
@@ -295,7 +298,12 @@ export function initialize(
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
-export function markets(g: Game, week: number, observeIndex = true) {
+export function markets(
+  g: Game,
+  week: number,
+  observeIndex = true,
+  beforeFounding = false,
+) {
   const e = g.economy;
   capitalDecisions(g, week);
   if (week > 1 && week % 13 === 1) reviewGroups(g);
@@ -304,7 +312,7 @@ export function markets(g: Game, week: number, observeIndex = true) {
     returns(g);
     if (g.group || week % 13 === 1) syncGroup(g);
   }
-  operate(g, week);
+  operate(g, week, beforeFounding);
   if (week > 0) {
     closeGroup(g, week);
     revoke(g);
@@ -334,7 +342,7 @@ export function listingFor(g: Game, id = g.controlledId ?? g.companies.length) {
 export function listing(
   g: Game,
   history: { sales: number }[] = g.history,
-  age = g.week - 1,
+  age = g.week - (g.playerFoundedWeek ?? 1),
   staff = g.people.filter((p) => p.hired).length,
   netCash = g.cash - g.debt,
 ) {

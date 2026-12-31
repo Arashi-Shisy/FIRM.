@@ -90,9 +90,14 @@ try {
   await a.click("ニューゲーム");
   await a.p.fill("[name=name]", "共同産業");
   await a.click("設立する");
+  await a.p.waitForSelector(".shell", { timeout: 120000 });
   await a.status("同期済み");
   const auto = [...rows.values()][0];
-  assert.equal(auto.state.week, 1);
+  const firstWeek = auto.state.week;
+  assert.ok(
+    firstWeek === 1 ||
+      (firstWeek >= 53 && firstWeek <= 105 && (firstWeek - 1) % 13 === 0),
+  );
   await a.click("手動セーブ");
   await a.click("新規保存");
   await a.status("同期済み");
@@ -101,7 +106,7 @@ try {
   assert.notEqual(auto.id, manual.id);
   await a.click("次週へ");
   await a.p
-    .getByText(/第 2 週/)
+    .getByText("通算第 " + (firstWeek + 1) + " 週", { exact: true })
     .first()
     .waitFor();
   await a.status("同期済み");
@@ -111,7 +116,7 @@ try {
   await b.click(/手動 .*共同産業/);
   await b.click("次週へ");
   await b.p
-    .getByText(/第 2 週/)
+    .getByText("通算第 " + (firstWeek + 1) + " 週", { exact: true })
     .first()
     .waitFor();
   await b.status("同期済み");
@@ -136,7 +141,7 @@ try {
   assert.equal(auto.revision, 4);
   await b.click(/オート .*共同産業/);
   await b.p
-    .getByText(/第 3 週/)
+    .getByText("通算第 " + (firstWeek + 2) + " 週", { exact: true })
     .first()
     .waitFor();
   await b.click("手動セーブ");
@@ -144,7 +149,7 @@ try {
   await b.click(/上書き .*共同産業/);
   await b.p.locator("dialog").waitFor({ state: "hidden" });
   assert.equal(manual.revision, 2);
-  assert.equal(manual.state.week, 3);
+  assert.equal(manual.state.week, firstWeek + 2);
   assert.equal(auto.revision, 4);
   // Pre-slot cloud envelope had no world or timestamp.
   delete auto.state.world;
@@ -155,7 +160,7 @@ try {
   await c.click(/オート .*保存日時不明/);
   await c.click("次週へ");
   await c.p
-    .getByText(/第 4 週/)
+    .getByText("通算第 " + (firstWeek + 3) + " 週", { exact: true })
     .first()
     .waitFor();
   await c.status("同期済み");

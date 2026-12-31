@@ -3,7 +3,10 @@ import type { Request } from "./week.worker";
 let worker: Worker | undefined;
 let cached: WeakRef<Game> | undefined;
 let pending = false;
-export function run(request: Request): Promise<{ state: Game; json: string }> {
+export function run(
+  request: Request,
+  progress?: (week: number) => void,
+): Promise<{ state: Game; json: string }> {
   if (pending) return Promise.reject(Error("計算中です"));
   return new Promise((resolve, reject) => {
     const w = (worker ??= new Worker(
@@ -19,7 +22,8 @@ export function run(request: Request): Promise<{ state: Game; json: string }> {
     }
     w.onmessage = ({
       data,
-    }: MessageEvent<{ json: string; error?: string }>) => {
+    }: MessageEvent<{ json: string; error?: string; progress?: number }>) => {
+      if (data.progress != null) return progress?.(data.progress);
       if (data.error) return fail(data.error);
       try {
         const state: Game = JSON.parse(data.json);

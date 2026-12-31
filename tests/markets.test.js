@@ -1,5 +1,6 @@
 import { tradeViews } from "../src/engine/portfolio.ts";
 import { encode, decode } from "../src/storage/cloud.ts";
+import { seedWorld, startWorld } from "../src/engine/catalog.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, advance, restore, materials } from "../src/engine/index.ts";
@@ -10,7 +11,7 @@ import { negotiate } from "../src/engine/exchange.ts";
 
 for (const count of [20, 300, 500])
   test(count + "社の創業前市場で需給と成約数量・価格が整合する", () => {
-    const g = world(
+    const g = seedWorld(
       "試験",
       42,
       "test",
@@ -49,6 +50,7 @@ for (const count of [20, 300, 500])
         }
       }
       const smartphone = g.items.findIndex((p) => p.name === "スマートフォン");
+      startWorld(g);
       const outlets = offers(g, smartphone, false);
       assert.ok(outlets.length >= 5);
       assert.ok(
@@ -91,6 +93,7 @@ for (const count of [20, 300, 500])
         );
       }
     }
+    if (count < 300) startWorld(g);
     for (const [id, item] of g.items.entries()) {
       const m = g.economy.markets[id];
       if (count === 20) {
@@ -123,7 +126,23 @@ for (const count of [20, 300, 500])
         assert.ok(p.sold <= p.supply);
       }
     }
+    if (count === 500) {
+      const progress = [];
+      const replay = world("試験", 42, "test", {}, (w) => progress.push(w));
+      assert.equal(progress.length, g.week - 1);
+      assert.ok(
+        progress.length >= 52 &&
+          progress.length <= 104 &&
+          progress.length % 13 === 0,
+      );
+      assert.equal(JSON.stringify(replay) === JSON.stringify(g), true);
+      for (const d of g.economy.contracts) {
+        assert.ok(g.companies[d.buyer] && g.companies[d.seller]);
+        assert.ok(g.items[d.item]);
+      }
+    }
     const copy = restore(JSON.parse(JSON.stringify(g)));
+    assert.equal(copy.playerFoundedWeek, g.playerFoundedWeek);
     advance(g);
     advance(copy);
     assert.deepEqual(copy.economy.markets, g.economy.markets);

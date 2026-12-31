@@ -5,6 +5,8 @@ import { offers } from "../src/engine/partners.ts";
 import { A } from "../src/engine/accounting.ts";
 import { holdings } from "../src/engine/facilities.ts";
 
+import { tradeViews } from "../src/engine/portfolio.ts";
+import { seeking } from "../src/engine/recruitment.ts";
 import { materials } from "../src/engine/catalog.ts";
 function simulate(
   initial,
@@ -16,7 +18,7 @@ function simulate(
   context = {},
 ) {
   let g = restore(initial);
-  const bulk = g.companies.length === 500;
+  const bulk = g.worldSize === 500;
   const start = g.cash,
     lines = Math.ceil(volume / 8);
   let inventorySum = 0,
@@ -30,11 +32,14 @@ function simulate(
   }
   function team(role, task, terms) {
     const id = g.people
-      .slice(0, 48)
+      .slice(0, bulk ? g.people.length : 48)
       .map((p, i) => [i, p.skills[role]])
-      .filter(
-        ([i]) => !g.people[i].hired && g.economy.profiles[i].employer == null,
+      .filter(([i]) =>
+        bulk
+          ? seeking(g, i) && g.people[i].salary <= 14
+          : !g.people[i].hired && g.economy.profiles[i].employer == null,
       )
+      .slice(0, 48)
       .sort((a, b) => b[1] - a[1])[0][0];
     g = apply(g, { type: "hire", id, job: role, salary: bulk ? 14 : 8 });
     const index = g.units.length;
@@ -49,7 +54,19 @@ function simulate(
   }
   function sales(item, buy, limit = volume) {
     const options = offers(g, item, buy, 90, limit)
-      .filter((q) => q.accepted)
+      // Autonomous trading already occupies some desks at founding.
+      .filter((q) => {
+        if (!q.accepted || !bulk) return q.accepted;
+        if (buy) return q.staffing.candidates > 0;
+        return tradeViews(g.economy.firms[q.company].business.units).some(
+          (u) =>
+            u.ids.length &&
+            u.task?.role === 6 &&
+            u.task.item === market &&
+            !u.task.contractId &&
+            u.task.count >= limit,
+        );
+      })
       .sort((a, b) => b.capacity - a.capacity);
     const q = options.find((o) => o.capacity >= limit) ?? options[0];
     if (!q) throw Error("取引候補なし");
@@ -288,7 +305,7 @@ try {
       );
     }
 
-  // Exercise an actual multi-store customer and a single sales team in the large economy.
+  // Exercise an actual high-volume customer and a single sales team in the large economy.
   if (options.companies.includes(500)) {
     const seed = options.mode === "full" ? 42 : options.seeds[0];
     context = { seed, companies: 500, phase: "large generation" };

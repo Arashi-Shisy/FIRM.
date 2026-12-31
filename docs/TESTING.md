@@ -34,7 +34,7 @@ npm run test:strategies -- --mode=focused --companies=500 --seed=42 --market=18 
 npm run test:market-demand -- --companies=500 --weeks=52 --seeds=42,7,2026
 ```
 
-初期・最終週と52週ごとの品目別実績、需要/売上の変動係数、供給・販売率、生成時間を `test-results/market-demand.json` に出力する。
+初期製造能力の分布、初期・最終週と52週ごとの店頭実績、初期企業の存続数、需要/売上の変動係数、供給・販売率、生成時間を `test-results/market-demand.json` に出力する。
 
 ## 変更完了時
 
@@ -53,7 +53,7 @@ npm run build
 | `npm run test:browser:slots` | クラウドセーブ、競合・復元、端末切替 |
 | `npm run test:browser:desk` | 社長室、専門画面への直接切替、表示状態の維持、秘書の助言・個別ダイアログ |
 | `npm run test:browser:viewport` | 市場情報・財務銀行・企業IPOのタブ、画面内の高さと内部スクロール、1180×750・1366×900・390×844 |
-| `npm run test:browser` | 上記5本すべて |
+| `npm run test:browser` | 上記6本すべて |
 | `npm run test:scale` | 500社・モバイル相当での計算と保存の性能 |
 
 共有UI・操作基盤・セーブの変更は全ブラウザテスト。WindowsではEdge、その他ではPlaywright Chromiumが必要。ビルド配信の検証では対応するブラウザスクリプトに `BUILT=1` を指定（PowerShellでは `$env:BUILT="1"`）。

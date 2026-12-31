@@ -18,6 +18,7 @@ const cdp = await page.context().newCDPSession(page);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const uploads = [];
+let openingWeek, lateWeek;
 await page.addInitScript(() => {
   localStorage.setItem(
     "sb-zjodjfuhslajimpuienq-auth-token",
@@ -36,9 +37,13 @@ await page.route("https://*.supabase.co/**", async (route) => {
   const body = request.postDataJSON();
   const bytes = request.postDataBuffer().length;
   assert.ok(body.state.gzip);
+  openingWeek ??= body.state.week;
+  assert.ok(
+    openingWeek >= 53 && openingWeek <= 105 && (openingWeek - 1) % 13 === 0,
+  );
   assert.equal(
     body.state.week,
-    uploads.length === 14 ? 262 : uploads.length + 1,
+    uploads.length === 14 ? lateWeek : uploads.length + openingWeek,
   );
   uploads.push(bytes);
   await new Promise((resolve) => setTimeout(resolve, 80 + (bytes * 8) / 10000));
@@ -58,7 +63,8 @@ try {
       .waitFor({ state: "attached", timeout: 30000 });
   const start = performance.now();
   await click("設立する");
-  await page.waitForSelector(".shell");
+  await page.getByRole("status").filter({ hasText: "市場を育成中" }).waitFor();
+  await page.waitForSelector(".shell", { timeout: 180000 });
   const create = Math.round(performance.now() - start);
   await synced();
   const firstSave = Math.round(performance.now() - start) - create;
@@ -69,7 +75,7 @@ try {
     await click("次週へ");
     await page
       .locator("header")
-      .filter({ hasText: "第 " + (i + 2) + " 週" })
+      .filter({ hasText: "第 " + (openingWeek + i + 1) + " 週" })
       .waitFor();
     const shown = performance.now();
     await synced();
@@ -80,7 +86,14 @@ try {
   assert.equal(uploads.length, 14);
   assert.deepEqual(errors, []);
   await click("企業・IPO");
-  assert.match(await page.locator(".directory").first().innerText(), /500 件/);
+  await click("株式市場");
+  await click("企業情報");
+  const count = await page
+    .locator(".capitalList .directory small")
+    .filter({ hasText: /件/ })
+    .first()
+    .innerText();
+  assert.ok(Number(count.match(/(\d+) 件/)?.[1]) >= 500, count);
   await click("人事・採用");
   await click("他社人材");
   console.log(await page.locator(".directory").last().innerText());
@@ -93,6 +106,7 @@ try {
   // Build five years of history outside the measurement. Use the same browser worker and save code.
   const old = world("5年後", 42);
   for (let i = 0; i < 260; i++) advance(old);
+  lateWeek = old.week + 1;
   await page.route("**/long-world.json", (route) =>
     route.fulfill({ json: old }),
   );
