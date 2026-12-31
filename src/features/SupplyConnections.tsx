@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 type Edge = { key: string; path: string; tone: string; dashed: boolean };
 
@@ -12,7 +12,10 @@ export function SupplyConnections({
   revision: string;
 }) {
   const [edges, setEdges] = useState<Edge[]>([]);
-  useLayoutEffect(() => {
+  // The board is a parent host element; its ref may not be assigned yet
+  // when this child layout effect runs on first navigation. After commit,
+  // the ref and all flow nodes are available, including on a remount.
+  useEffect(() => {
     const el = board.current;
     if (!el) return;
     let frame = 0;

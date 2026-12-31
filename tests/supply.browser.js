@@ -86,6 +86,13 @@ try {
   await click("従業員を雇う");
   await p.getByRole("button", { name: "雇用", exact: true }).first().waitFor();
   await click("サプライチェーン");
+  // Initial entry must draw the graph before changing selection or opening a node.
+  await p.waitForSelector('.chainConnections [data-edge^="material-"] path', {
+    state: "attached",
+  });
+  await p.waitForSelector('.chainConnections [data-edge="retail"] path', {
+    state: "attached",
+  });
   // The category selector narrows the second level without renumbering item IDs.
   const initialCategory = await p.inputValue("[name=chainCategory]");
   const productNode = p.locator('[data-chain-node="product"]');
@@ -95,6 +102,9 @@ try {
   await click("組織");
   await click("サプライチェーン");
   assert.equal(await productNode.getAttribute("data-expanded"), "true");
+  await p.waitForSelector('.chainConnections [data-edge^="material-"] path', {
+    state: "attached",
+  });
   await click("全折り畳み");
   assert.equal(await productNode.getAttribute("data-expanded"), "false");
   await sel("chainCategoryField", "家電");
