@@ -288,7 +288,10 @@ function App() {
     ) : id === 9 ? (
       <News />
     ) : id === 8 ? (
-      <World />
+      <World
+        key={JSON.stringify([g?.id, auto.current?.owner ?? ""])}
+        owner={auto.current?.owner ?? ""}
+      />
     ) : id === 7 ? (
       <Supply selection={selection} set={setSelection} />
     ) : (

@@ -1,8 +1,17 @@
+import { PortfolioView } from "./PortfolioView";
+import {
+  loadWatchlist,
+  saveWatchlist,
+  watchId,
+  watchIdentity,
+  watchScope,
+  watchLimits,
+  type WatchEntry,
+} from "../storage/watchlist";
 import { GroupManagement } from "./GroupManagement";
 import { StockScreener, publicCompanyInfo } from "./StockScreener";
 import { StockIndexChart } from "./StockIndex";
 import { Capital, Investors } from "./Capital";
-import { equityRelationship } from "../engine/ownership";
 import { Periods } from "../components/Periods";
 import {
   historyBounds,
@@ -24,8 +33,6 @@ import { Panel, Table, Chart, useGame, money, Salary } from "../components/ui";
 import { listing, staffCount } from "../engine/economy";
 import {
   shares,
-  sharePrice,
-  yen,
   cutoff,
   percent,
   ipoReference,
@@ -36,7 +43,7 @@ import { Financials } from "./Financials";
 import { Directory } from "../components/Directory";
 import { Details, Order, labels, fmt, weekName, type Action } from "./Stocks";
 
-export function World() {
+export function World({ owner = "" }: { owner?: string } = {}) {
   const { g } = useGame(),
     e = g.economy,
     stocks = e.exchange!,
@@ -79,14 +86,6 @@ export function World() {
   });
   const up = completed.filter((r) => r.rate > 0).length,
     down = completed.filter((r) => r.rate < 0).length;
-  const positions = stocks.flatMap((x, i) =>
-    x.holders[home] ? [{ x, h: x.holders[home], i }] : [],
-  );
-  const value = positions.reduce(
-      (n, { x, h }) => n + (x.listed ? x.price * h.qty : h.cost),
-      0,
-    ),
-    cost = positions.reduce((n, { h }) => n + h.cost, 0);
   const [range, setRange] = useState(104),
     [end, setEnd] = useState<number>();
   const [pane, view] = useView("pane", 0);
@@ -94,6 +93,57 @@ export function World() {
   const [peoplePart, showPeople] = useView("companyPeoplePart", 0);
   const [salesPart, showSales] = useView("companySalesPart", 0);
   const [indexOpen, showIndex] = useView("marketIndexOpen", false);
+  const scope = watchScope(g);
+  const [watchState, setWatchState] = useState(() =>
+    loadWatchlist(owner, scope),
+  );
+  const entries = watchState.entries;
+  const watchIds = useMemo(
+    () =>
+      entries.flatMap((e) => {
+        const id = watchId(g, e);
+        return id == null ? [] : [id];
+      }),
+    [entries, g],
+  );
+  function persistWatch(next: WatchEntry[]) {
+    try {
+      saveWatchlist(owner, scope, next);
+      setWatchState({ entries: next });
+    } catch (err) {
+      setWatchState({
+        entries: next,
+        warning: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  function watchButton(id: number) {
+    const identity = watchIdentity(g, id);
+    if (!identity) return null;
+    const exists = watchIds.includes(id);
+    return (
+      <button
+        type="button"
+        className={"watchStar " + (exists ? "on" : "")}
+        title={exists ? "ウォッチ解除" : "ウォッチ登録"}
+        aria-label={
+          identity.name + " " + (exists ? "ウォッチ解除" : "ウォッチ登録")
+        }
+        aria-pressed={exists}
+        disabled={!exists && entries.length >= watchLimits.entries}
+        onClick={() =>
+          persistWatch(
+            exists
+              ? entries.filter((e) => e.key !== identity.key)
+              : [...entries.filter((e) => e.key !== identity.key), identity],
+          )
+        }
+      >
+        {exists ? "★" : "☆"}
+      </button>
+    );
+  }
+
   const publicInfo = useMemo(
     () =>
       pane === 0 && tab === 2 && !indexOpen
@@ -288,18 +338,20 @@ export function World() {
             </article>
           )}
           <div className="tabs">
-            {["上場銘柄", "保有資産", "企業情報", "投資家"].map((t, i) => (
-              <button
-                key={t}
-                className={tab === i && !indexOpen ? "on" : ""}
-                onClick={() => {
-                  switchTab(i);
-                  showIndex(false);
-                }}
-              >
-                {t}
-              </button>
-            ))}
+            {["上場銘柄", "保有資産", "企業情報", "投資家", "ウォッチ"].map(
+              (t, i) => (
+                <button
+                  key={t}
+                  className={tab === i && !indexOpen ? "on" : ""}
+                  onClick={() => {
+                    switchTab(i);
+                    showIndex(false);
+                  }}
+                >
+                  {t}
+                </button>
+              ),
+            )}
             <button
               type="button"
               className={indexOpen ? "on" : ""}
@@ -318,51 +370,46 @@ export function World() {
           )}
           <div className="capitalMarketData capitalList" hidden={indexOpen}>
             {pane === 0 && tab === 0 && !indexOpen && (
-              <StockScreener g={g} choose={choose} />
+              <StockScreener g={g} choose={choose} watch={watchButton} />
             )}
-            {tab === 1 && (
+            {pane === 0 && tab === 1 && !indexOpen && (
+              <PortfolioView g={g} choose={choose} />
+            )}
+            {pane === 0 && tab === 3 && !indexOpen && <Investors />}
+            {pane === 0 && tab === 4 && !indexOpen && (
               <>
-                <article>
-                  保有株式評価額（未上場は原価・万円） <b>{money(value)}</b>
-                  　評価損益 {money(value - cost)}
-                  　実現損益{" "}
-                  {money(positions.reduce((n, p) => n + p.h.realized, 0))}
-                  　受取配当{" "}
-                  {money(positions.reduce((n, p) => n + p.h.income, 0))}
-                </article>
-                <Directory
-                  memoryKey="positions"
-                  data={positions}
-                  search={(p) => g.companies[p.i].name}
-                  values={({ x, h, i }) => [
-                    g.companies[i].name,
-                    shares(x, h.qty),
-                    percent(x, h.qty),
-                    h.qty ? yen(x, h.cost / h.qty) : null,
-                    x.listed ? yen(x) : null,
-                    x.listed ? x.price * h.qty : null,
-                    x.listed ? x.price * h.qty - h.cost : null,
-                    h.realized,
-                    h.income,
-                    equityRelationship(x, home),
-                  ]}
-                  titles="投資先 株数 持株比率 取得単価(円/株) 株価(円/株) 時価(万円) 評価損益 実現損益 受取配当 関係"
-                  row={({ x, h, i }) => [
-                    choose(i),
-                    shares(x, h.qty),
-                    fmt(percent(x, h.qty)) + "%",
-                    h.qty ? sharePrice(x, h.cost / h.qty) : "—",
-                    x.listed ? sharePrice(x) : "未上場",
-                    x.listed ? money(x.price * h.qty) : "—",
-                    x.listed ? money(x.price * h.qty - h.cost) : "—",
-                    money(h.realized),
-                    money(h.income),
-                    equityRelationship(x, home),
-                  ]}
+                <small className="capitalScreenerNote">
+                  ウォッチ銘柄はこのアカウント・世界・自社の端末保存のみ。本編の取引やクラウドセーブには反映しません。
+                </small>
+                {watchState.warning && (
+                  <small className="warn">{watchState.warning}</small>
+                )}
+                {entries
+                  .filter((e) => watchId(g, e) == null)
+                  .map((e) => (
+                    <div className="directory" key={e.key}>
+                      <small>{e.name}（保存した銘柄が見つかりません）</small>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistWatch(entries.filter((x) => x.key !== e.key))
+                        }
+                      >
+                        登録解除
+                      </button>
+                    </div>
+                  ))}
+                <StockScreener
+                  g={g}
+                  choose={choose}
+                  watch={watchButton}
+                  watchIds={watchIds}
                 />
               </>
             )}
-            {tab === 3 && <Investors />}
+            {pane === 0 && tab === 0 && !indexOpen && watchState.warning && (
+              <small className="warn">{watchState.warning}</small>
+            )}
             {pane === 0 && tab === 2 && !indexOpen && (
               <>
                 <div className="directory">
@@ -451,10 +498,14 @@ export function World() {
         </Panel>
       </div>
       <div id="security" className="capitalSecurity" hidden={pane !== 2}>
+        {pane === 2 && watchState.warning && (
+          <small className="warn">{watchState.warning}</small>
+        )}
         <Details
           key={id}
           id={id}
           order={show}
+          watchControl={watchButton(id)}
           capital={pane === 2 ? <Capital key={"capital" + id} id={id} /> : null}
         />
       </div>

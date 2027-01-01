@@ -419,10 +419,12 @@ export function Details({
   id,
   order,
   capital,
+  watchControl,
 }: {
   id: number;
   order: (a: Action) => void;
   capital: ReactNode;
+  watchControl?: ReactNode;
 }) {
   const { g } = useGame(),
     e = g.economy,
@@ -453,6 +455,7 @@ export function Details({
               <div>
                 <strong>{name}</strong>未上場
               </div>
+              {watchControl}
               <aside />
               {id === home && (
                 <div>
@@ -497,6 +500,7 @@ export function Details({
               <strong>{name}</strong>
               {id === home ? "自社" : e.firms[id].ceo.strategy}
             </div>
+            {watchControl}
             <aside />
             <div>
               <small>現在株価（円/株）</small>
