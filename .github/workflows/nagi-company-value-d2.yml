@@ -1,0 +1,91 @@
+name: Candidate D2 integrated verification
+on: push
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f67d651638f0e842c1bae504ffe7a10fe2a27401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --import tsx --test tests/company-scenarios.test.js tests/company-comparables.test.js tests/company-financials.test.js tests/investment-screener.test.js
+      - run: npm run build
+      - run: npm test
+  valuation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f67d651638f0e842c1bae504ffe7a10fe2a27401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 QA_SHOTS=1 node --import tsx tests/company-valuation.browser.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d2-integrated-viewport
+          path: /tmp/firm-company-valuation-*.png
+          if-no-files-found: ignore
+  screener-stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f67d651638f0e842c1bae504ffe7a10fe2a27401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node --import tsx tests/investment-screener.browser.js
+      - run: BUILT=1 node --import tsx tests/stocks.browser.js
+  group-viewport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f67d651638f0e842c1bae504ffe7a10fe2a27401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node --import tsx tests/group.browser.js
+      - run: BUILT=1 node tests/viewport.browser.js
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f67d651638f0e842c1bae504ffe7a10fe2a27401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          ref: f7f73b52457663c4b38d54794ed426a657dfcb97
+          path: baseline-copy
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {world as baseline,nextWeek as nextBase} from './baseline-copy/src/engine/index.ts';
+          import {world as candidate,nextWeek as nextCandidate} from './src/engine/index.ts';
+          const hash=g=>createHash('sha256').update(JSON.stringify(g)).digest('hex');
+          for(const companies of [20,500]){const a=baseline('経済一致',42,'d2-parity',{companies}),b=candidate('経済一致',42,'d2-parity',{companies});for(let t=0;t<=13;t++){if([0,1,13].includes(t)){const A=hash(a),B=hash(b);console.log(JSON.stringify({companies,t,A,B}));assert.equal(B,A);}if(t<13){nextBase(a);nextCandidate(b);}}}
+          JS
