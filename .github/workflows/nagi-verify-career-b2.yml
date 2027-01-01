@@ -1,0 +1,39 @@
+name: Verify role and product familiarity
+on:
+  push:
+    branches: [nagi/verify-career-b2-bbc5621]
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bbc562126b55e679226c7e5663b291483a24d1c0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-b2-world
+          path: test-results/world-full.json
+  strategies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bbc562126b55e679226c7e5663b291483a24d1c0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-b2-strategies
+          path: test-results/strategies-full.json
