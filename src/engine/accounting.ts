@@ -1,3 +1,4 @@
+import { closeSegments, type SegmentBook } from "./companySegments";
 import type { StockFilter } from "./productSelection";
 import { facility, packageFor, upkeep, type Facility } from "./facilities";
 import type { Ref, Origin } from "./lifecycle";
@@ -41,6 +42,7 @@ export enum A {
   Count,
 }
 export interface Book {
+  segments?: SegmentBook;
   internalDebt?: number;
   balance: number[];
   delta: number[];
@@ -283,7 +285,9 @@ export function closeBook(b: Book, week: number, weeklyLimit = 104) {
   b.equipment = b.equipment.filter((x) => x[1] > 0 || !!x[2]);
   const tax = Math.max(0, Math.floor(earnings(b.delta).ordinary * 0.2));
   post(b, A.Tax, A.Cash, tax);
-  return finish(b, week, weeklyLimit);
+  const result = finish(b, week, weeklyLimit);
+  closeSegments(b, week, result.sales);
+  return result;
 }
 // Settle final credit trades and later receipts (e.g. dividends) without restarting operations.
 export function windDown(b: Book, week: number, weeklyLimit = 104) {

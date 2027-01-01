@@ -1,3 +1,4 @@
+import type { Manufacturer } from "./companySegments";
 import { matchesProduct, type StockFilter } from "./productSelection";
 import type { Item } from "./types";
 import type { Origin, Ref } from "./lifecycle";
@@ -12,11 +13,13 @@ export interface Revision {
   efficiency?: number;
 }
 export interface Batch {
+  manufacturer?: Manufacturer;
   qty: number;
   revision: Revision;
 }
 
 export interface StockSlice {
+  manufacturer?: Manufacturer;
   qty: number;
   quality: number;
   revision?: Revision;
@@ -51,6 +54,7 @@ export function stockSlices(p: Item, ownRef?: Ref): StockSlice[] {
           revision: lot.revision,
           ref: ownRef,
           original: lot,
+          ...(lot.manufacturer ? { manufacturer: lot.manufacturer } : {}),
           kind: "batch",
         });
       remaining -= qty;
@@ -65,6 +69,7 @@ export function stockSlices(p: Item, ownRef?: Ref): StockSlice[] {
           revision: lot.revision,
           ref: { company: lot.company, sku: lot.sku },
           original: lot,
+          ...(lot.manufacturer ? { manufacturer: lot.manufacturer } : {}),
           kind: "origin",
         });
       remaining -= qty;
@@ -129,7 +134,12 @@ export function freezeLegacyOriginQuality(p: Item) {
     if (!lot.revision) lot.revision = { quality: p.quality ?? p.q };
 }
 
-export function recordProductionBatch(p: Item, qty: number, quality: number) {
+export function recordProductionBatch(
+  p: Item,
+  qty: number,
+  quality: number,
+  manufacturer?: Manufacturer,
+) {
   if (!p.own || qty <= 0) return;
   ensureOwnBatches(p);
   const revision: Revision = {
@@ -141,8 +151,11 @@ export function recordProductionBatch(p: Item, qty: number, quality: number) {
   };
   const batches = (p.batches ??= []);
   const last = batches.at(-1);
-  if (last && sameRevision(last.revision, revision)) last.qty += qty;
-  else batches.push({ qty, revision });
+  if (last && sameRevision(last.revision, revision)) {
+    last.qty += qty;
+    if (last.manufacturer !== manufacturer) delete last.manufacturer;
+  } else
+    batches.push({ qty, revision, ...(manufacturer ? { manufacturer } : {}) });
 }
 
 export function transferredOrigins(parts: readonly StockSlice[]): Origin[] {
@@ -152,6 +165,7 @@ export function transferredOrigins(parts: readonly StockSlice[]): Origin[] {
           {
             ...s.ref,
             qty: s.qty,
+            ...(s.manufacturer ? { manufacturer: s.manufacturer } : {}),
             revision: s.revision ? { ...s.revision } : { quality: s.quality },
           },
         ]

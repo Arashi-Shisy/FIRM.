@@ -1,3 +1,4 @@
+import type { PublicSegments } from "./companySegments";
 import type { StockOutlook, FinancialResult } from "./stockOutlook";
 import {
   publishGuidance,
@@ -50,6 +51,7 @@ export const yen = (x: Stock, amount = x.price) =>
 export const sharePrice = (x: Stock, amount = x.price) =>
   yen(x, amount).toLocaleString("ja-JP", { maximumFractionDigits: 2 }) + "円";
 export interface Stock {
+  publicSegments?: PublicSegments[];
   lot?: number;
   listed: boolean;
   price: number;

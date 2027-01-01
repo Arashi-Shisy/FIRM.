@@ -1,3 +1,8 @@
+import {
+  manufacturerOf,
+  recordSegmentSale,
+  type Manufacturer,
+} from "./companySegments";
 import { shopUnits } from "./retailDemand";
 import { retailTicksPerPoint, retailUnitTicks } from "./retailCoefficients";
 import {
@@ -126,9 +131,15 @@ const category = (g: Game, id: number) =>
   g.items[id].own
     ? g.items.findIndex((p) => p.name === g.items[id].category)
     : id;
-export function receive(p: Item, n: number, cost: number, quality: number) {
+export function receive(
+  p: Item,
+  n: number,
+  cost: number,
+  quality: number,
+  manufacturer?: Manufacturer,
+) {
   freezeLegacyOriginQuality(p);
-  recordProductionBatch(p, n, quality);
+  recordProductionBatch(p, n, quality, manufacturer);
   p.book = carrying(p) + Math.round(n * cost);
   const old = p.qty ?? 0;
   const blend = (a: number, b: number) => round((old * a + n * b) / (old + n));
@@ -883,7 +894,8 @@ export function clearMarkets(
               const before = carrying(x);
               // Sales are assigned to the actual lots offered from this particular
               // store; use FIFO within the selected design, never another version.
-              for (const slice of sliceRange(part.parts, sold))
+              const actualParts = sliceRange(part.parts, sold);
+              for (const slice of actualParts)
                 sell(
                   a,
                   x,
@@ -902,7 +914,23 @@ export function clearMarkets(
                 sold * price,
                 before - carrying(x),
               );
-              recordProfitSale(a,item,"retail",sold,sold*price,before-carrying(x));
+              recordProfitSale(
+                a,
+                item,
+                "retail",
+                sold,
+                sold * price,
+                before - carrying(x),
+              );
+              recordSegmentSale(
+                a,
+                item,
+                sold,
+                price,
+                "retail",
+                manufacturerOf(c.id, g.companies.length),
+                actualParts,
+              );
               if (sold) {
                 recordUse(
                   a.book!,

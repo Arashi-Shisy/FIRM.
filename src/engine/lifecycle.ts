@@ -1,3 +1,4 @@
+import type { Manufacturer } from "./companySegments";
 import { recordCareerFact } from "./careerMilestones";
 import type { Game, Item, Task } from "./types";
 import type { Product } from "./exchange";
@@ -299,7 +300,11 @@ export function strategy(
     }
   }
 }
-export type Origin = Ref & { qty: number; revision?: Revision };
+export type Origin = Ref & {
+  qty: number;
+  revision?: Revision;
+  manufacturer?: Manufacturer;
+};
 export function removeLots(p: Item, n: number, source?: Ref) {
   const taken: Origin[] = [];
   if (!p.origins) return taken;
@@ -324,9 +329,11 @@ export function addLots(p: Item, lots: Origin[]) {
       existing.company === lot.company &&
       existing.sku === lot.sku &&
       sameRevision(existing.revision, lot.revision)
-    )
+    ) {
       existing.qty += lot.qty;
-    else
+      if (existing.manufacturer !== lot.manufacturer)
+        delete existing.manufacturer;
+    } else
       origins.push({
         ...lot,
         ...(lot.revision ? { revision: { ...lot.revision } } : {}),

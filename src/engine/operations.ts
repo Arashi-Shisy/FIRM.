@@ -1,3 +1,4 @@
+import { recordSegmentActivity, type Manufacturer } from "./companySegments";
 import { recordCareerFact } from "./careerMilestones";
 import { productionCoefficient } from "./productionCoefficients";
 import {
@@ -16,7 +17,11 @@ import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
 import { publicize } from "./publicity";
 import { forecast, throughput, stage, learn } from "./design";
-import { recordProjectResearch, finishProfitProject, recordProfitMaterial } from "./productProfitCapture";
+import {
+  recordProjectResearch,
+  finishProfitProject,
+  recordProfitMaterial,
+} from "./productProfitCapture";
 import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
 import { capacity, materials, inputIds, inputQty } from "./catalog";
@@ -160,6 +165,7 @@ function produce(
   planned?: number,
   facilityLots?: number[],
   onProduced?: (quantity: number, quality: number) => void,
+  manufacturer?: Manufacturer,
 ) {
   const p = g.items[t.item];
   const key = facility(p);
@@ -209,7 +215,8 @@ function produce(
       const margin = input.deferred ?? 0;
       const actual = withdraw(input, used);
       cost += actual / n;
-      recordProfitMaterial(g,t.item,source,used,actual);
+      recordProfitMaterial(g, t.item, source, used, actual);
+      recordSegmentActivity(g, source, "consumed", used);
       if (margin)
         p.deferred = (p.deferred ?? 0) + margin - (input.deferred ?? 0);
       quality += inputQuality * used;
@@ -224,7 +231,8 @@ function produce(
       ? (quality / parts) * 0.45 + p.q * 0.35 + workmanship * 0.2
       : workmanship,
   );
-  receive(p, n, cost, batchQuality);
+  receive(p, n, cost, batchQuality, manufacturer);
+  recordSegmentActivity(g, t.item, "produced", n);
   onProduced?.(n, batchQuality);
   const summary = (p.weekly ??= { sold: 0, revenue: 0 });
   summary.made = (summary.made ?? 0) + n;
@@ -255,13 +263,23 @@ export function execute(
   planned?: number,
   facilityLots?: number[],
   onProduced?: (quantity: number, quality: number) => void,
+  manufacturer?: Manufacturer,
 ) {
   if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {
     case 0:
       return develop(g, t, s, ids);
     case 1:
-      return produce(g, t, s, ids.length, planned, facilityLots, onProduced);
+      return produce(
+        g,
+        t,
+        s,
+        ids.length,
+        planned,
+        facilityLots,
+        onProduced,
+        manufacturer,
+      );
     case 6:
     case 2:
       throw Error("企業間取引には取引先が必要です");

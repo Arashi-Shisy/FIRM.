@@ -1,0 +1,252 @@
+import type { Book } from "./accounting";
+import type { Game, Item } from "./types";
+import type { StockSlice } from "./inventoryLots";
+import { field } from "./catalog";
+import { catalogueOf, itemAt, publicProduct } from "./lifecycle";
+
+export type Manufacturer = "home" | `firm:${number}`;
+export const manufacturerOf = (id: number, home: number): Manufacturer =>
+  id === home ? "home" : `firm:${id}`;
+export type SegmentChannel = "wholesale" | "retail";
+export interface SegmentLine {
+  category: string;
+  field: string;
+  material?: true;
+  wholesaleOwn?: number;
+  wholesalePurchased?: number;
+  wholesaleUnknown?: number;
+  retailOwn?: number;
+  retailPurchased?: number;
+  retailUnknown?: number;
+  produced?: true;
+  consumed?: true;
+}
+export interface SegmentPeriod {
+  quarterFirst: number;
+  first?: number;
+  last?: number;
+  weeks: number;
+  sales: number;
+  pending: number;
+  pendingWeek?: number;
+  invalid?: boolean;
+  lines: Record<string, SegmentLine>;
+}
+export interface SegmentBook {
+  current?: SegmentPeriod;
+  sealed?: SegmentPeriod;
+}
+export interface PublicSegments {
+  first: number;
+  last: number;
+  published: number;
+  sales: number;
+  lines: SegmentLine[];
+}
+const fields = [
+  "wholesaleOwn",
+  "wholesalePurchased",
+  "wholesaleUnknown",
+  "retailOwn",
+  "retailPurchased",
+  "retailUnknown",
+] as const;
+export const segmentSales = (line: SegmentLine) =>
+  fields.reduce((s, k) => s + (line[k] ?? 0), 0);
+const sumSales = (p: SegmentPeriod) =>
+  Object.values(p.lines).reduce((s, l) => s + segmentSales(l), 0);
+const quarter = (week: number) => Math.floor((week - 1) / 13) * 13 + 1;
+function observe(b: Book | undefined, week: number) {
+  if (!b || week < 1 || !Number.isInteger(week)) return undefined;
+  const state = (b.segments ??= {}),
+    first = quarter(week);
+  if (state.current?.quarterFirst !== first)
+    state.current = {
+      quarterFirst: first,
+      weeks: 0,
+      sales: 0,
+      pending: 0,
+      lines: {},
+    };
+  const p = state.current;
+  if (p.pendingWeek != null && p.pendingWeek !== week) p.invalid = true;
+  p.pendingWeek = week;
+  return p;
+}
+function segment(g: Game, id: number, p: SegmentPeriod) {
+  const product = g.items[id];
+  const category = product?.own ? product.category : product?.name;
+  const canonical = product?.own
+    ? g.items.find((x) => !x.own && x.name === category)
+    : product;
+  const name = canonical && category ? category : "不明";
+  return (p.lines[`category:${name}`] ??= {
+    category: name,
+    field: canonical ? field(canonical) : "不明",
+    ...(canonical?.mat ? { material: true } : {}),
+  });
+}
+/** Read-only sale accounting: never post on the buyer, never infer unattributed origin. */
+export function recordSegmentSale(
+  g: Game,
+  sku: number,
+  qty: number,
+  price: number,
+  channel: SegmentChannel,
+  seller: Manufacturer,
+  parts: readonly StockSlice[],
+) {
+  if (qty <= 0) return;
+  const p = observe(g.book, g.week);
+  if (!p) return;
+  const l = segment(g, sku, p);
+  const counts = { Own: 0, Purchased: 0, Unknown: 0 };
+  for (const s of parts) {
+    const maker = s.manufacturer;
+    counts[maker === seller ? "Own" : maker ? "Purchased" : "Unknown"] += s.qty;
+  }
+  const missing = qty - counts.Own - counts.Purchased - counts.Unknown;
+  if (missing < 0) {
+    p.invalid = true;
+    return;
+  }
+  counts.Unknown += missing;
+  for (const origin of ["Own", "Purchased", "Unknown"] as const) {
+    if (!counts[origin]) continue;
+    const key = `${channel}${origin}` as const;
+    l[key] = (l[key] ?? 0) + counts[origin] * price;
+  }
+  p.pending += qty * price;
+}
+export function recordSegmentActivity(
+  g: Game,
+  sku: number,
+  kind: "produced" | "consumed",
+  qty: number,
+) {
+  if (qty <= 0) return;
+  const p = observe(g.book, g.week);
+  if (!p) return;
+  const l = segment(g, sku, p);
+  l[kind] = true;
+}
+/** Called once at closeBook, including zero-sales weeks; never manufacture missing rows. */
+export function closeSegments(b: Book, week: number, sales: number) {
+  const p = observe(b, week);
+  if (!p) return;
+  if (p.last != null && p.last !== week - 1) p.invalid = true;
+  p.first ??= week;
+  p.last = week;
+  p.weeks++;
+  if (p.pending !== sales) p.invalid = true;
+  p.sales += sales;
+  p.pending = 0;
+  delete p.pendingWeek;
+  if (week % 13 === 0) {
+    if (sumSales(p) !== p.sales) p.invalid = true;
+    b.segments!.sealed = p;
+    delete b.segments!.current;
+  }
+}
+export function publicSegmentQuarter(
+  b: Book,
+  first: number,
+  last: number,
+  sales: number,
+  published: number,
+): PublicSegments | undefined {
+  const p = b.segments?.sealed;
+  if (
+    !p ||
+    p.invalid ||
+    p.weeks !== 13 ||
+    p.first !== first ||
+    p.quarterFirst !== first ||
+    p.last !== last ||
+    last - first !== 12 ||
+    p.sales !== sales ||
+    sales <= 0 ||
+    sumSales(p) !== sales ||
+    published < last
+  )
+    return;
+  return {
+    first,
+    last,
+    published,
+    sales,
+    lines: Object.values(p.lines)
+      .filter(
+        (l) => segmentSales(l) > 0 || (l.material && l.produced && l.consumed),
+      )
+      .map((l) => ({ ...l })),
+  };
+}
+function dominant(rows: Record<string, number>, total: number) {
+  if (total <= 0) return "不明";
+  const sorted = Object.entries(rows).sort((a, b) => b[1] - a[1]);
+  const known = sorted.find(([key]) => key !== "不明");
+  return known && known[1] * 5 >= total * 3
+    ? known[0]
+    : (rows["不明"] ?? 0) > 0
+      ? "不明"
+      : "複合";
+}
+export function classifySegments(p?: PublicSegments) {
+  if (
+    !p ||
+    p.sales <= 0 ||
+    p.lines.reduce((s, l) => s + segmentSales(l), 0) !== p.sales
+  )
+    return { industry: "不明", business: "不明", upstream: [] as string[] };
+  const industries: Record<string, number> = {},
+    business: Record<string, number> = {};
+  const add = (r: Record<string, number>, key: string, n: number) => {
+    r[key] = (r[key] ?? 0) + n;
+  };
+  for (const l of p.lines) {
+    add(industries, l.field || "不明", segmentSales(l));
+    add(business, "メーカー", l.wholesaleOwn ?? 0);
+    add(business, "卸売", l.wholesalePurchased ?? 0);
+    add(business, "小売", l.retailPurchased ?? 0);
+    add(business, "垂直統合", l.retailOwn ?? 0);
+    add(business, "不明", (l.wholesaleUnknown ?? 0) + (l.retailUnknown ?? 0));
+  }
+  return {
+    industry: dominant(industries, p.sales),
+    business: dominant(business, p.sales),
+    upstream: p.lines
+      .filter((l) => l.produced && l.consumed)
+      .map((l) => l.category),
+  };
+}
+/** Non-listed labels are strictly public and explicitly provisional, never revenue estimates. */
+export function companySegmentLabel(g: Game, id: number) {
+  const x = g.economy.exchange?.[id];
+  if (x?.listed)
+    return {
+      ...classifySegments(
+        x.publicSegments?.filter((p) => p.published <= g.week).at(-1),
+      ),
+      source: "公表決算" as const,
+    };
+  if (id < 0 || id > g.companies.length)
+    return {
+      industry: "不明",
+      business: "不明",
+      upstream: [],
+      source: "暫定" as const,
+    };
+  const products = catalogueOf(g, id)
+    .map((r) => itemAt(g, r))
+    .filter((p): p is Item => !!p && publicProduct(p));
+  const known = new Set(products.map(field));
+  const company = g.companies[id];
+  return {
+    industry:
+      known.size === 1 ? [...known][0] : known.size > 1 ? "複合" : "不明",
+    business: company?.channel ?? "不明",
+    upstream: [],
+    source: "暫定" as const,
+  };
+}

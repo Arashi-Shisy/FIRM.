@@ -1,5 +1,12 @@
+import { manufacturerOf, recordSegmentSale } from "./companySegments";
 import { recordProductionMetric } from "./careerMetrics";
-import { beginProductProfitWeek, recordProfitMaintenance, finishProductProfitWeek, allocateProfitFacilities, recordProfitSale } from "./productProfitCapture";
+import {
+  beginProductProfitWeek,
+  recordProfitMaintenance,
+  finishProductProfitWeek,
+  allocateProfitFacilities,
+  recordProfitSale,
+} from "./productProfitCapture";
 import {
   recordReviewExecution,
   recordReviewTrade,
@@ -657,7 +664,16 @@ export function transfer(
     selection ? { selection, ownRef } : undefined,
   );
   recordOrgSale(from, sellerUnit, sku, n, amount, cost - carrying(x));
-  recordProfitSale(from, sku, "wholesale", n, amount, cost-carrying(x));
+  recordProfitSale(from, sku, "wholesale", n, amount, cost - carrying(x));
+  recordSegmentSale(
+    from,
+    sku,
+    n,
+    price,
+    "wholesale",
+    manufacturerOf(seller.id, from.companies.length),
+    parts,
+  );
   recordOrgPurchase(to, buyerUnit, amount);
   const ls = from.group,
     home = from.companies.length;
@@ -1171,7 +1187,12 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     }
     beginOrgWeek(a, week, c.employees);
     if (week > 0 && !beforeFounding && (a === g || c.controller === "human"))
-      beginProductProfitWeek(a, week, c.employees, a === g ? "home" : `firm:${c.id}`);
+      beginProductProfitWeek(
+        a,
+        week,
+        c.employees,
+        a === g ? "home" : `firm:${c.id}`,
+      );
     playerPost(
       a,
       A.Wages,
@@ -1278,6 +1299,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
               limit,
               facilityAccess(schedule.facilities, u),
               (qty, quality) => recordProductionMetric(a, u, qty, quality),
+              manufacturerOf(c.id, g.companies.length),
             ),
           );
           if (

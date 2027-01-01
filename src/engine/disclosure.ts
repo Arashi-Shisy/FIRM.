@@ -1,3 +1,4 @@
+import { publicSegmentQuarter } from "./companySegments";
 import { A, earnings } from "./accounting";
 import { plannedGuidance } from "./forecastDraft";
 import type { Plan } from "./planning";
@@ -56,6 +57,18 @@ export function publishQuarter(
 ) {
   const x = g.economy.exchange![id],
     { sales, operating, net } = earnings(row);
+  const b = g.economy.firms[id]?.book ?? g.book;
+  const segment =
+    b && x.listed
+      ? publicSegmentQuarter(b, row[A.Count], row[A.Count + 1], sales, week)
+      : undefined;
+  if (segment)
+    x.publicSegments = [
+      ...(x.publicSegments ?? []).filter((p) => p.last !== segment.last),
+      segment,
+    ]
+      .sort((a, b) => a.last - b.last)
+      .slice(-8);
   x.outlook = recordPublicQuarter(
     x.outlook,
     {
