@@ -135,10 +135,16 @@ function develop(
   t.done = true;
   return t.prepareLaunch && !p.own ? "開発完了・発売準備中" : "開発完了";
 }
+// Team throughput already includes a square-root headcount advantage.
+// Quality depends on the effective skill of individual workers instead.
+export function productionQualityAbility(ability: number, members = 1) {
+  return Math.max(0, Math.min(100, ability / Math.sqrt(Math.max(1, members))));
+}
 function produce(
   g: Game,
   t: Extract<Task, { role: 1 }>,
   s: number,
+  members: number,
   planned?: number,
   facilityLots?: number[],
 ) {
@@ -197,15 +203,22 @@ function produce(
       needed -= used;
     }
   }
+  const workmanship = productionQualityAbility(s, members);
   receive(
     p,
     n,
     cost,
-    Math.round(parts ? (quality / parts) * 0.45 + p.q * 0.35 + s * 0.2 : s),
+    Math.round(
+      parts
+        ? (quality / parts) * 0.45 + p.q * 0.35 + workmanship * 0.2
+        : workmanship,
+    ),
   );
   const summary = (p.weekly ??= { sold: 0, revenue: 0 });
   summary.made = (summary.made ?? 0) + n;
-  p.batch = Math.round(((p.batch || 0) * (p.qty! - n) + s * n) / p.qty!);
+  p.batch = Math.round(
+    ((p.batch || 0) * (p.qty! - n) + workmanship * n) / p.qty!,
+  );
   return n + " 個 生産";
 }
 function recruit(g: Game, t: Extract<Task, { role: 4 }>, s: number) {
@@ -235,7 +248,7 @@ export function execute(
     case 0:
       return develop(g, t, s, ids);
     case 1:
-      return produce(g, t, s, planned, facilityLots);
+      return produce(g, t, s, ids.length, planned, facilityLots);
     case 6:
     case 2:
       throw Error("企業間取引には取引先が必要です");
