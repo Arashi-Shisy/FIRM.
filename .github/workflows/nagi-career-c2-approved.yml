@@ -1,0 +1,41 @@
+name: Nagi career C2 approved strategy and world
+on:
+  push:
+    branches: [nagi-verify-career-c2-approved]
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 27caa3b68bc97651407185f153f9e2b94bffe2e8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-c2-approved-world
+          path: test-results/world-full.json
+  strategies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 27caa3b68bc97651407185f153f9e2b94bffe2e8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-c2-approved-strategies
+          path: test-results/strategies-full.json
