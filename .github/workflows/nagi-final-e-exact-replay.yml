@@ -1,0 +1,87 @@
+name: E exact saved-format replay and economic parity
+on: push
+jobs:
+  parity:
+    name: parity-seed-${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 7, 2026]
+    env:
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 67b708e944bda1711190853dbab9ec15c32a342d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+          path: baseline-copy
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {world as worldBase,advance as advanceBase,restore as restoreBase} from './baseline-copy/src/engine/index.ts';
+          import {world as worldCandidate,advance as advanceCandidate,restore as restoreCandidate} from './src/engine/index.ts';
+          import {encode,decode} from './src/storage/cloud.ts';
+          const seed=Number(process.env.SEED);
+          function observationPaths(g){
+            const objects=new WeakMap(), counts={};
+            function mark(o,fields){if(!o||typeof o!=='object')return;let set=objects.get(o);if(!set){set=new Set();objects.set(o,set);}for(const k of fields)set.add(k);}
+            function book(b){mark(b,['segments','equipmentCash']);}
+            function item(p){for(const l of p?.batches??[])mark(l,['manufacturer']);for(const l of p?.origins??[])mark(l,['manufacturer']);}
+            book(g.book);
+            for(const p of g.items??[])item(p);
+            for(const p of g.homeView?.items??[])item(p);
+            mark(g.economy,['sectorIndex']);
+            for(const s of g.economy.exchange??[])mark(s,['publicSegments','publicFinancials']);
+            for(const f of g.economy.firms??[]){book(f.book);for(const p of Object.values(f.business?.inventory??{}))item(p);}
+            return {objects,counts};
+          }
+          function hash(g,normalize=true){
+            const {objects,counts}=observationPaths(g);
+            const json=JSON.stringify(g,function(k,v){if(normalize&&objects.get(this)?.has(k)){counts[k]=(counts[k]??0)+1;return undefined;}return v;});
+            return {sha:createHash('sha256').update(json).digest('hex'),counts};
+          }
+          const same=(a,b,label)=>{const aa=hash(a),bb=hash(b);console.log(JSON.stringify({seed,label,week:a.week,A:aa.sha,B:bb.sha,excluded:bb.counts}));assert.equal(a.week,b.week);assert.equal(a.seed,b.seed);assert.deepEqual(a.economy.stockIndex,b.economy.stockIndex);assert.equal(bb.sha,aa.sha,label);};
+          function observed(g){
+           return {sectorIndex:g.economy.sectorIndex,stocks:g.economy.exchange.map(s=>[s.publicSegments,s.publicFinancials]),books:[g.book,...g.economy.firms.map(f=>f.book)].map(b=>[b?.segments,b?.equipmentCash]),lots:[g.items,...g.economy.firms.map(f=>Object.values(f.business?.inventory??{}))].map(items=>items.flatMap(p=>[...(p.batches??[]),...(p.origins??[])].map(l=>l.manufacturer)))};
+          }
+          function auditSaved(g){
+           for(const f of g.economy.firms){assert.equal(f.book.balance.reduce((a,b)=>a+b,0),0);}
+           if(g.book)assert.equal(g.book.balance.reduce((a,b)=>a+b,0),0);
+          }
+          for(const companies of [20,500]){
+           const a=worldBase('最終経済一致',seed,'e-final-parity',{companies}), b=worldCandidate('最終経済一致',seed,'e-final-parity',{companies});
+           const first=a.week;assert.equal(b.week,first);
+           for(let t=0;t<=13;t++){
+             if([0,1,13].includes(t)){assert.equal(a.week,first+t);assert.equal(b.week,first+t);same(a,b,companies+'-'+t);}
+             if(t<13){advanceBase(a);advanceCandidate(b);}
+           }
+           // Old saves must not fabricate historical public disclosures or manufacturer provenance.
+           const oldRaw=JSON.parse(JSON.stringify(a)), oldA=restoreBase(oldRaw), oldB=restoreCandidate(oldRaw);
+           same(oldA,oldB,companies+'-legacy-restore');
+           assert.equal(oldB.economy.sectorIndex,undefined);
+           assert.ok(oldB.economy.exchange.every(s=>!s.publicSegments?.length&&!s.publicFinancials?.length));
+           for(const book of [oldB.book,...oldB.economy.firms.map(f=>f.book)]){assert.equal(book?.segments?.sealed,undefined);assert.equal(book?.equipmentCash?.sealed,undefined);}
+           advanceBase(oldA);advanceCandidate(oldB);same(oldA,oldB,companies+'-legacy-next');
+           // Candidate real gzip decode uses same migration as UI; preserve new observations and replay next week.
+           const encoded=await encode(b), decoded=await decode({state:encoded,revision:1});
+           const normal=restoreCandidate({...JSON.parse(JSON.stringify(b)),rev:1});
+           assert.deepEqual(observed(decoded),observed(normal),'observable roundtrip');
+           assert.deepEqual(JSON.parse(JSON.stringify(decoded)),JSON.parse(JSON.stringify(normal)),'full structural restored-state roundtrip');
+          assert.equal(hash(decoded,false).sha,hash(normal,false).sha,'full raw restored-state roundtrip');
+           auditSaved(decoded);
+           advanceCandidate(decoded);advanceCandidate(normal);
+           assert.deepEqual(JSON.parse(JSON.stringify(decoded)),JSON.parse(JSON.stringify(normal)),'full structural next-week replay');
+          assert.equal(hash(decoded,false).sha,hash(normal,false).sha,'full raw next-week replay');
+           auditSaved(decoded);
+           console.log(JSON.stringify({seed,companies,roundtrip:'pass',saveBytes:encoded.gzip.length,week:decoded.week,hash:hash(decoded,false).sha}));
+          }
+          JS
