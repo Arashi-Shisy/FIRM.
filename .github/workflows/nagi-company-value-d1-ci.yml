@@ -1,0 +1,84 @@
+name: Nagi D1 investment screen verification
+on:
+  push:
+    branches: [nagi-company-value-d1-ci-20270102]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: D1 focused tests and full unit tests
+        run: |
+          node --import tsx --test tests/investment-screener.test.js tests/stock-index.test.js tests/filter-ui.test.js tests/company-comparables.test.js tests/history-ui.test.js
+          npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [investment-screener, stocks, group, viewport]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Built app browser test
+        env:
+          BUILT: '1'
+          QA_SHOTS: '1'
+        run: npm run test:browser:${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'investment-screener'
+        with:
+          name: investment-screener-screenshot
+          path: /tmp/firm-investment-screener-mobile.png
+          if-no-files-found: ignore
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f13595ee7f4ff38afdc7c1491cbf667f7951e3f4
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: All-state deterministic parity, no exclusions
+        run: |
+          cat > d1-parity.mjs <<'EOF'
+          import { world as baseline, advance as advanceBaseline } from './baseline/src/engine/index.ts';
+          import { world as candidate, advance as advanceCandidate } from './src/engine/index.ts';
+          import { createHash } from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const hash = g => createHash('sha256').update(JSON.stringify(g)).digest('hex');
+          for (const companies of [20,500]) {
+            const a=baseline('D1 parity',42,'d1-parity',{companies}), b=candidate('D1 parity',42,'d1-parity',{companies});
+            for (let t=0;t<=13;t++) {
+              if ([0,1,13].includes(t)) {
+                const A=hash(a),B=hash(b);
+                console.log(JSON.stringify({companies,t,A,B,excluded:[]}));
+                assert.equal(B,A);
+              }
+              if (t<13) { advanceBaseline(a); advanceCandidate(b); }
+            }
+          }
+          EOF
+          node --import tsx d1-parity.mjs
