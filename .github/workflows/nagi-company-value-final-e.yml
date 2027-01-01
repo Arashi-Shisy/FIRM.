@@ -1,0 +1,226 @@
+name: Final E integration and baseline comparison
+on: push
+jobs:
+  world:
+    name: world-${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: candidate
+            ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+          - side: baseline
+            ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run test:world -- --verbose --output reports/world.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-${{ matrix.side }}
+          path: reports/world.json
+  strategies:
+    name: strategies-${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: candidate
+            ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+          - side: baseline
+            ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose --output reports/strategies.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strategies-${{ matrix.side }}
+          path: reports/strategies.json
+  scale:
+    name: scale-${{ matrix.side }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: candidate
+            ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+          - side: baseline
+            ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:scale | tee scale.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scale-${{ matrix.side }}
+          path: scale.log
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 npm run test:browser
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+  parity:
+    name: parity-seed-${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 7, 2026]
+    env:
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+          path: baseline-copy
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {world as worldBase,advance as advanceBase,restore as restoreBase} from './baseline-copy/src/engine/index.ts';
+          import {world as worldCandidate,advance as advanceCandidate,restore as restoreCandidate} from './src/engine/index.ts';
+          import {encode,decode} from './src/storage/cloud.ts';
+          const seed=Number(process.env.SEED);
+          function observationPaths(g){
+            const objects=new WeakMap(), counts={};
+            function mark(o,fields){if(!o||typeof o!=='object')return;let set=objects.get(o);if(!set){set=new Set();objects.set(o,set);}for(const k of fields)set.add(k);}
+            function book(b){mark(b,['segments','equipmentCash']);}
+            function item(p){for(const l of p?.batches??[])mark(l,['manufacturer']);for(const l of p?.origins??[])mark(l,['manufacturer']);}
+            book(g.book);
+            for(const p of g.items??[])item(p);
+            for(const p of g.homeView?.items??[])item(p);
+            mark(g.economy,['sectorIndex']);
+            for(const s of g.economy.exchange??[])mark(s,['publicSegments','publicFinancials']);
+            for(const f of g.economy.firms??[]){book(f.book);for(const p of Object.values(f.business?.inventory??{}))item(p);}
+            return {objects,counts};
+          }
+          function hash(g,normalize=true){
+            const {objects,counts}=observationPaths(g);
+            const json=JSON.stringify(g,function(k,v){if(normalize&&objects.get(this)?.has(k)){counts[k]=(counts[k]??0)+1;return undefined;}return v;});
+            return {sha:createHash('sha256').update(json).digest('hex'),counts};
+          }
+          const same=(a,b,label)=>{const aa=hash(a),bb=hash(b);console.log(JSON.stringify({seed,label,week:a.week,A:aa.sha,B:bb.sha,excluded:bb.counts}));assert.equal(a.week,b.week);assert.equal(a.seed,b.seed);assert.deepEqual(a.economy.stockIndex,b.economy.stockIndex);assert.equal(bb.sha,aa.sha,label);};
+          function observed(g){
+           return {sectorIndex:g.economy.sectorIndex,stocks:g.economy.exchange.map(s=>[s.publicSegments,s.publicFinancials]),books:[g.book,...g.economy.firms.map(f=>f.book)].map(b=>[b?.segments,b?.equipmentCash]),lots:[g.items,...g.economy.firms.map(f=>Object.values(f.business?.inventory??{}))].map(items=>items.flatMap(p=>[...(p.batches??[]),...(p.origins??[])].map(l=>l.manufacturer)))};
+          }
+          function auditSaved(g){
+           for(const f of g.economy.firms){assert.equal(f.book.balance.reduce((a,b)=>a+b,0),0);}
+           if(g.book)assert.equal(g.book.balance.reduce((a,b)=>a+b,0),0);
+          }
+          for(const companies of [20,500]){
+           const a=worldBase('最終経済一致',seed,'e-final-parity',{companies}), b=worldCandidate('最終経済一致',seed,'e-final-parity',{companies});
+           const first=a.week;assert.equal(b.week,first);
+           for(let t=0;t<=13;t++){
+             if([0,1,13].includes(t)){assert.equal(a.week,first+t);assert.equal(b.week,first+t);same(a,b,companies+'-'+t);}
+             if(t<13){advanceBase(a);advanceCandidate(b);}
+           }
+           // Old saves must not fabricate historical public disclosures or manufacturer provenance.
+           const oldRaw=JSON.parse(JSON.stringify(a)), oldA=restoreBase(oldRaw), oldB=restoreCandidate(oldRaw);
+           same(oldA,oldB,companies+'-legacy-restore');
+           assert.equal(oldB.economy.sectorIndex,undefined);
+           assert.ok(oldB.economy.exchange.every(s=>!s.publicSegments?.length&&!s.publicFinancials?.length));
+           for(const book of [oldB.book,...oldB.economy.firms.map(f=>f.book)]){assert.equal(book?.segments?.sealed,undefined);assert.equal(book?.equipmentCash?.sealed,undefined);}
+           advanceBase(oldA);advanceCandidate(oldB);same(oldA,oldB,companies+'-legacy-next');
+           // Candidate real gzip decode uses same migration as UI; preserve new observations and replay next week.
+           const encoded=await encode(b), decoded=await decode({state:encoded,revision:1});
+           const normal=restoreCandidate({...b,rev:1});
+           assert.deepEqual(observed(decoded),observed(normal),'observable roundtrip');
+           assert.equal(hash(decoded,false).sha,hash(normal,false).sha,'full restored-state roundtrip');
+           auditSaved(decoded);
+           advanceCandidate(decoded);advanceCandidate(normal);
+           assert.equal(hash(decoded,false).sha,hash(normal,false).sha,'full next-week replay');
+           auditSaved(decoded);
+           console.log(JSON.stringify({seed,companies,roundtrip:'pass',saveBytes:encoded.gzip.length,week:decoded.week,hash:hash(decoded,false).sha}));
+          }
+          JS
+  compare:
+    needs: [world, strategies]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: world-*
+          path: world-reports
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: strategies-*
+          path: strategy-reports
+      - run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          def compare(suite, root, n, ignored):
+              data = {side: json.loads((Path(root)/(suite+'-'+side)/(suite+'.json')).read_text()) for side in ('baseline','candidate')}
+              a,b=data['baseline'],data['candidate']
+              assert a['status']==b['status']=='passed', (a['status'],b['status'])
+              assert a['config']==b['config'], (a['config'],b['config'])
+              assert len(a['results'])==len(b['results'])==n
+              diffs=[]
+              for i,(old,new) in enumerate(zip(a['results'],b['results'])):
+                  diff={k:[old.get(k),new.get(k)] for k in old.keys()|new.keys() if k not in ignored and old.get(k)!=new.get(k)}
+                  if diff: diffs.append({'case': i,'difference':diff})
+                  if suite=='world':
+                      print(json.dumps({'companies':new['companies'],'seed':new['seed'],'weeks':new['weeks'],'markets':new['final']['active'],'failed':new['failed'],'generated_ms':[old['generated'],new['generated']],'average_ms':[old['average'],new['average']],'save_bytes':[old.get('saveBytes'),new.get('saveBytes')]},ensure_ascii=False))
+              print(json.dumps({'suite':suite,'cases':n,'economic_differences':diffs},ensure_ascii=False))
+              assert not diffs, '経済結果が基準から変化'
+          compare('world','world-reports',9,{'generated','average','saveBytes'})
+          compare('strategies','strategy-reports',78,set())
+          PY
