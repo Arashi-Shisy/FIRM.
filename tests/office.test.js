@@ -33,10 +33,11 @@ import {
   hiring,
   bankTip,
 } from "../src/features/advice.ts";
-test("助言は入力に追随し未評価の能力を開示せず会社の状態を維持する", () => {
+test("助言は入力に追随し能力を推定範囲で示して会社の状態を維持する", () => {
   const g = world("補佐", 42, undefined, { companies: 20 });
   const before = JSON.stringify(g);
-  assert.match(hiring(g, 10, 2, 0), /未評価/);
+  assert.match(hiring(g, 10, 2, 0), /\d+〜\d+点（推定）/);
+  assert.doesNotMatch(hiring(g, 10, 2, 0), /生産は\d+点です/);
   assert.notEqual(bankTip(g, 100), bankTip(g, 200));
   assert.match(assignmentTip(g, 5, 2, 4, 12, 13, false, 0, 0, 0), /624万円/);
   assert.match(assignmentTip(g, 5, 5, 4, 0, 0, false, 6, 13, 0), /78万円/);
@@ -196,13 +197,13 @@ test("週産は編集中の設備取得・人員・共有配分・在庫目標�
   assert.match(tip(""), /週産上限5個/);
 });
 
-test("引き抜きの目安は提示額や未評価能力から独立し、現年収と余力に追随する", () => {
+test("引き抜きの推薦給与は提示額や推定能力から独立し、現年収と余力に追随する", () => {
   const g = world("採用", 42, undefined, { companies: 20 });
   g.people[0].salary = 10;
   g.economy.profiles[0].preference = 1;
   const tip = (pay) => hiring(g, pay, 1, 0, 1);
   assert.match(tip(90), /^週給11万円/);
-  assert.match(tip(90), /未評価/);
+  assert.match(tip(90), /\d+〜\d+点（推定）/);
   g.people[0].skills[1] = 100;
   const before = structuredClone(g);
   assert.match(tip(5), /^週給11万円/);
