@@ -1,0 +1,39 @@
+name: Product brief candidate verification
+on:
+  push:
+    branches: [nagi-product-profit-b2]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a130a384d4237bb8e3eb3b43c22a0bd28d7dfb97
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test tests/product-brief.test.js tests/product-profit*.test.js tests/planning-room.test.js
+      - run: npm run build
+      - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a130a384d4237bb8e3eb3b43c22a0bd28d7dfb97
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 npm run test:browser:brief
+      - run: BUILT=1 npm run test:browser:planning
+      - run: BUILT=1 npm run test:browser:profit
