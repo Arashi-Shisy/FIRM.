@@ -230,3 +230,171 @@
     flex-wrap: wrap;
   }
 }
+
+/* Phones: the available space between the persistent header/tabs and Nagi is
+   too short to reserve separate fixed headers and a residual table viewport.
+   Scroll that entire content pane vertically; preserve only horizontal scrolling
+   for tables and tab strips. Desktop analytical workspaces are unchanged. */
+@media (max-width: 720px) {
+  .pageRoot > .content:is([data-page="4"], [data-page="5"], [data-page="8"]) {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+  .pageRoot
+    > .content:is([data-page="4"], [data-page="5"], [data-page="8"])
+    :is(
+      .viewportWork,
+      .viewportWork > .pane:not([hidden]),
+      .viewportWork > section,
+      .viewportWork > .pane:not([hidden]) > section,
+      .viewportPanel,
+      .viewportBody,
+      .marketList,
+      .partner-list,
+      .marketOffer:not([hidden]),
+      .marketOffer > div,
+      .marketOffer .comparison,
+      .marketOffer > div > section,
+      .marketDemand,
+      .marketDemand > div,
+      .financialSheet,
+      .financeCashPlan,
+      .bankWorkspace,
+      .bankWorkspace > section,
+      .assetWorkspace,
+      .financeInvestments,
+      .financeInvestments > section,
+      .financePublicityBody,
+      .financeLedger,
+      .financeCashBody,
+      .financeRows,
+      .financeTrend,
+      .financePublicityTrend,
+      .financeAssetPurchase,
+      .financeFoot,
+      .assetNotes,
+      .financeComparisonControls,
+      .capitalViewport,
+      .capitalViewport .pane:not([hidden]),
+      .capitalMarket > section,
+      .capitalList,
+      .capitalList > section,
+      .capitalGroup,
+      .capitalGroup > section,
+      .capitalCompany,
+      .capitalCompanyBody,
+      .capitalSecurity,
+      .capitalBody,
+      .capitalPolicy > section,
+      .capitalCompanyBody > section,
+      .capitalGroupBody,
+      .groupChart,
+      .stockIndexChart:has(details[open])
+    ):not(dialog *) {
+    flex: 0 0 auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .pageRoot
+    > .content:is([data-page="4"], [data-page="5"], [data-page="8"])
+    :is(.financeLedger, .financeCashBody, .financePublicityBody):not(dialog *) {
+    grid-template-rows: auto;
+  }
+  .pageRoot
+    > .content:is([data-page="4"], [data-page="5"], [data-page="8"])
+    :is(.scroll, .comparison-scroll):not(dialog *) {
+    flex: 0 0 auto;
+    height: auto;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: auto;
+    overscroll-behavior-y: auto;
+  }
+  .pageRoot
+    > .content:is([data-page="4"], [data-page="5"], [data-page="8"])
+    .viewportWork
+    > .pane[hidden] {
+    display: none;
+  }
+}
+
+/* Mobile density: preserve body/table font sizes and distinct touch targets,
+   remove empty space rather than shrinking numbers or truncating labels. */
+@media (max-width: 720px) {
+  :root {
+    --s: 5px;
+    --header-height: 42px;
+    --tab-height: 38px;
+    --foot: min(21dvh, 120px);
+  }
+  .gameFrame > .company-header {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .gameFrame .shell > nav {
+    padding-block: 2px;
+    gap: 2px;
+  }
+  .gameFrame .shell > nav > button {
+    padding: 4px 7px;
+    min-height: 32px;
+  }
+  .gameFrame .pageRoot > .content {
+    padding: 5px 7px;
+    gap: 5px;
+    scroll-padding-top: 0;
+  }
+  .gameFrame .pageTitle {
+    gap: 4px;
+  }
+  .gameFrame .pageTitle h1 {
+    font-size: 18px;
+    line-height: 1.35;
+  }
+  .gameFrame .pageTitle button {
+    padding: 4px 7px;
+    min-height: 30px;
+  }
+  .gameFrame .content .tabs {
+    margin-block: 0 3px;
+    gap: 3px;
+  }
+  .gameFrame .content .tabs > button {
+    min-height: 29px;
+    padding: 4px 6px;
+  }
+  .gameFrame .content section > h3 {
+    min-height: 28px;
+    padding: 5px 7px;
+  }
+  .gameFrame .content section > article:not(.chainNode) {
+    padding: 7px;
+  }
+  .gameFrame .content .directory {
+    gap: 4px;
+    padding: 5px;
+  }
+  .gameFrame .content .directory :is(button, input, select),
+  .gameFrame .content .marketFilters select {
+    min-height: 29px;
+    padding-block: 4px;
+  }
+  .gameFrame .content .scroll :is(td, th) {
+    padding-block: 4px;
+    padding-inline: 6px;
+  }
+  .gameFrame .content .scroll td button {
+    min-height: 25px;
+  }
+  .gameFrame .content .scroll th:has(.colHead) {
+    padding: 0;
+  }
+  .gameFrame .content .scroll button.colHead {
+    padding: 4px 6px;
+  }
+  .gameFrame .pageRoot.with-guide > .guide .speech {
+    padding: 5px 7px;
+  }
+}

@@ -50,10 +50,26 @@ async function check(name) {
     return { page: measure(el), work: measure(viewport), hidden };
   });
   const label = page.viewportSize().width + " " + name;
-  assert.ok(
-    bounds.page[0] <= bounds.page[1] + 1,
-    label + ": page " + JSON.stringify(bounds),
-  );
+  if (page.viewportSize().width > 720)
+    assert.ok(
+      bounds.page[0] <= bounds.page[1] + 1,
+      label + ": page " + JSON.stringify(bounds),
+    );
+  else {
+    assert.equal(
+      await content.evaluate((e) => getComputedStyle(e).overflowY),
+      "auto",
+      label,
+    );
+    assert.ok(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollHeight <=
+          document.documentElement.clientHeight + 1,
+      ),
+      label + ": window must stay fixed",
+    );
+  }
   assert.ok(
     bounds.work[0] <= bounds.work[1] + 1,
     label + ": workspace " + JSON.stringify(bounds),
@@ -214,6 +230,62 @@ try {
     await check("取引履歴-復帰");
     await click("グループ経営");
     await check("グループ経営");
+  }
+  // A small phone with the guide visible must allow the *whole content pane*
+  // to scroll, including the filters. Tables cannot collapse into a tiny viewport.
+  for (const [width, height] of [
+    [390, 700],
+    [360, 640],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await click("市場情報", nav);
+    await click("市場分析");
+    for (const name of ["競合・シェア", "購買層", "企業間取引"]) {
+      await click(name);
+      const list = content.locator(".marketList:visible");
+      const table = list.locator("table").first();
+      await table.waitFor({ state: "attached" });
+      await content.evaluate((e) => e.scrollTo(0, 0));
+      const size = await content.evaluate((e) => ({
+        h: e.clientHeight,
+        scroll: e.scrollHeight,
+      }));
+      const bounds = await table.evaluate((e) => ({
+        h: e.getBoundingClientRect().height,
+        parent: e.parentElement.clientHeight,
+        full: e.parentElement.scrollHeight,
+      }));
+      assert.ok(
+        bounds.h > 0 && bounds.parent >= bounds.h - 2,
+        `${width} ${name}: table clipped ${JSON.stringify(bounds)}`,
+      );
+      const rect = await content.boundingBox();
+      await page.mouse.move(
+        rect.x + rect.width / 2,
+        rect.y + Math.min(rect.height / 2, 100),
+      );
+      await page.mouse.wheel(0, 5000);
+      if (size.scroll > size.h + 2) {
+        await page.waitForFunction(
+          () => document.querySelector(".content")?.scrollTop > 0,
+        );
+        assert.ok(
+          await content.evaluate((e) => e.scrollTop > 0),
+          `${width} ${name}: content cannot scroll`,
+        );
+      }
+      const reach = await content.evaluate((e) => {
+        const last =
+          e.querySelector(".marketList table tbody tr:last-child") ??
+          e.querySelector(".marketList table");
+        return last
+          ? last.getBoundingClientRect().bottom <=
+              e.getBoundingClientRect().bottom + 3
+          : false;
+      });
+      assert.ok(reach, `${width} ${name}: bottom not reachable after wheel`);
+      await content.evaluate((e) => e.scrollTo(0, 0));
+    }
   }
   assert.deepEqual(errors, []);
   console.log("viewport OK");
