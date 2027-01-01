@@ -53,6 +53,8 @@ export interface Economy {
   groups: Group[];
   profiles: (ReturnType<typeof profile> & {
     genius?: boolean;
+    /** Direct role/category experience; populated by the career learning stage. */
+    familiarity?: import("./familiarity").Familiarity;
     graduation?: number;
     executive?: number;
   })[];
