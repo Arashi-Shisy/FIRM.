@@ -16,6 +16,7 @@ import "./styles/desk.css";
 import "./styles/viewportWork.css";
 import "./styles/financeViewport.css";
 import "./styles/capitalViewport.css";
+import "./styles/companyValuation.css";
 import "./styles/orgCompact.css";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState } from "react";
