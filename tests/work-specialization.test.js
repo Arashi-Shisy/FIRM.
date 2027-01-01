@@ -117,3 +117,82 @@ test("旧データの現配属は習熟度を捏造せず従来通り、別品�
     lp.legacyNeutral,
   );
 });
+
+test("NPCの選考に職歴から推定する品目経験を用い、隠れた成長度や真の習熟値を参照しない", async () => {
+  const { observedProductAbility, companyUnitCategories } =
+    await import("../src/engine/workSpecialization.ts");
+  const g = restore(base);
+  const [a, b] = g.economy.profiles;
+  g.people[0].skills[1] = 100;
+  g.people[1].skills[1] = 90;
+  a.priorCareer = [
+    { from: -104, to: -1, role: 1, category: "洗濯洗剤", effectiveWeeks: 104 },
+  ];
+  b.priorCareer = [
+    {
+      from: -104,
+      to: -1,
+      role: 1,
+      category: "スマートフォン",
+      effectiveWeeks: 104,
+    },
+  ];
+  a.productExperience = {};
+  b.productExperience = {};
+  assert.ok(
+    observedProductAbility(g, 1, 1, ["スマートフォン"]) >
+      observedProductAbility(g, 0, 1, ["スマートフォン"]),
+  );
+  const before = observedProductAbility(g, 1, 1, ["スマートフォン"]);
+  b.familiarity = { 1: { スマートフォン: 0 } };
+  b.growth = 5;
+  b.sense = 5;
+  assert.equal(observedProductAbility(g, 1, 1, ["スマートフォン"]), before);
+  assert.ok(
+    observedProductAbility(g, 1, 1, ["タブレット"]) >
+      observedProductAbility(g, 1, 1, ["洗濯洗剤"]),
+  );
+  const u = {
+    role: 1,
+    ids: [],
+    name: "欠員",
+    vacancy: { role: 1, item: 5, label: "生産" },
+  };
+  assert.deepEqual(companyUnitCategories(g, 0, u), ["スマートフォン"]);
+});
+
+test("NPC再配置で高い基礎能力の未経験者より専門経験のある候補を選べる", async () => {
+  const { companiesForWeek } = await import("../src/engine/business.ts");
+  const { redeploy } = await import("../src/engine/workforce.ts");
+  const g = restore(base);
+  const company = 0;
+  const { business } = g.economy.firms[company];
+  const [a, b] = business.units.flatMap((u) => u.ids).slice(0, 2);
+  g.people[a].skills[1] = 100;
+  g.people[b].skills[1] = 90;
+  for (const id of [a, b]) {
+    const p = g.economy.profiles[id];
+    p.job = 1;
+    p.productExperience = {};
+    p.priorCareer = [
+      {
+        from: -104,
+        to: -1,
+        role: 1,
+        category: id === a ? "洗濯洗剤" : "スマートフォン",
+        effectiveWeeks: 104,
+      },
+    ];
+  }
+  const u = {
+    role: 1,
+    ids: [],
+    name: "スマホ工場",
+    vacancy: { role: 1, item: 5, label: "生産" },
+  };
+  business.units = [u];
+  const c = companiesForWeek(g, g.week)[company];
+  redeploy(c, [a, b]);
+  assert.deepEqual(u.ids, [b]);
+  assert.equal(u.task.item, 5);
+});

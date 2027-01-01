@@ -1,3 +1,7 @@
+import {
+  companyUnitCategories,
+  observedProductAbility,
+} from "./workSpecialization";
 import { seedPriorCareer } from "./careerExperience";
 import { openingsByLoss, vacant } from "./workforce";
 import { fame, finished } from "./publicity";
@@ -219,13 +223,28 @@ function resolve(
       if (records) records.push(i);
       else g.people[i].known = true;
     }
-    if (id != null && !e.firms[id].business?.direct && c.offers.length) {
+    if (
+      id != null &&
+      id !== g.controlledId &&
+      !e.firms[id].business?.direct &&
+      c.offers.length
+    ) {
+      const opening = openingsByLoss(g, id, e.firms[id].business!.units).find(
+        (v) => v.role === c.job,
+      );
+      const categories = opening ? companyUnitCategories(g, id, opening) : [];
       const rating = (i: number) =>
-        records?.includes(i)
-          ? g.people[i].skills[c.job]
-          : e.profiles[i].preference === c.job
-            ? 60
-            : 40;
+        observedProductAbility(
+          g,
+          i,
+          c.job as import("./types").Role,
+          categories,
+          records?.includes(i)
+            ? g.people[i].skills[c.job]
+            : e.profiles[i].preference === c.job
+              ? 60
+              : 40,
+        );
       const i = c.offers.sort((a, b) => rating(b) - rating(a))[0];
       join(g, i, c.pay, c.job, id);
       c.hires.push(i);
@@ -622,6 +641,8 @@ export function recruitingRound(g: Game) {
       workers.length &&
       random(g, 100) < 35
     ) {
+      const categories = shortage ? companyUnitCategories(g, i, shortage) : [];
+      let best = -Infinity;
       for (let n = 0; n < 30; n++) {
         const j = workers[random(g, workers.length)];
         if (
@@ -629,9 +650,18 @@ export function recruitingRound(g: Game) {
           g.people[j].skills[job] >= 85 &&
           !moved.has(j)
         ) {
-          target = j;
-          mode = 2;
-          break;
+          const score = observedProductAbility(
+            g,
+            j,
+            job as import("./types").Role,
+            categories,
+          );
+          if (score > best) {
+            best = score;
+            target = j;
+            mode = 2;
+          }
+          if (!categories.length || score >= 95) break;
         }
       }
     }

@@ -1,3 +1,4 @@
+import { unitCategories, observedProductAbility } from "./workSpecialization";
 import { retailCapacity } from "./retailCoefficients";
 import { productionCoefficient } from "./productionCoefficients";
 import {
@@ -260,8 +261,9 @@ export function redeploy(c: Company, free = unassigned(c)) {
       if (!donor) break;
       free.push(donor.ids.pop()!);
     }
+    const categories = unitCategories(g, u);
     const fit = (i: number) =>
-      g.people[i].skills[u.role] +
+      observedProductAbility(g, i, u.role, categories) +
       (g.economy.profiles[i].job === u.role ? 20 : 0);
     const id = free.reduce((a, b) => (fit(a) >= fit(b) ? a : b));
     free.splice(free.indexOf(id), 1);

@@ -1,3 +1,6 @@
+import { observedProductAbility } from "../src/engine/workSpecialization.ts";
+import { productCategory } from "../src/engine/productAffinity.ts";
+import { minimum } from "../src/engine/careers.ts";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import assert from "node:assert/strict";
 import { world, advance, apply, restore } from "../src/engine/index.ts";
@@ -32,15 +35,27 @@ function simulate(
       team(3, { name: "店舗" + i, list: [item], rate: 125 });
   }
   function team(role, task, terms) {
+    // The now observable career history is part of a realistic manufacturing
+    // strategy. Use the same fixed salary ceiling and headcount as before.
+    // Small-world controls keep their original base-skill shortlist.
+    const category = bulk
+      ? productCategory(g.items[task.item ?? task.list?.[0]])
+      : undefined;
     const id = g.people
       .slice(0, bulk ? g.people.length : 48)
       .map((p, i) => [i, p.skills[role]])
       .filter(([i]) =>
         bulk
-          ? seeking(g, i) && g.people[i].salary <= 14
+          ? seeking(g, i) &&
+            g.people[i].salary <= 14 &&
+            minimum(g, i, role) <= 14
           : !g.people[i].hired && g.economy.profiles[i].employer == null,
       )
-      .slice(0, 48)
+      .slice(0, bulk ? g.people.length : 48)
+      .map(([i, base]) => [
+        i,
+        bulk ? observedProductAbility(g, i, role, [category], base) : base,
+      ])
       .sort((a, b) => b[1] - a[1])[0][0];
     g = apply(g, { type: "hire", id, job: role, salary: bulk ? 14 : 8 });
     const index = g.units.length;

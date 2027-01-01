@@ -19,11 +19,12 @@ export function unitCategories(
   g: Game,
   u: Unit,
   item?: number | readonly number[] | Item,
+  inventory?: Record<number, Item>,
 ): string[] {
   if (!specializes(u.role)) return [];
   if (item && typeof item === "object" && "name" in item)
     return [productCategory(item)];
-  const t = u.task;
+  const t = u.task ?? u.vacancy;
   const ids =
     item != null
       ? typeof item === "number"
@@ -42,7 +43,10 @@ export function unitCategories(
                 : [];
   return [
     ...new Set(
-      ids.flatMap((i) => (g.items[i] ? [productCategory(g.items[i])] : [])),
+      ids.flatMap((i) => {
+        const p = inventory?.[i] ?? g.items[i];
+        return p ? [productCategory(p)] : [];
+      }),
     ),
   ];
 }
@@ -105,4 +109,47 @@ export function migrateLegacyNeutral(g: Game) {
     const row = existing.get(id);
     p.legacyNeutral = row ? { [row.role]: row.categories } : {};
   }
+}
+
+/** A hiring/placement fit estimate, derived from the observed career, not
+ * latent sense/growth or an omniscient estimate of their learning speed.
+ * The caller decides whether the role's base ability is assessed or estimated. */
+export function observedProductAbility(
+  g: Game,
+  id: number,
+  role: Role,
+  categories: string[],
+  base = g.people[id].skills[role],
+): number {
+  if (!categories.length || !specializes(role)) return base;
+  const p = g.economy.profiles[id];
+  const weeks = { ...p.productExperience?.[role] };
+  for (const row of p.priorCareer ?? []) {
+    if (row.role !== role || !row.category) continue;
+    weeks[row.category] = (weeks[row.category] ?? 0) + row.effectiveWeeks;
+  }
+  // Legacy absent history is uncertain; do not reject applicants as
+  // inexperienced solely because the save predates recording.
+  if (p.legacyCareer && !Object.keys(weeks).length) return base * 0.85;
+  const direct = Object.fromEntries(
+    Object.entries(weeks).map(([key, n]) => [
+      key,
+      100 * (1 - 0.98 ** Math.max(0, n)),
+    ]),
+  );
+  return (
+    categories.reduce(
+      (sum, key) =>
+        sum + specializedAbility(base, { [role]: direct }, role, key),
+      0,
+    ) / categories.length
+  );
+}
+export function companyUnitCategories(g: Game, company: number, unit: Unit) {
+  return unitCategories(
+    g,
+    unit,
+    undefined,
+    g.economy.firms[company]?.business?.inventory,
+  );
 }

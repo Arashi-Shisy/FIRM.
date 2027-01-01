@@ -1,3 +1,7 @@
+import {
+  companyUnitCategories,
+  observedProductAbility,
+} from "./workSpecialization";
 import { lines } from "./portfolio";
 import { publicProduct, preparing } from "./lifecycle";
 import { openingsByLoss, recruiting } from "./workforce";
@@ -362,10 +366,11 @@ export function careers(g: Game) {
     )
       continue;
     const job = opening.role;
+    const categories = companyUnitCategories(g, company, opening);
     const premium =
       f.business!.management?.entry?.reason === "人材不足" ? 1 : 0;
     const score = (id: number) =>
-      g.people[id].skills[job] +
+      observedProductAbility(g, id, job, categories) +
       (e.profiles[id].preference === job ? 20 : 0) -
       g.people[id].salary * 4;
     // Review a rotating shortlist instead of repeatedly bidding on one unaffordable person.

@@ -1,3 +1,4 @@
+import { unitCategories, observedProductAbility } from "./workSpecialization";
 import { retailCapacity } from "./retailCoefficients";
 import { reviewOrganization } from "./npcOrganization";
 import { enter, type Entry } from "./entry";
@@ -111,8 +112,10 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
   const selected: number[] = [];
   for (const task of tasks.slice(free.length)) {
     const role = task.role;
+    const categories = unitCategories(g, { role, task, name: "", ids: [] });
     const score = (i: number) =>
-      g.people[i].skills[role] - minimum(g, i, role, c.id) * 4;
+      observedProductAbility(g, i, role, categories) -
+      minimum(g, i, role, c.id) * 4;
     const candidates = offers.filter(
       (i) => minimum(g, i, role, c.id) <= g.economy.wage + 2,
     );
@@ -123,7 +126,16 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
   }
   for (const task of tasks) {
     const role = task.role;
-    let id = free.pop();
+    const categories = unitCategories(g, { role, task, name: "", ids: [] });
+    let id = free.length
+      ? free.reduce((a, b) =>
+          observedProductAbility(g, a, role, categories) >
+          observedProductAbility(g, b, role, categories)
+            ? a
+            : b,
+        )
+      : undefined;
+    if (id != null) free.splice(free.indexOf(id), 1);
     if (id == null) {
       id = selected.shift()!;
       join(g, id, minimum(g, id, role, c.id), role, c.id);
@@ -606,7 +618,11 @@ export function decide(
         if (a.manager != null) busy.add(a.manager);
       const candidate = c.employees
         .filter((i) => !busy.has(i) && g.economy.profiles[i].executive == null)
-        .sort((a, b) => g.people[b].skills[0] - g.people[a].skills[0])[0];
+        .sort(
+          (a, b) =>
+            observedProductAbility(g, b, 0, unitCategories(g, u)) -
+            observedProductAbility(g, a, 0, unitCategories(g, u)),
+        )[0];
       if (candidate == null) continue;
       u.ids.push(candidate);
       const after = forecast(g, t, skill(g, u), u.ids.length);
