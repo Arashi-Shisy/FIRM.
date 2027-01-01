@@ -7,6 +7,12 @@ import {
   type OrgWeek,
 } from "./orgManagement";
 import { npcGuidance } from "./disclosure";
+import {
+  stockSlices,
+  sliceRange,
+  sliceQuality,
+  transferredOrigins,
+} from "./inventoryLots";
 import { openingOutput } from "./generation";
 import { recordEntry } from "./entry";
 import { reviewSize, type SizeReview } from "./companySize";
@@ -34,7 +40,6 @@ import {
   saleable,
   preparing,
   strategy,
-  type Origin,
 } from "./lifecycle";
 import { design } from "./design";
 import {
@@ -571,10 +576,15 @@ export function transfer(
   if (buyer.controller === "policy" && from.week > 0)
     activity(buyer, id).bought += n;
   const target = (to.items[id] = { ...to.items[id] });
-  const lots: Origin[] = x.own ? [{ company: seller.id, sku, qty: n }] : [];
+  const parts = sliceRange(
+    stockSlices(x, x.own ? { company: seller.id, sku } : undefined),
+    n,
+  );
+  const lots = transferredOrigins(parts);
+  const deliveredQuality = sliceQuality(parts, x.quality ?? x.q);
   const margin = x.deferred ?? 0,
     cost = carrying(x);
-  sell(from, x, n, amount, credit, undefined, lots);
+  sell(from, x, n, amount, credit);
   recordOrgSale(from, sellerUnit, sku, n, amount, cost - carrying(x));
   recordOrgPurchase(to, buyerUnit, amount);
   const ls = from.group,
@@ -593,9 +603,9 @@ export function transfer(
       margin -
       (x.deferred ?? 0);
   }
-  if (lots.length) addLots(target, lots);
   playerPost(to, A.Inventory, credit ? A.Payable : A.Cash, amount);
-  receive(target, n, price, x.quality ?? x.q);
+  receive(target, n, price, deliveredQuality);
+  if (lots.length) addLots(target, lots);
   target.supplier = seller.id;
   from.economy.trades.push({
     week: from.week,

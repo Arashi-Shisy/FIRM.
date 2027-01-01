@@ -4,6 +4,7 @@ export interface Item {
   efficiency?: number;
   life?: import("./lifecycle").Life;
   origins?: import("./lifecycle").Origin[];
+  batches?: import("./inventoryLots").Batch[];
   weekly?: { sold: number; revenue: number; cost?: number; made?: number };
   name: string;
   price: number;

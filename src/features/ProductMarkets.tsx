@@ -432,7 +432,7 @@ export function ProductMarkets({
                     個
                   </h3>
                   <small>
-                    平均成約価格は販路ごとの販売数で加重平均。成約なしは提示価格。
+                    平均成約価格は販路ごとの販売数で加重平均。成約なしは提示価格。版混在時の性能と品質は供給数の加重平均。版不明の場合は品質を代替値にします。
                   </small>
                   <Mix
                     parts={[
@@ -468,6 +468,11 @@ export function ProductMarkets({
                       <button className="entity" onClick={() => show(p)}>
                         <ProductIcon p={g.items[id]} />
                         {p.name}
+                        {p.versionMixed
+                          ? "（複数版）"
+                          : p.version != null
+                            ? " v" + p.version
+                            : ""}
                       </button>,
                       p.sold ? (
                         <>

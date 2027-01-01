@@ -7,6 +7,12 @@ import { cashPlan, playerPost, A, carrying } from "../src/engine/accounting.ts";
 import { facility, install } from "../src/engine/facilities.ts";
 import { productionPlan, purchaseRoom } from "../src/engine/planning.ts";
 import { lines, pack } from "../src/engine/portfolio.ts";
+import {
+  stockSlices,
+  sliceRange,
+  sliceQuality,
+  transferredOrigins,
+} from "../src/engine/inventoryLots.ts";
 
 const start = () => world("取引網", 42, "fixed", { companies: 20 });
 const initial = start();
@@ -480,6 +486,9 @@ test("メーカー→商社→小売。仕入候補・相互割当の重複防�
     x.qty = 20;
   }
   const before = g.economy.trades.length;
+  const expectedParts = sliceRange(stockSlices(x, { company: maker, sku }), 20);
+  const expectedQuality = sliceQuality(expectedParts, x.quality ?? x.q);
+  const expectedOrigins = transferredOrigins(expectedParts);
   assert.ok(transfer(a, w, sku, 20, 10, false));
   const match = r.spot(shop, task, r.budgets.get(g.units[0]), middle, item, 15);
   assert.equal(match.room, 20);
@@ -489,8 +498,15 @@ test("メーカー→商社→小売。仕入候補・相互割当の重複防�
   assert.equal(w.state.items[item].qty, 0);
   assert.equal(w.state.items[item].book, 0);
   assert.equal(g.items[item].book, 300);
-  assert.equal(g.items[item].quality, x.quality ?? x.q);
-  assert.deepEqual(g.items[item].origins, [{ company: maker, sku, qty: 20 }]);
+  assert.equal(g.items[item].quality, Math.round(expectedQuality * 100) / 100);
+  assert.deepEqual(g.items[item].origins, expectedOrigins);
+  assert.ok(
+    g.items[item].origins.every((l) => l.company === maker && l.sku === sku),
+  );
+  assert.equal(
+    g.items[item].origins.reduce((n, l) => n + l.qty, 0),
+    20,
+  );
   for (const c of [a, w, shop])
     assert.equal(
       c.state.book.balance.reduce((n, v) => n + v, 0),
@@ -552,7 +568,18 @@ test("週次処理は契約の登録順にかかわらず商社の入荷後に�
   assert.equal(outgoing.last, 3);
   assert.equal(outgoing.history[0].missing, 2);
   assert.equal(g.items[item].qty, 3);
-  assert.deepEqual(g.items[item].origins, [{ company: maker, sku, qty: 3 }]);
+  assert.equal(
+    g.items[item].origins.reduce((n, l) => n + l.qty, 0),
+    3,
+  );
+  assert.ok(
+    g.items[item].origins.every(
+      (l) =>
+        l.company === maker &&
+        l.sku === sku &&
+        Number.isFinite(l.revision?.quality),
+    ),
+  );
   assert.equal(g.economy.firms[middle].business.inventory[item]?.qty ?? 0, 0);
   const orders = g.economy.trades.filter((t) =>
     [incoming.id, outgoing.id].includes(t.contractId),

@@ -21,6 +21,7 @@ import { syncStaff, join, minimum } from "./careers";
 import { lines } from "./portfolio";
 import { live } from "./contracts";
 import { addLots, type Origin, type Ref } from "./lifecycle";
+import { stockSlices, sliceRange, sliceQuality } from "./inventoryLots";
 import { indexPosition, reweightStockIndex } from "./stockIndex";
 import { receive } from "./exchange";
 import { bookOf } from "./stocks";
@@ -306,11 +307,15 @@ export function reorganize(
     );
     quantities.add(i);
     if (!q) continue;
+    const quality = sliceQuality(
+      sliceRange(stockSlices(p), q),
+      p.quality ?? p.q,
+    );
     const lots: Origin[] = [],
       margin = p.deferred ?? 0,
       cost = withdraw(p, q, undefined, lots),
       target = t.items[i];
-    receive(target, q, cost / q, p.quality ?? p.q);
+    receive(target, q, cost / q, quality);
     addLots(target, lots);
     if (margin)
       target.deferred = (target.deferred ?? 0) + margin - (p.deferred ?? 0);

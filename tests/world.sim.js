@@ -53,6 +53,29 @@ function audit(g, context) {
       assert.ok(
         (p.origins ?? []).reduce((s, l) => s + l.qty, 0) <= (p.qty ?? 0),
       );
+      if (p.batches) {
+        assert.ok(p.own);
+        assert.equal(
+          p.batches.reduce((s, l) => s + l.qty, 0),
+          p.qty ?? 0,
+        );
+        assert.ok(
+          p.batches.every(
+            (l) =>
+              Number.isSafeInteger(l.qty) &&
+              l.qty > 0 &&
+              Number.isFinite(l.revision.quality),
+          ),
+        );
+      }
+      assert.ok(
+        (p.origins ?? []).every(
+          (l) =>
+            Number.isSafeInteger(l.qty) &&
+            l.qty > 0 &&
+            (!l.revision || Number.isFinite(l.revision.quality)),
+        ),
+      );
     }
 
     delete context.item;

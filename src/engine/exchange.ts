@@ -1,6 +1,13 @@
 import { recordOrgSale } from "./orgManagement";
 import { saleable, preparing } from "./lifecycle";
 import { launchChoiceBonus } from "./launchPlanning";
+import {
+  recordProductionBatch,
+  freezeLegacyOriginQuality,
+  stockSlices,
+  sliceRange,
+  shelfOffers,
+} from "./inventoryLots";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
@@ -52,6 +59,8 @@ export interface Product {
   awareness: number;
   age: number;
   launchBonus?: number;
+  version?: number;
+  versionMixed?: boolean;
   supply: number;
   sold: number;
   bySegment: number[];
@@ -102,6 +111,8 @@ const category = (g: Game, id: number) =>
     ? g.items.findIndex((p) => p.name === g.items[id].category)
     : id;
 export function receive(p: Item, n: number, cost: number, quality: number) {
+  freezeLegacyOriginQuality(p);
+  recordProductionBatch(p, n, quality);
   p.book = carrying(p) + Math.round(n * cost);
   const old = p.qty ?? 0;
   const blend = (a: number, b: number) => round((old * a + n * b) / (old + n));
@@ -656,46 +667,61 @@ export function clearMarkets(
         const x = a.items[item],
           id = category(a, item);
         if (!saleable(x)) continue;
-        let n = quota.get(item) ?? 0;
-        let offset = (x.qty ?? 0) - remaining[item];
+        const n = quota.get(item) ?? 0;
+        const offset = (x.qty ?? 0) - remaining[item];
         remaining[item] -= n;
-        const lots = x.origins ?? [];
-        const parts: { ref?: import("./lifecycle").Ref; count: number }[] = [];
-        for (const lot of lots) {
-          if (n <= 0) break;
-          if (offset >= lot.qty) {
-            offset -= lot.qty;
-            continue;
-          }
-          const count = Math.min(n, lot.qty - offset);
-          parts.push({ ref: { company: lot.company, sku: lot.sku }, count });
-          n -= count;
-          offset = 0;
-        }
-        if (n || !parts.length)
-          parts.push({
-            count: n,
-            ...(x.own ? { ref: { company: c.id, sku: item } } : {}),
-          });
-        for (const { ref, count } of parts) {
+        const ownRef = x.own ? { company: c.id, sku: item } : undefined;
+        const available = stockSlices(x, ownRef);
+        const parts = sliceRange(available, n, offset);
+        if (!parts.length)
+          parts.push(
+            available[0]
+              ? { ...available[0], qty: 0 }
+              : {
+                  qty: 0,
+                  quality: x.quality ?? x.q,
+                  ref: ownRef,
+                  kind: "unknown",
+                },
+          );
+        for (const part of shelfOffers(parts)) {
+          const { ref, qty: count, revision } = part;
           const producer = ref ? all[ref.company]?.state : undefined;
           const model = (ref ? producer?.items[ref.sku] : undefined) ?? x;
+          // Historical design price/performance travel with a known manufactured
+          // batch; an unidentified legacy batch never becomes the newest version.
+          const historical = !!ref && count > 0;
+          const reference =
+            revision?.referencePrice ??
+            (historical ? g.items[id].price : model.price);
           const price =
             x.life?.price ??
             Math.max(
               1,
-              Math.round((Math.max(model.price, x.cost ?? 0) * t.rate) / 100),
+              Math.round((Math.max(reference, x.cost ?? 0) * t.rate) / 100),
             );
           const launchBonus = launchChoiceBonus(model, week);
           listings[id].push({
             ...(launchBonus ? { launchBonus } : {}),
             ...(ref ? { ref } : {}),
-            ...(model.efficiency ? { efficiency: model.efficiency } : {}),
+            ...(revision?.version == null ? {} : { version: revision.version }),
+            ...(revision?.efficiency != null
+              ? { efficiency: revision.efficiency }
+              : !historical && model.efficiency
+                ? { efficiency: model.efficiency }
+                : {}),
             name: model.name,
             maker: a.name + " / " + t.name,
             price,
             age: Math.max(0, week - (model.launched ?? 1)),
             ...productStats(producer ?? a, model),
+            ...(historical
+              ? {
+                  performance:
+                    revision?.performance ?? Math.round(part.quality),
+                  reliability: Math.round(part.quality),
+                }
+              : {}),
             // A shop can advertise a stocked category, even when the maker is known.
             awareness: Math.max(awareness(x), awareness(model)),
             supply: count,
@@ -703,7 +729,19 @@ export function clearMarkets(
             bySegment: [0, 0, 0, 0],
             settle: (sold) => {
               const before = carrying(x);
-              sell(a, x, sold, sold * price, false, ref ?? null);
+              // Sales are assigned to the actual lots offered from this particular
+              // store; use FIFO within the selected design, never another version.
+              for (const slice of sliceRange(part.parts, sold))
+                sell(
+                  a,
+                  x,
+                  slice.qty,
+                  slice.qty * price,
+                  false,
+                  ref ?? null,
+                  undefined,
+                  slice,
+                );
               recordOrgSale(
                 a,
                 u,

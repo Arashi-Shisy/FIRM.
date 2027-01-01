@@ -1,5 +1,11 @@
 import { productionCoefficient } from "./productionCoefficients";
 import {
+  ensureOwnBatches,
+  stockSlices,
+  sliceRange,
+  sliceQuality,
+} from "./inventoryLots";
+import {
   operatingCost,
   recordUse,
   facility,
@@ -83,6 +89,7 @@ function develop(
           "名",
       );
   if (p.own) {
+    ensureOwnBatches(p);
     p.q = spec.q;
     p.efficiency = spec.efficiency;
     p.version = (p.version ?? 1) + 1;
@@ -176,11 +183,15 @@ function produce(
       const input = g.items[source];
       const used = Math.min(needed, input.qty ?? 0);
       if (!used) continue;
+      const inputQuality = sliceQuality(
+        sliceRange(stockSlices(input), used),
+        input.quality ?? input.q,
+      );
       const margin = input.deferred ?? 0;
       cost += withdraw(input, used) / n;
       if (margin)
         p.deferred = (p.deferred ?? 0) + margin - (input.deferred ?? 0);
-      quality += (input.quality ?? input.q) * used;
+      quality += inputQuality * used;
       parts += used;
 
       needed -= used;

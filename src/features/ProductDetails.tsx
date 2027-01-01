@@ -19,6 +19,7 @@ import { Table, Rating, useGame, money, RoleBadge } from "../components/ui";
 import { materials, inputQty, capacity } from "../engine";
 import { productStats, segments, type Product } from "../engine/exchange";
 import { carrying } from "../engine/accounting";
+import { inventoryVersions } from "../engine/inventoryLots";
 
 type DetailSection = "overview" | "market" | "cost" | "units";
 
@@ -126,6 +127,17 @@ export function InventoryDetails({
               </b>
             </p>
           )}
+          {listing?.ref && (
+            <p>
+              前週供給の版：
+              {listing.versionMixed
+                ? "複数版"
+                : listing.version == null
+                  ? "不明"
+                  : "v" + listing.version}
+              。版不明の設計性能は実品質からの代替値です。
+            </p>
+          )}
           <small>
             製品ブランドは企業ブランドと製品別評判の合算。認知度は人口比ではなく0〜100点の指標です。
           </small>
@@ -150,6 +162,32 @@ export function InventoryDetails({
                   ],
                 ]}
               />
+              {!(p.mat && !p.component) && !!p.qty && (
+                <details open={p.own || undefined}>
+                  <summary>版別在庫の内訳</summary>
+                  <Table
+                    titles="製造元 版 在庫(個) 設計性能(点) 実品質(点)"
+                    rows={inventoryVersions(p).map((row) => [
+                      row.ref
+                        ? (itemAt(g, row.ref)?.name ?? "製品不明") +
+                          " / " +
+                          (g.companies[row.ref.company]?.name ??
+                            g.homeView?.name ??
+                            g.name)
+                        : p.own
+                          ? g.name
+                          : "不明",
+                      row.version == null ? "不明" : "v" + row.version,
+                      row.qty,
+                      row.performance == null ? "—" : row.performance,
+                      Math.round(row.quality),
+                    ])}
+                  />
+                  <small>
+                    不明は旧セーブ等の版情報なし。在庫評価は品目ごとの移動平均原価を維持。
+                  </small>
+                </details>
+              )}
               <p>
                 {p.supplier != null &&
                   "直近仕入先 " + g.companies[p.supplier]?.name}
@@ -186,9 +224,10 @@ export function InventoryDetails({
                 {total ? ((100 * sold) / total).toFixed(1) + "%" : "—"}
               </h3>
               <Table
-                titles="販路 店頭単価(万円/個) 供給(個) 販売(個) 販路順位"
+                titles="販路 版 店頭単価(万円/個) 供給(個) 販売(個) 販路順位"
                 rows={rows.map((x) => [
                   x.maker,
+                  x.version == null ? "—" : "v" + x.version,
                   money(x.price),
                   x.supply,
                   x.sold,

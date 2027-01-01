@@ -1,5 +1,10 @@
 import { facility, packageFor, upkeep, type Facility } from "./facilities";
-import { removeLots, type Ref, type Origin } from "./lifecycle";
+import type { Ref, Origin } from "./lifecycle";
+import {
+  takeStock,
+  transferredOrigins,
+  type StockSlice,
+} from "./inventoryLots";
 import type { Game, Item } from "./types";
 import { activitySpending } from "./activitySpending";
 import { operatingForecast } from "./operatingForecast";
@@ -183,11 +188,13 @@ export function withdraw(
   n: number,
   source?: Ref | null,
   taken?: Origin[],
+  exact?: StockSlice,
 ) {
-  if (source !== null && p.origins) {
-    const lots = removeLots(p, n, source);
-    taken?.push(...lots);
-  }
+  if (!Number.isSafeInteger(n) || n < 0 || n > (p.qty ?? 0))
+    throw Error("対象在庫が不足しています");
+  if (!n) return 0;
+  const slices = takeStock(p, n, source, exact);
+  if (taken) taken.push(...transferredOrigins(slices));
   if (p.deferred) p.deferred -= Math.round((p.deferred * n) / p.qty!);
   const total = carrying(p);
   const cost = Math.round((total * n) / p.qty!);
@@ -203,13 +210,16 @@ export function sell(
   credit = false,
   source?: Ref | null,
   taken?: Origin[],
+  exact?: StockSlice,
 ) {
   if (!n) return;
+  if (!Number.isSafeInteger(amount) || amount < 0)
+    throw Error("売上金額が不正です");
+  const cost = withdraw(p, n, source, taken, exact);
   const summary = (p.weekly ??= { sold: 0, revenue: 0 });
   summary.sold += n;
   summary.revenue += amount;
   playerPost(g, credit ? A.Receivable : A.Cash, A.Sales, amount);
-  const cost = withdraw(p, n, source, taken);
   summary.cost = (summary.cost ?? 0) + cost;
   playerPost(g, A.Cost, A.Inventory, cost);
 }

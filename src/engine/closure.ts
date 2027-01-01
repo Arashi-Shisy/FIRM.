@@ -70,6 +70,7 @@ export function closeVoluntarily(g: Game, id: number) {
     p.qty = 0;
     p.book = 0;
     delete p.origins;
+    delete p.batches;
     delete p.deferred;
   }
   b.stock = {};

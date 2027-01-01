@@ -2,6 +2,7 @@ import type { Game, Item, Task } from "./types";
 import type { Product } from "./exchange";
 import type { Company } from "./business";
 import { announcementSnapshot, type LaunchPlan } from "./launchPlanning";
+import { sameRevision, type Revision } from "./inventoryLots";
 export type Ref = { company: number; sku: number };
 export type Row = [
   week: number,
@@ -283,7 +284,7 @@ export function strategy(g: Game, c: Strategy) {
     }
   }
 }
-export type Origin = Ref & { qty: number };
+export type Origin = Ref & { qty: number; revision?: Revision };
 export function removeLots(p: Item, n: number, source?: Ref) {
   const taken: Origin[] = [];
   if (!p.origins) return taken;
@@ -302,11 +303,19 @@ export function removeLots(p: Item, n: number, source?: Ref) {
 export function addLots(p: Item, lots: Origin[]) {
   const origins = (p.origins ??= []);
   for (const lot of lots) {
-    const existing = origins.find(
-      (o) => o.company === lot.company && o.sku === lot.sku,
-    );
-    if (existing) existing.qty += lot.qty;
-    else origins.push(lot);
+    const existing = origins.at(-1);
+    if (
+      existing &&
+      existing.company === lot.company &&
+      existing.sku === lot.sku &&
+      sameRevision(existing.revision, lot.revision)
+    )
+      existing.qty += lot.qty;
+    else
+      origins.push({
+        ...lot,
+        ...(lot.revision ? { revision: { ...lot.revision } } : {}),
+      });
   }
 }
 export function byProduct(list: Product[]) {
@@ -325,11 +334,30 @@ export function byProduct(list: Product[]) {
       line.price =
         Math.round((100 * (line.price * line.sold + x.price * x.sold)) / sold) /
         100;
+    // SKU share remains aggregated. Offered performance and quality represent
+    // the actual mix of versions, not whichever listing was encountered first.
+    const supply = line.supply + x.supply;
+    if (supply) {
+      for (const k of ["performance", "reliability"] as const)
+        line[k] = (line[k] * line.supply + x[k] * x.supply) / supply;
+    }
+    if (!line.supply && x.supply) {
+      line.version = x.version;
+      line.versionMixed = x.versionMixed;
+    } else if (x.supply && (line.version !== x.version || x.versionMixed)) {
+      delete line.version;
+      line.versionMixed = true;
+    }
     line.sold = sold;
-    line.supply += x.supply;
+    line.supply = supply;
     x.bySegment.forEach((n, i) => (line.bySegment[i] += n));
   }
-  return [...items.values()];
+  return [...items.values()].map((p) => {
+    if (p.versionMixed) delete p.efficiency;
+    p.performance = Math.round(p.performance);
+    p.reliability = Math.round(p.reliability);
+    return p;
+  });
 }
 export function recordWeek(g: Game, companies: Company[], week: number) {
   const results = new Map<string, [number | null, number | null, number]>();

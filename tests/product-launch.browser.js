@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { preview, createServer } from "vite";
 import { world, apply, execute } from "../src/engine/index.ts";
+import { A, playerPost } from "../src/engine/accounting.ts";
+import { receive } from "../src/engine/exchange.ts";
 let g = world("発売準備検証", 42, "launch-ui", { companies: 20 });
 for (let i = 0; i < 3; i++) g = apply(g, { type: "hire", id: i });
 const t = { role: 0, item: 5, name: "NAGI 発売テスト", prepareLaunch: true };
@@ -10,6 +12,18 @@ for (let i = 0; i < 20 && !t.done; i++) {
   if (!t.done) g.week++;
 }
 assert.equal(t.done, true);
+const second = { role: 0, item: 5, name: "NAGI 版別テスト" };
+for (let i = 0; i < 20 && !second.done; i++) execute(g, second, 85, [0]);
+assert.ok(second.done);
+const versionSku = g.items.length - 1,
+  item = g.items[versionSku];
+playerPost(g, A.Inventory, A.Cash, 15);
+receive(item, 3, 5, 65);
+const upgrade = { role: 0, item: versionSku };
+for (let i = 0; i < 20 && !upgrade.done; i++) execute(g, upgrade, 90, [1]);
+assert.ok(upgrade.done);
+playerPost(g, A.Inventory, A.Cash, 28);
+receive(item, 4, 7, 85);
 const built = process.env.BUILT === "1";
 const server = built
   ? await preview({
@@ -120,9 +134,31 @@ try {
   await p.getByLabel("記事を検索").fill("NAGI 発売テスト");
   assert.match(await p.locator(".content").innerText(), /を発表/);
   assert.match(await p.locator(".content").innerText(), /を発売/);
+  await p
+    .getByRole("button", { name: "製品・在庫", exact: true })
+    .first()
+    .click();
+  await p
+    .getByRole("button", { name: "自社製品", exact: true })
+    .first()
+    .click();
+  await p
+    .getByRole("button", { name: "NAGI 版別テスト", exact: true })
+    .first()
+    .click();
+  const versions = dialog
+    .locator("details")
+    .filter({ hasText: "版別在庫の内訳" });
+  await versions.waitFor();
+  assert.equal(await versions.locator("tbody tr").count(), 2);
+  assert.match(await versions.innerText(), /v1[\s\S]*v2/);
+  assert.equal(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "発売準備→予約・発表→延期・予約解除→発売、ニュース、390px表示: OK",
+    "発売準備→予約・発表→延期・予約解除→発売、ニュース、版別在庫、390px表示: OK",
   );
 } finally {
   await b.close();

@@ -190,6 +190,15 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
   const item = g.items[sku];
   item.qty = 3;
   item.book = 60;
+  const revision = {
+    version: item.version,
+    performance: item.q,
+    quality: 77,
+    referencePrice: item.price,
+    efficiency: item.efficiency,
+  };
+  item.quality = 77;
+  item.batches = [{ qty: 3, revision }];
   post(g.book, A.Inventory, A.Cash, 60);
   const key = facility(item);
   g.book.equipment.push([
@@ -210,7 +219,9 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
   g.economy.groups = [
     { division: false, name: "製造部", manager: null, children: [0] },
   ];
-  g.items[5].origins = [{ company: 20, sku, qty: 1 }];
+  g.items[5].origins = [
+    { company: 20, sku, qty: 1, revision: { ...revision } },
+  ];
   const opt = {
     selected: ["20:department:0", "20:unit:0", "20:person:1", "20:person:0"],
     capital: 100,
@@ -225,6 +236,11 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
   assert.equal(f.book.equipment.length, 1);
   assert.equal(g.book.equipment.length, 0);
   assert.equal(g.items[5].origins[0].company, 20);
+  assert.deepEqual(g.items[5].origins[0].revision, revision);
+  assert.deepEqual(
+    Object.values(f.business.inventory).find((p) => p.name === "試作").batches,
+    [{ qty: 3, revision }],
+  );
   assert.deepEqual(f.business.units[0].ids, [1]);
   assert.ok(g.people[2].hired);
   const absorb = {
@@ -241,6 +257,10 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
   assert.equal(g.units.length, 0);
   assert.ok(g.people[1].hired);
   assert.equal(g.items[5].origins[0].company, 21);
+  assert.deepEqual(g.items[5].origins[0].revision, revision);
+  assert.deepEqual(g.items.find((p) => p.name === "試作").batches, [
+    { qty: 3, revision },
+  ]);
   assert.equal(g.book.equipment.length, 1);
   assert.equal(g.book.balance[A.Securities], 0);
   assert.ok(g.economy.firms[20].business.absorbed);
