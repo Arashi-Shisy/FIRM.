@@ -195,3 +195,32 @@
   fill: var(--sub);
   font-size: var(--note);
 }
+
+/* Investment screening: existing controls use residual space, charts stay in the index pane. */
+.capitalScreenerNote {
+  display: block;
+  margin: 0;
+  padding: calc(var(--s) / 2) var(--s);
+  color: var(--sub);
+  font-size: var(--note);
+}
+.capitalScreenerTabs {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+}
+.capitalScreenerTabs > button {
+  flex: 0 0 auto;
+}
+.sectorIndexView {
+  min-width: 0;
+}
+.sectorIndexView .directory {
+  flex-wrap: wrap;
+}
+.sectorIndexView > .scroll {
+  max-height: none;
+  overflow-x: auto;
+}
+.sectorIndexView .graph svg {
+  max-height: clamp(100px, 35dvh, 250px);
+}

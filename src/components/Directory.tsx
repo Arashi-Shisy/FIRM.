@@ -20,6 +20,8 @@ import { Table } from "./ui";
 export function Directory<T>({
   data,
   groupBy,
+  groupTitle,
+  groupAllLabel,
   values,
   hidden = [],
   titles,
@@ -34,6 +36,8 @@ export function Directory<T>({
 }: {
   data: T[];
   groupBy?: (item: T) => string;
+  groupTitle?: string;
+  groupAllLabel?: string;
   values?: (item: T, i: number) => Value[];
   hidden?: string[];
   titles: string;
@@ -150,7 +154,8 @@ export function Directory<T>({
             <CategoryFilter
               data={eligible}
               groupBy={groupBy}
-              label={subject}
+              label={groupTitle ?? subject}
+              allLabel={groupAllLabel}
               value={activeGroup}
               onChange={(next) => {
                 setGroup(next);

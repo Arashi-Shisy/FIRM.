@@ -129,12 +129,14 @@ export function CategoryFilter<T>({
   data,
   groupBy,
   label,
+  allLabel = "すべての大カテゴリ",
   value,
   onChange,
 }: {
   data: T[];
   groupBy: (r: T) => string;
   label: string;
+  allLabel?: string;
   value: string;
   onChange: (group: string) => void;
 }) {
@@ -145,7 +147,7 @@ export function CategoryFilter<T>({
       value={value}
       onChange={(e) => onChange(e.target.value)}
     >
-      <option value="">すべての大カテゴリ</option>
+      <option value="">{allLabel}</option>
       {categories.map(([key, rows]) => (
         <option key={key} value={key}>
           {key}（{rows.length}）

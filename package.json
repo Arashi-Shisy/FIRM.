@@ -6,7 +6,7 @@
     "test": "node --import tsx --test",
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
-    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node --import tsx tests/group.browser.js && node tests/slots.browser.js && node tests/desk.browser.js && node tests/viewport.browser.js && node --import tsx tests/facility-lines.browser.js && node --import tsx tests/org-management.browser.js && node --import tsx tests/product-launch.browser.js && node tests/planning-room.browser.js && node --import tsx tests/development-advice.browser.js && node --import tsx tests/personnel-knowledge.browser.js && node --import tsx tests/product-profit.browser.js && node --import tsx tests/product-brief.browser.js",
+    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node --import tsx tests/group.browser.js && node tests/slots.browser.js && node tests/desk.browser.js && node tests/viewport.browser.js && node --import tsx tests/facility-lines.browser.js && node --import tsx tests/org-management.browser.js && node --import tsx tests/product-launch.browser.js && node tests/planning-room.browser.js && node --import tsx tests/development-advice.browser.js && node --import tsx tests/personnel-knowledge.browser.js && node --import tsx tests/product-profit.browser.js && node --import tsx tests/product-brief.browser.js && node --import tsx tests/investment-screener.browser.js",
     "test:strategies": "node --import tsx tests/strategies.sim.js",
     "test:world": "node --import tsx tests/world.sim.js",
     "test:scale": "node --import tsx tests/scale.browser.js",
@@ -22,7 +22,8 @@
     "test:browser:launch": "node --import tsx tests/product-launch.browser.js",
     "test:browser:planning": "node tests/planning-room.browser.js",
     "test:browser:profit": "node --import tsx tests/product-profit.browser.js",
-    "test:browser:brief": "node --import tsx tests/product-brief.browser.js"
+    "test:browser:brief": "node --import tsx tests/product-brief.browser.js",
+    "test:browser:investment-screener": "node --import tsx tests/investment-screener.browser.js"
   },
   "keywords": [],
   "author": "",

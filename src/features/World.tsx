@@ -1,8 +1,8 @@
 import { GroupManagement } from "./GroupManagement";
+import { StockScreener, publicCompanyInfo } from "./StockScreener";
 import { StockIndexChart } from "./StockIndex";
 import { Capital, Investors } from "./Capital";
 import { equityRelationship } from "../engine/ownership";
-import { distributionFormat } from "../engine/industries";
 import { Periods } from "../components/Periods";
 import {
   historyBounds,
@@ -18,8 +18,8 @@ import { observedSize, sizeLabels } from "../engine/companySize";
 import { RelatedNews } from "./News";
 import { CompanyPeople, Executive, CompanyHistory } from "./Connections";
 import { ProductLinks } from "./ProductDetails";
-import { useState } from "react";
-import { Crest, Delta, Gauge } from "../components/Visual";
+import { useMemo, useState } from "react";
+import { Crest, Gauge } from "../components/Visual";
 import { Panel, Table, Chart, useGame, money, Salary } from "../components/ui";
 import { listing, staffCount } from "../engine/economy";
 import {
@@ -28,20 +28,14 @@ import {
   yen,
   cutoff,
   percent,
-  valuation,
   ipoReference,
   outstanding,
-  type Stock,
 } from "../engine/stocks";
 import { statements } from "../engine/accounting";
 import { Financials } from "./Financials";
 import { Directory } from "../components/Directory";
 import { Details, Order, labels, fmt, weekName, type Action } from "./Stocks";
 
-function change(x: Stock) {
-  const prev = x.bars.at(-2)?.close;
-  return prev ? (x.price / prev - 1) * 100 : 0;
-}
 export function World() {
   const { g } = useGame(),
     e = g.economy,
@@ -100,6 +94,13 @@ export function World() {
   const [peoplePart, showPeople] = useView("companyPeoplePart", 0);
   const [salesPart, showSales] = useView("companySalesPart", 0);
   const [indexOpen, showIndex] = useView("marketIndexOpen", false);
+  const publicInfo = useMemo(
+    () =>
+      pane === 0 && tab === 2 && !indexOpen
+        ? e.firms.map((_, i) => publicCompanyInfo(g, i))
+        : [],
+    [g, pane, tab, indexOpen, e.firms],
+  );
   const quarters =
     f && stocks[id]?.listed && pane === 3 && part === 1
       ? statements(f.book, 13, g.week)
@@ -309,59 +310,15 @@ export function World() {
             </button>
           </div>
           {pane === 0 && (tab === 0 || indexOpen) && (
-            <StockIndexChart expanded={indexOpen} onExpand={showIndex} />
+            <StockIndexChart
+              expanded={indexOpen}
+              onExpand={showIndex}
+              choose={choose}
+            />
           )}
           <div className="capitalMarketData capitalList" hidden={indexOpen}>
-            {tab === 0 && (
-              <Directory
-                memoryKey="stocks"
-                data={stocks}
-                include={(x) => x.listed}
-                own={(_, i) => i === home}
-                ownLabel="自社株のみ"
-                search={(_, i) => g.companies[i]?.name ?? g.name}
-                order={{
-                  時価総額順: (x) => valuation(x, g.week).cap,
-                  騰落率順: change,
-                  出来高順: (x) => shares(x, x.bars.at(-1)?.volume ?? 0),
-                  配当利回り順: (x) => valuation(x, g.week).yield,
-                }}
-                values={(x, i) => {
-                  const v = valuation(x, g.week);
-                  return [
-                    g.companies[i]?.name ?? g.name,
-                    e.firms[i]?.book.failed != null ? "停止" : yen(x),
-                    x.bars.length > 1 ? change(x) : null,
-                    shares(x, x.bars.at(-1)?.volume ?? 0),
-                    v.cap,
-                    v.per,
-                    v.pbr,
-                    v.yield,
-                  ];
-                }}
-                titles="銘柄 現在株価(円/株) 前週比 出来高(株) 時価総額(万円) PER PBR 実績配当利回り(52週・%)"
-                row={(x, i) => {
-                  const v = valuation(x, g.week);
-                  return [
-                    choose(i),
-                    e.firms[i]?.book.failed != null ? "停止" : sharePrice(x),
-                    <>
-                      {x.bars.length > 1 ? fmt(change(x)) + "%" : "—"}{" "}
-                      <Delta now={x.price} prev={x.bars.at(-2)?.close} />
-                    </>,
-                    x.bars.length
-                      ? fmt(shares(x, x.bars.at(-1)!.volume)) +
-                        (x.bars.at(-1)!.week === g.week
-                          ? "（今週途中）"
-                          : "（直近確定）")
-                      : "未集計",
-                    money(v.cap),
-                    fmt(v.per),
-                    fmt(v.pbr),
-                    fmt(v.yield) + "%",
-                  ];
-                }}
-              />
+            {pane === 0 && tab === 0 && !indexOpen && (
+              <StockScreener g={g} choose={choose} />
             )}
             {tab === 1 && (
               <>
@@ -406,7 +363,7 @@ export function World() {
               </>
             )}
             {tab === 3 && <Investors />}
-            {tab === 2 && (
+            {pane === 0 && tab === 2 && !indexOpen && (
               <>
                 <div className="directory">
                   <button type="button" onClick={() => view(1)}>
@@ -427,9 +384,7 @@ export function World() {
                         : stocks[i].listed
                           ? "上場"
                           : "未上場",
-                      g.companies[i].channel,
-                      c.business?.management?.specialty,
-                      ...c.products.map((j) => g.items[j].name),
+                      publicInfo[i].search,
                     ].join(" ")
                   }
                   order={{
@@ -446,6 +401,8 @@ export function World() {
                         ? "上場"
                         : "未上場",
                     c.ceo.name,
+                    publicInfo[i].industry,
+                    publicInfo[i].business,
                     c.founded,
                     size(i),
                     staffCount(g, i),
@@ -455,7 +412,7 @@ export function World() {
                     stocks[i].listed ? stocks[i].report?.equity : undefined,
                     stocks[i].listed ? stocks[i].report?.week : undefined,
                   ]}
-                  titles="企業 上場区分 経営者 創業年 規模 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
+                  titles="企業 上場区分 経営者 業界 業態 創業年 規模 社員 企業技術指標(点) 設備(台) 公表四半期売上(万円) 公表期末純資産(万円) 決算期末(通算週)"
                   row={(c, i) => {
                     const r = stocks[i].listed ? stocks[i].report : undefined;
                     return [
@@ -466,6 +423,13 @@ export function World() {
                           ? "上場"
                           : "未上場",
                       c.ceo.name,
+                      <span title={publicInfo[i].source}>
+                        {publicInfo[i].industry}
+                        {publicInfo[i].source === "暫定" ? "（暫定）" : ""}
+                      </span>,
+                      <span title={publicInfo[i].source}>
+                        {publicInfo[i].business}
+                      </span>,
                       c.founded,
                       <span title="直近の四半期末評価（在籍従業員・稼働ユニット・実績売上）。初回評価前は現況。">
                         {size(i)}
@@ -498,9 +462,9 @@ export function World() {
         <div className="capitalCompany">
           <p className="capitalCompanySummary">
             経営者 <Executive id={id} />（{f.ceo.age}歳）　{f.ceo.strategy}　
-            {size(id)}　{g.companies[id].channel}{" "}
-            {distributionFormat(g.items, g.companies[id])}　
-            {f.business?.management?.specialty}
+            {size(id)}　{publicCompanyInfo(g, id).industry} /{" "}
+            {publicCompanyInfo(g, id).business}
+            　（{publicCompanyInfo(g, id).source}）
           </p>
           <div className="tabs">
             <b>{name}</b>

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { SectorIndexView } from "./SectorIndexView";
 import { Chart, useGame } from "../components/ui";
 import { useView } from "../components/navigation";
 import { Periods } from "../components/Periods";
@@ -12,13 +14,16 @@ import {
 export function StockIndexChart({
   expanded,
   onExpand,
+  choose,
 }: {
   expanded?: boolean;
   onExpand?: (value: boolean) => void;
+  choose?: (id: number) => ReactNode;
 }) {
   const { g } = useGame();
   const [range, set] = useView("stockIndexRange", 13),
     [end, setEnd] = useView<number | undefined>("stockIndexEnd", undefined);
+  const [mode, setMode] = useView("stockIndexMode", 0);
   const index = g.economy.stockIndex;
   const points = index?.points.filter((p) => p.series === index.series) ?? [];
   const last = points.at(-1),
@@ -71,34 +76,50 @@ export function StockIndexChart({
         onToggle={(e) => onExpand?.(e.currentTarget.open)}
       >
         <summary>指数チャート・期間選択</summary>
-        <article>
-          <small>
-            基準100・株価指数（配当再投資なし）。株数と構成の変更だけでは指数は変動しません。
-          </small>
-          {!!index?.series && (
+        <div className="tabs" aria-label="株価指数の種類">
+          {["総合指数", "業界指数"].map((t, i) => (
+            <button
+              type="button"
+              key={t}
+              aria-pressed={mode === i}
+              className={mode === i ? "on" : ""}
+              onClick={() => setMode(i)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        {mode === 1 && <SectorIndexView choose={choose} />}
+        {mode === 0 && (
+          <article>
             <small>
-              市場再成立後の基準100から表示。休止前の系列とは比較できません。
+              基準100・株価指数（配当再投資なし）。株数と構成の変更だけでは指数は変動しません。
             </small>
-          )}
-          {!last?.listed && last && <small>取引可能な上場企業なし。</small>}
-          <Periods
-            value={range}
-            onChange={set}
-            weeks={[13, 52]}
-            first={first}
-            last={latest}
-            end={end}
-            onEnd={setEnd}
-            grain={spanLabel(span)}
-            longLabel="全期間"
-          />
-          {data.length ? (
-            <Chart
-              data={data.map((p) => p.value)}
-              labels={[label(data[0].week), label(data.at(-1)!.week)]}
+            {!!index?.series && (
+              <small>
+                市場再成立後の基準100から表示。休止前の系列とは比較できません。
+              </small>
+            )}
+            {!last?.listed && last && <small>取引可能な上場企業なし。</small>}
+            <Periods
+              value={range}
+              onChange={set}
+              weeks={[13, 52]}
+              first={first}
+              last={latest}
+              end={end}
+              onEnd={setEnd}
+              grain={spanLabel(span)}
+              longLabel="全期間"
             />
-          ) : null}
-        </article>
+            {data.length ? (
+              <Chart
+                data={data.map((p) => p.value)}
+                labels={[label(data[0].week), label(data.at(-1)!.week)]}
+              />
+            ) : null}
+          </article>
+        )}
       </details>
     </div>
   );
