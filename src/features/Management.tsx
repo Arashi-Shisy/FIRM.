@@ -467,7 +467,7 @@ function Assignment({
   const dev = current?.role === 0 ? current : undefined;
   const predecessor = dev?.predecessor ?? step?.predecessor;
   const [prepareLaunch, setPrepareLaunch] = useState(
-    dev?.prepareLaunch ?? false,
+    dev ? !!dev.prepareLaunch : true,
   );
   const [focus, aim] = useState(dev?.focus ?? 0),
     [effort, choose] = useState<Effort>(dev?.effort ?? 1);
@@ -868,7 +868,7 @@ function Assignment({
                 checked={prepareLaunch}
                 onChange={(e) => setPrepareLaunch(e.target.checked)}
               />{" "}
-              開発後に発売準備を行う（任意発表・発売日設定）
+              開発後に発売準備を行う（発表は任意。外すと完成時に即発売）
             </label>
           )}
           <p>

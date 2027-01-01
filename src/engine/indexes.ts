@@ -1,5 +1,6 @@
 import { tradeViews } from "./portfolio";
 import { materials } from "./catalog";
+import { preparing } from "./lifecycle";
 import type { Game } from "./types";
 function build(g: Game, week: number) {
   const ids = new Map(g.companies.map((c, i) => [c.name, i]));
@@ -24,6 +25,7 @@ function build(g: Game, week: number) {
       const task = u.task ?? u.vacancy;
       if (task?.role !== 1 && task?.role !== 2) continue;
       const product = f.business!.inventory[task.item];
+      if (preparing(product)) continue;
       outputs.add(
         product?.own ? categories.get(product.category!)! : task.item,
       );

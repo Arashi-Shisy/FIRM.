@@ -190,6 +190,9 @@ try {
   await p.locator(".candidate").first().click();
   await click("割り当てる");
   await create("開発");
+  const prepareLaunch = p.getByLabel(/開発後に発売準備を行う/);
+  assert.equal(await prepareLaunch.isChecked(), true);
+  await prepareLaunch.uncheck();
   await p.fill("[name=name]", "Arc One");
   const slider = p.locator("input[name=focus]");
   await slider.press("Home");

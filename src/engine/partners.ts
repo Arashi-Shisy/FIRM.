@@ -1,4 +1,5 @@
 import { tradePoints } from "./types";
+import { preparing } from "./lifecycle";
 import { skill as teamSkill } from "./catalog";
 import { customerKey } from "./indexes";
 import { ownerOf, tradeViews } from "./portfolio";
@@ -85,6 +86,7 @@ export function tradeStaffing(
     const p = isTrade(task)
       ? (b!.inventory[task.item] ?? g.items[task.item])
       : undefined;
+    if (buy && preparing(p)) continue;
     const item = isTrade(task)
       ? p?.own
         ? lookup.categories.get(p.category!)

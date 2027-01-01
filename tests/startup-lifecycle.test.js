@@ -1,4 +1,6 @@
 import { internalDeal } from "../src/engine/contracts.ts";
+import { materials } from "../src/engine/catalog.ts";
+import { redeploy } from "../src/engine/workforce.ts";
 import { statements, windDown } from "../src/engine/accounting.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +11,10 @@ import { closeVoluntarily } from "../src/engine/closure.ts";
 import { candidates } from "../src/engine/entryPlan.ts";
 import { finance } from "../src/engine/groupControl.ts";
 import { incorporate } from "../src/engine/startups.ts";
-import { firmState } from "../src/engine/business.ts";
+import { companiesForWeek, firmState } from "../src/engine/business.ts";
+import { visibleCatalogue } from "../src/engine/lifecycle.ts";
+import { issuerLaunchSignal } from "../src/engine/launchPlanning.ts";
+import { reviewLaunches } from "../src/engine/npcLaunchOperations.ts";
 import { install, retail } from "../src/engine/facilities.ts";
 
 function startup() {
@@ -175,6 +180,104 @@ test("製造は先に開発担当を募集し、実費で完成してから設�
     p.sources.map((s) => s.item),
   );
   assert.ok(!m.entry.attempts);
+});
+
+test("製造創業は準備中に実生産し、発表・予約を復元して発売週に初売上を得る", () => {
+  const { g, f, m } = startup();
+  const b = f.business;
+  m.entry.plan = candidates(g, 1000).find(
+    (o) => o.mode === "製品製造" && o.item === 7,
+  );
+  const product = () => Object.values(b.inventory).find((p) => p.own);
+  for (let i = 0; i < 20 && !product()?.qty; i++) advance(g);
+  const p = product();
+  assert.ok(p.qty > 0 && p.life.launch.completed < g.week);
+  assert.equal(p.batches[0].revision.version, 1);
+  assert.equal(p.weekly.sold, 0);
+  assert.equal(visibleCatalogue(g, 20).length, 0);
+  assert.equal(companiesForWeek(g, g.week)[20].output.has(7), false);
+  const person = p.life.events.find((e) => e.text === "開発完了").people[0];
+  const credits = () =>
+    g.economy.profiles[person].career.filter((row) => row.includes(p.name));
+  assert.equal(credits().length, 0);
+  assert.ok(!g.news.some((a) => a.title.includes(p.name)));
+  assert.equal(issuerLaunchSignal([p], g.week), 0);
+  const direct = structuredClone(g);
+  const stock = direct.economy.exchange[20];
+  Object.assign(stock, {
+    founder: 0,
+    holders: {
+      [g.companies.length]: {
+        qty: stock.issued - stock.treasury,
+        cost: 0,
+        realized: 0,
+        income: 0,
+      },
+    },
+    funds: stock.funds.map(() => 0),
+  });
+  direct.economy.firms[20].business.direct = true;
+  advance(direct);
+  assert.equal(
+    Object.values(direct.economy.firms[20].business.inventory).find(
+      (x) => x.own,
+    ).life.launch.scheduled,
+    undefined,
+  );
+  advance(g);
+  const { sku } = visibleCatalogue(g, 20)[0];
+  const plan = product().life.launch;
+  assert.equal(plan.announced, g.week - 1);
+  assert.equal(plan.scheduled, g.week);
+  assert.equal(product().launched, undefined);
+  assert.equal(credits().length, 1);
+  assert.ok(issuerLaunchSignal([product()], g.week) > 0);
+  assert.equal(g.news.filter((a) => a.key === "announce:20/" + sku).length, 1);
+  assert.equal(b.units.filter((u) => u.task?.role === 1).length, 1);
+  const loaded = restore(JSON.parse(JSON.stringify(g)));
+  advance(g);
+  advance(loaded);
+  assert.equal(product().launched, plan.scheduled);
+  assert.equal(m.entry.firstSale, product().launched);
+  assert.ok(product().weekly.sold > 0);
+  assert.equal(credits().length, 1);
+  assert.equal(g.news.filter((a) => a.key === "launch:20/" + sku).length, 1);
+  assert.deepEqual(
+    loaded.economy.firms[20].business.inventory[sku],
+    JSON.parse(JSON.stringify(product())),
+  );
+});
+
+test("発売前の欠員・材料切れは架空の予約や再編成を生まない", () => {
+  const { g, f, m } = startup();
+  m.entry.plan = candidates(g, 1000).find(
+    (o) => o.mode === "製品製造" && o.item === 7,
+  );
+  for (let i = 0; i < 8; i++) {
+    advance(g);
+    if (Object.values(f.business.inventory).some((x) => x.own && x.qty)) break;
+  }
+  const c = companiesForWeek(g, g.week)[20],
+    a = c.state;
+  const sku = a.items.findIndex((x) => x.own);
+  const original = structuredClone(a.items[sku]);
+  const shop = a.units.find((u) => u.role === 3);
+  const n = a.units.length;
+  redeploy(c);
+  assert.ok(shop.task && shop.ids.length);
+  const staff = shop.ids;
+  shop.ids = [];
+  reviewLaunches(c, m, 6);
+  assert.equal(m.entry.reason, "販路不足");
+  assert.deepEqual(a.items[sku], original);
+  shop.ids = staff;
+  a.items[sku] = { ...original, qty: 0, book: 0, batches: [] };
+  for (const part of materials(original))
+    a.items[part.id] = { ...a.items[part.id], qty: 0 };
+  reviewLaunches(c, m, 6);
+  assert.equal(m.entry.reason, "調達困難");
+  assert.equal(a.items[sku].life.launch.scheduled, undefined);
+  assert.equal(a.units.length, n);
 });
 
 test("赤字と13週分の給与不足が重なると縮小するが、単発の赤字で廃業しない", () => {

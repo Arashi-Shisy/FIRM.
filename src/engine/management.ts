@@ -33,7 +33,8 @@ import { canTrade } from "./partners";
 import { assign } from "./commands";
 import { expertise, forecast, throughput } from "./design";
 import { indexFor } from "./indexes";
-import { strategy } from "./lifecycle";
+import { preparing, strategy } from "./lifecycle";
+import { developmentLaunch, reviewLaunches } from "./npcLaunchOperations";
 import type { Company } from "./business";
 import type { Task } from "./types";
 
@@ -481,7 +482,12 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       label: p.name + " 卸売",
     });
   }
-  tasks.push({ role: 1, item: sku, label: p.name + " 生産" });
+  tasks.push({
+    role: 1,
+    item: sku,
+    label: p.name + " 生産",
+    ...(preparing(p) ? { target: volume, stock: volume } : {}),
+  });
   const owned = holdings(g.book);
   const additions = [
     ...tasks.flatMap((t) => (t.role === 1 ? [facility(g.items[t.item])] : [])),
@@ -524,7 +530,9 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
     install(g, key);
     g.economy.firms[c.id].business!.management!.events.push({
       week: g.week,
-      text: p.name + "の開始に合わせ" + key + "を増設",
+      text: preparing(p)
+        ? key + "を増設"
+        : p.name + "の開始に合わせ" + key + "を増設",
     });
   }
   if (direct && store?.role === 3) store.list.push(sku);
@@ -535,7 +543,7 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
       g.economy.firms[c.id].products.push(task.item);
     }
   if (p.mat) g.items[sku] = { ...p };
-  c.output.set(market, sku);
+  if (!preparing(p)) c.output.set(market, sku);
   const f = g.economy.firms[c.id],
     info = g.companies[c.id];
   info.makes = f.products = [...new Set([...f.products, market])];
@@ -561,7 +569,10 @@ export function decide(
     specialty: first == null ? "新興" : field(g.items[first]),
     events: [],
   });
-  if (enter(c, m)) return;
+  if (enter(c, m, beforeFounding)) {
+    if (!beforeFounding) reviewLaunches(c, m, 6);
+    return;
+  }
   function record(text: string, market?: number, sku?: number) {
     m.events.push({
       week,
@@ -596,13 +607,25 @@ export function decide(
         record("開発の長期化に対応し再配置。残り" + after.weeks + "週の見込み");
     }
   }
-  if (m.project && !tight) {
+  if (m.project) {
     const { market, name } = m.project;
     const sku = g.items.findIndex((x) => x.own && x.name === name);
     if (
       sku >= 0 &&
+      g.units.some((u) => {
+        const task = u.task ?? u.vacancy;
+        return task?.role === 1 && task.item === sku;
+      })
+    ) {
+      delete m.project;
+    } else if (
+      sku >= 0 &&
+      (!tight || preparing(g.items[sku])) &&
       week % 13 === 0 &&
-      week - (g.items[sku].launched ?? week) >=
+      week -
+        (g.items[sku].launched ??
+          g.items[sku].life?.launch?.completed ??
+          week) >=
         (materials(g.items[market]).some(
           (part) => !indexFor(g).sellers[part.id].length,
         )
@@ -611,15 +634,17 @@ export function decide(
     ) {
       delete m.project;
       record(g.items[market].name + "の参入を見送り。販路不足");
-    } else if (sku >= 0 && commission(c, pool, sku, market)) {
-      record(
-        g.items[market].name + "市場に参入。" + style + "の方針で生産を開始",
-        market,
-        sku,
-      );
+    } else if (!tight && sku >= 0 && commission(c, pool, sku, market)) {
+      if (!preparing(g.items[sku]))
+        record(
+          g.items[market].name + "市場に参入。" + style + "の方針で生産を開始",
+          market,
+          sku,
+        );
       delete m.project;
     }
   }
+  if (!beforeFounding) reviewLaunches(c, m, rule.reserve);
   adjustOperations(c, style, rule.rate, tight, profit);
   if (week % 13 !== 0) return;
   quarterly(c, rule.reserve, record);
@@ -680,7 +705,14 @@ export function decide(
     promote(
       c,
       pool,
-      active.filter(([id]) => c.output.has(id)),
+      [
+        ...active.filter(([id]) => c.output.has(id)),
+        ...g.items.flatMap((p, sku): [number, number][] =>
+          preparing(p) && p.life?.launch?.announced != null
+            ? [[indexFor(g).categories.get(p.category!)!, sku]]
+            : [],
+        ),
+      ],
       spare,
       profit,
       style,
@@ -763,6 +795,7 @@ export function decide(
         {
           role: 0,
           item: market,
+          ...developmentLaunch(c, market, beforeFounding, spare),
           goal: style === "技術重視" ? 110 : 80,
           focus: rule.focus,
           effort: rule.effort,
@@ -897,6 +930,7 @@ function adjustOperations(
     const x = g.items[t.item],
       sold = x.weekly?.sold ?? 0,
       stock = x.qty ?? 0;
+    if (preparing(x)) continue;
     const id = x.own ? lookup.categories.get(x.category!)! : t.item;
     const market = g.economy.markets[id];
     if (!market) continue;
@@ -970,7 +1004,9 @@ function adjustOperations(
   for (const { task: t } of g.units) {
     if (t?.role !== 3) continue;
     const stocked = t.list.some(
-      (id) => (g.items[id].qty ?? 0) > 2 * (g.items[id].weekly?.sold ?? 0) + 3,
+      (id) =>
+        !preparing(g.items[id]) &&
+        (g.items[id].qty ?? 0) > 2 * (g.items[id].weekly?.sold ?? 0) + 3,
     );
     const target = rate + (stocked || tight ? -10 : profit < 0 ? 3 : 7);
     t.rate = Math.max(100, t.rate + Math.sign(target - t.rate) * 2);

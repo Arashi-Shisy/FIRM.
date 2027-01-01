@@ -128,7 +128,11 @@ export type Strategy = {
   price?: number;
   week?: number;
 };
-export function strategy(g: Game, c: Strategy) {
+export function strategy(
+  g: Game,
+  c: Strategy,
+  company = g.controlledId ?? g.companies.length,
+) {
   const old = g.items[c.item];
   if (!old?.own || old.life?.salesEnd != null)
     throw Error("販売中の自社製品を選択してください");
@@ -203,7 +207,7 @@ export function strategy(g: Game, c: Strategy) {
       }
     }
     if (c.action === "announce") {
-      Object.assign(l.launch!, announcementSnapshot(g, p), {
+      Object.assign(l.launch!, announcementSnapshot(g, p, company), {
         announced: g.week,
       });
       note(l, g.week, "製品発表");

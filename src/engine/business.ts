@@ -932,8 +932,23 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       const due = p.life?.launch?.scheduled;
       if (!p.own || !preparing(p) || due == null || due > week) continue;
       c.state.economy.profiles = g.economy.profiles;
-      strategy(c.state, { type: "product", item, action: "launch" });
+      strategy(c.state, { type: "product", item, action: "launch" }, c.id);
       g.economy.profiles = c.state.economy.profiles;
+      // Entry records its own transition from recruitment to sales in enter().
+      const management = g.economy.firms[c.id]?.business?.management;
+      if (
+        c.controller === "policy" &&
+        c.state !== g &&
+        management &&
+        (!management.entry || management.entry.stage === "営業中")
+      ) {
+        management.events.push({
+          week,
+          text: p.category + "市場に参入。「" + p.name + "」を発売",
+          market: categoryOf(c, item),
+          sku: item,
+        });
+      }
       for (const u of tradeViews(c.state.units))
         if ((u.task?.role === 1 || u.task?.role === 2) && u.task.item === item)
           c.output.set(categoryOf(c, item), item);
@@ -977,6 +992,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       if (a !== g) g.economy.firms[c.id].assets = assets(b.balance);
       continue;
     }
+    a.economy.profiles = g.economy.profiles;
     if (c.controller === "policy") plan(c);
     if (
       a !== g &&
@@ -994,6 +1010,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     if (c.controller === "policy" && week > 0 && a !== g) {
       if (week % 13 === 0) rebalanceStores(a);
       decide(c, pool, plans, beforeFounding);
+      g.economy.profiles = a.economy.profiles;
       if (week % 13 === 0)
         updateStaffing(
           c,
@@ -1107,6 +1124,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       });
     }
   }
+  for (const c of all) c.state.economy.profiles = g.economy.profiles;
   // Open one outbound route per surplus item. Keep the desk available to incoming orders.
   if (week > 0)
     for (const c of all) {

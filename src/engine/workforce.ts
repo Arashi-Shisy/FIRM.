@@ -9,6 +9,7 @@ import { makeCost } from "./sourcing";
 import { A } from "./accounting";
 import { activitySpending } from "./activitySpending";
 import type { Company } from "./business";
+import { preparing } from "./lifecycle";
 import type { Contract, Desk } from "./contracts";
 import { materials, roles, skill } from "./catalog";
 import { throughput } from "./design";
@@ -158,19 +159,23 @@ export function observe(
   if (rows.length > 13) rows.shift();
 }
 
+export function weeklyFixed(c: Company) {
+  const g = c.state;
+  const payroll =
+    c.employees.reduce((s, id) => s + g.people[id].salary, 0) +
+    g.units.filter(vacant).length * g.economy.wage;
+  const interest = Math.ceil(
+    (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
+  );
+  return payroll + interest + upkeep(g.book);
+}
 export function availableCash(c: Company, reserve: number) {
   const g = c.state,
     b = g.book!,
     spend = activitySpending(g);
-  const payroll =
-    c.employees.reduce((s, id) => s + g.people[id].salary, 0) +
-    g.units.filter(vacant).length * g.economy.wage;
   const buys = indexFor(g).contracts[c.id].reduce(
     (s, d) => s + (d.buyer === c.id ? d.price * d.count : 0),
     0,
-  );
-  const interest = Math.ceil(
-    (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
   );
   return (
     g.cash +
@@ -178,7 +183,7 @@ export function availableCash(c: Company, reserve: number) {
     buys -
     Math.max(
       g.economy.firms[c.id]?.business?.reserve ?? 0,
-      reserve * (payroll + interest + upkeep(b)),
+      reserve * weeklyFixed(c),
     ) -
     spend.research -
     spend.advertising -
@@ -265,7 +270,11 @@ export function redeploy(c: Company, free = unassigned(c)) {
     if (u.task?.role === 1 || u.task?.role === 2) {
       const sku = u.task.item,
         x = g.items[sku];
-      c.output.set(x.own ? indexFor(g).categories.get(x.category!)! : sku, sku);
+      if (!preparing(x))
+        c.output.set(
+          x.own ? indexFor(g).categories.get(x.category!)! : sku,
+          sku,
+        );
     }
     const m = g.economy.firms[c.id].business!.management;
     if (m?.idleSince) delete m.idleSince[id];

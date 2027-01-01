@@ -160,7 +160,8 @@ function editor(g: Game, week = g.week) {
           : 2) +
       // Keep genuine business decisions visible even when a quarter produces
       // many contract announcements. This stays within the existing news cap.
-      (a.key.startsWith("business:") && a.importance === 2 ? 3 : 0);
+      (a.key.startsWith("business:") && a.importance === 2 ? 3 : 0) +
+      (a.key.startsWith("announce:") ? 2 : a.key.startsWith("launch:") ? 1 : 0);
     const selected = candidates
       .sort((a, b) => score(b) - score(a))
       .filter((a) => {
@@ -477,6 +478,15 @@ export function weeklyNews(g: Game, staff: Int32Array) {
       f?.business?.management?.events ?? []
     ).entries()) {
       if (event.week !== week) continue;
+      // A staged market entry has a dedicated launch article below.
+      const product =
+        event.sku == null ? undefined : f?.business?.inventory[event.sku];
+      if (
+        product?.life?.launch &&
+        product.launched === week &&
+        event.text.includes("参入")
+      )
+        continue;
       add({
         key: "business:" + id + "/" + n,
         section: "企業",
@@ -717,8 +727,51 @@ function productStories(
         });
         continue;
       }
-      if (a.week !== week) continue;
-      if (a.text === "発売") {
+      if (a.week !== week || a.private) continue;
+      if (a.text === "製品発表") {
+        const plan = l.launch;
+        if (plan?.announced !== week) continue;
+        const people = l.events.find((v) => v.text === "開発完了")?.people;
+        add({
+          ...base,
+          key: "announce:" + key,
+          section: "製品",
+          title: name + "、" + p.name + "を発表",
+          body:
+            "「" +
+            p.name +
+            "」の性能は" +
+            p.q +
+            "、基準価格は" +
+            fmt(p.price) +
+            "万円。" +
+            (plan.scheduled == null
+              ? "発売日は未定。"
+              : "発売予定は通算第" + plan.scheduled + "週。") +
+            "発表時の期待度 " +
+            Math.round(100 * (plan.attention ?? 0)) +
+            "点。",
+          ...(people?.length ? { people: [...people] } : {}),
+          ...(mine ? { importance: 3 as const } : {}),
+        });
+      } else if (a.text.startsWith("発売予定") && l.launch?.announced != null) {
+        // The last public schedule revision of the week is authoritative.
+        add({
+          ...base,
+          key: "schedule:" + key + "/" + l.launch.revision,
+          section: "製品",
+          title:
+            name +
+            "、" +
+            p.name +
+            "の発売予定を" +
+            (l.launch.scheduled == null ? "取り消し" : "公表・更新"),
+          body:
+            l.launch.scheduled == null
+              ? "発売日は未定となった。"
+              : "発売予定は通算第" + l.launch.scheduled + "週。",
+        });
+      } else if (a.text === "発売") {
         const first = !refs.some((r) => {
           const other = itemAt(g, r)!;
           return (

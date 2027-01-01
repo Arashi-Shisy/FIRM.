@@ -35,7 +35,11 @@ export function launchCategory(p: Item) {
 
 // Only information available at announcement (public design, issuer recognition,
 // public category figures and published quarterly sales). No inventory, costs or forecast draft.
-export function announcementSnapshot(g: Game, p: Item) {
+export function announcementSnapshot(
+  g: Game,
+  p: Item,
+  company = g.controlledId ?? g.companies.length,
+) {
   const id = g.items.findIndex((x) => !x.own && x.name === p.category);
   const market = g.economy.markets[id];
   const reference = Math.max(1, market?.average ?? p.price);
@@ -46,7 +50,7 @@ export function announcementSnapshot(g: Game, p: Item) {
     1,
   );
   const recognition = 0.2 + 0.8 * clamp((g.brand + fame(g)) / 200);
-  const issuer = g.economy.exchange?.[g.controlledId ?? g.companies.length];
+  const issuer = g.economy.exchange?.[company];
   const sales =
     issuer?.report && issuer.report.week <= g.week
       ? issuer.report.sales

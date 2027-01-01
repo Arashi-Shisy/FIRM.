@@ -11,7 +11,9 @@ import {
 } from "./facilities";
 import type { Management } from "./management";
 import { npcProductName } from "./naming";
-import { staffPlan, vacant } from "./workforce";
+import { staffPlan, vacant, availableCash } from "./workforce";
+import { developmentLaunch } from "./npcLaunchOperations";
+import { preparing } from "./lifecycle";
 import type { Game, Task } from "./types";
 
 export interface Entry {
@@ -74,7 +76,12 @@ function diagnose(c: Company, m: Management, entry: Entry): Entry["reason"] {
   return "販路不足";
 }
 
-function prepare(c: Company, m: Management, entry: Entry) {
+function prepare(
+  c: Company,
+  m: Management,
+  entry: Entry,
+  beforeFounding: boolean,
+) {
   const g = c.state,
     p = entry.plan!,
     item = p.item,
@@ -110,7 +117,20 @@ function prepare(c: Company, m: Management, entry: Entry) {
         g.items,
       );
       m.project = { market: item, name };
-      open({ role: 0, item, name, effort: 0, label: x.name + " 開発" });
+      open({
+        role: 0,
+        item,
+        name,
+        effort: 0,
+        label: x.name + " 開発",
+        ...developmentLaunch(
+          c,
+          item,
+          beforeFounding,
+          availableCash(c, 0) - g.debt - p.budget.total,
+          p.budget.reserve / 6,
+        ),
+      });
       entry.stage = "開発";
       m.events.push({
         week: g.week,
@@ -144,7 +164,7 @@ function prepare(c: Company, m: Management, entry: Entry) {
       role: 1,
       item: sku,
       target: p.volume,
-      stock: p.volume * 2,
+      stock: preparing(g.items[sku]) ? p.volume : p.volume * 2,
       label: x.name + " 生産",
     });
   }
@@ -193,7 +213,7 @@ function prepare(c: Company, m: Management, entry: Entry) {
 }
 
 // Run before ordinary expansion. Once revenue is booked, ordinary policy takes over.
-export function enter(c: Company, m: Management) {
+export function enter(c: Company, m: Management, beforeFounding = false) {
   const g = c.state,
     f = g.economy.firms[c.id],
     week = g.week;
@@ -226,7 +246,13 @@ export function enter(c: Company, m: Management) {
     a.review = { week, sales, profit, expected: (a.plan?.profit ?? 0) * 13 };
     const dev = g.units.find((u) => u.task?.role === 0 && !u.task.done)?.task;
     const progress = dev?.role === 0 ? (dev.progress ?? 0) : 0;
-    const advancing = progress > (a.progress ?? 0);
+    const advancing =
+      progress > (a.progress ?? 0) ||
+      g.units.some(
+        ({ task }) =>
+          task?.role === 1 &&
+          g.items[task.item].life?.launch?.scheduled != null,
+      );
     a.progress = progress;
     const payroll = c.employees.reduce(
       (sum, id) => sum + g.people[id].salary,
@@ -341,8 +367,13 @@ export function enter(c: Company, m: Management) {
       market: next.item,
     });
   }
-  if (a.stage === "準備" || a.stage === "開発") prepare(c, m, a);
-  if (a.stage === "求人" && !g.units.some(vacant)) {
+  if (a.stage === "準備" || a.stage === "開発")
+    prepare(c, m, a, beforeFounding);
+  if (
+    a.stage === "求人" &&
+    !g.units.some(vacant) &&
+    !g.units.some((u) => u.task?.role === 1 && preparing(g.items[u.task.item]))
+  ) {
     a.stage = "販売";
     m.events.push({
       week,
