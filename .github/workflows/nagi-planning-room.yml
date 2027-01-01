@@ -1,0 +1,28 @@
+name: Nagi planning room validation
+on:
+  push:
+    branches: [nagi/verify-planning-room]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 370b32cbfad49656d1956ada18e0640414180cac
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:browser:planning
+        env:
+          BUILT: "1"
+      - run: npm run test:browser:desk
+        env:
+          BUILT: "1"
