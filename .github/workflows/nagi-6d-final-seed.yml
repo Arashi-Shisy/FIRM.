@@ -1,0 +1,29 @@
+name: Nagi final seed validation
+on:
+  push:
+    branches: [nagi/verify-6d-final-seed]
+permissions:
+  contents: read
+jobs:
+  final-seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fb532feea70ce1cf42162741230a45135839125c
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --mode=focused --companies=500 --seed=2026 --weeks=260 --output=test-results/6d-final-seed.json
+      - name: Verify full-run market and activity gates
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const p=JSON.parse(fs.readFileSync("test-results/6d-final-seed.json","utf8")); assert.equal(p.status,"scoped-passed"); assert.equal(p.results.length,1); const r=p.results[0]; assert.ok(r.final.active>=75); for(const k of ["founded","failed","entries","exits","policy","investments","growth"]) assert.ok(r[k]>0,k); console.log(JSON.stringify(r,null,2));'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final-seed-result
+          path: test-results/6d-final-seed.json
+          if-no-files-found: warn
