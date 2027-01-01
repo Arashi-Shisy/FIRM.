@@ -1,0 +1,61 @@
+name: Verify production quality
+on:
+  push:
+    branches: [nagi/verify-production-quality-5188a28]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5188a282d5ea7d78567529e8ed7d4c84ca99a4ce
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: BUILT=1 npm run test:browser:supply
+      - run: BUILT=1 npm run test:browser:lines
+      - run: BUILT=1 npm run test:browser:launch
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5188a282d5ea7d78567529e8ed7d4c84ca99a4ce
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --output=test-results/quality-world.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-world
+          path: test-results/quality-world.json
+  strategies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5188a282d5ea7d78567529e8ed7d4c84ca99a4ce
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --output=test-results/quality-strategies.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-strategies
+          path: test-results/quality-strategies.json
