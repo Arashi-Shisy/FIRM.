@@ -1,0 +1,89 @@
+name: Nagi D3 final integration
+on:
+  push:
+    branches: [nagi-company-value-d3-ci-20270102]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test tests/portfolio-watch.test.js
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [portfolio-watch, investment-screener, valuation, stocks, group, viewport]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Built app browser regression
+        env:
+          BUILT: '1'
+          QA_SHOTS: '1'
+        run: npm run test:browser:${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d3-final-${{ matrix.suite }}-screenshots
+          path: /tmp/firm-*.png
+          if-no-files-found: ignore
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          ref: 9af34784c5b75a54777c11b5eef1d3744a3c73cf
+          path: baseline-copy
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {world as baseline,advance as nextBase} from './baseline-copy/src/engine/index.ts';
+          import {world as candidate,advance as nextCandidate} from './src/engine/index.ts';
+          const hash=g=>createHash('sha256').update(JSON.stringify(g)).digest('hex');
+          for(const companies of [20,500]) {
+            const a=baseline('経済一致',42,'d3-parity',{companies}), b=candidate('経済一致',42,'d3-parity',{companies});
+            const startWeek=a.week;
+            assert.equal(b.week,startWeek);
+            for(let t=0;t<=13;t++) {
+              assert.equal(a.week,startWeek+t);
+              assert.equal(b.week,startWeek+t);
+              if([0,1,13].includes(t)) {
+                const A=hash(a), B=hash(b);
+                console.log(JSON.stringify({companies,t,week:a.week,A,B,excluded:[]}));
+                assert.equal(B,A);
+              }
+              if(t<13) {
+                const prior=a.week;
+                nextBase(a); nextCandidate(b);
+                assert.equal(a.week,prior+1);
+                assert.equal(b.week,prior+1);
+              }
+            }
+          }
+          JS
