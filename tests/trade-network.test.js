@@ -591,8 +591,12 @@ test("週次処理は契約の登録順にかかわらず商社の入荷後に�
 });
 
 test("取引先の配置と数量推計を分離し、欠員・契約専任・待機を区別する", async () => {
-  const { tradeStaffing, staffingRecord } =
-    await import("../src/engine/partners.ts");
+  const {
+    tradeStaffing,
+    staffingRecord,
+    contractTargetLabel,
+    contractAdviceQuantity,
+  } = await import("../src/engine/partners.ts");
   const g = restore(initial);
   const b = g.economy.firms[primary].business;
   const sales = b.units.filter(
@@ -629,9 +633,40 @@ test("取引先の配置と数量推計を分離し、欠員・契約専任・�
   assert.equal(ready.staffed, 1);
   assert.equal(ready.idle, 1);
   assert.equal(ready.candidates, 1);
+  assert.equal(ready.contractCandidates, 1);
+  assert.equal(ready.contractUnset, 1);
+  assert.equal(ready.maxContractTarget, 0);
+  assert.equal(contractTargetLabel(ready), "未設定");
+  assert.equal(contractAdviceQuantity(ready, 16), 0);
+  // A contract with unused quantity can still take spot orders, but cannot
+  // accept another new contract on that same desk.
+  g.economy.contracts.push({
+    id: 123,
+    buyer: 1,
+    seller: primary,
+    item: 0,
+    count: 3,
+    status: "active",
+  });
+  const partial = tradeStaffing(structuredClone(g), 0, primary, true);
+  assert.equal(partial.candidates, 2);
+  assert.equal(partial.contractCandidates, 1);
+  assert.equal(partial.maxContractTarget, 0);
   assert.match(staffingRecord(ready), /契約専任1組/);
   delete dedicated.task.contractId;
-  assert.equal(tradeStaffing(g, 0, primary, true).candidates, 2);
+  const available = tradeStaffing(g, 0, primary, true);
+  assert.equal(available.candidates, 2);
+  assert.equal(available.contractCandidates, 2);
+  assert.equal(available.maxContractTarget, 8);
+  assert.equal(contractTargetLabel(available), "8＋未設定あり");
+  assert.equal(contractAdviceQuantity(available, 16), 8);
+  const waiting = b.units.at(-1);
+  waiting.task = { ...dedicated.task, count: 10 };
+  const multiple = tradeStaffing(g, 0, primary, true);
+  assert.equal(multiple.maxContractTarget, 10);
+  assert.equal(multiple.contractUnset, 0);
+  assert.equal(contractAdviceQuantity(multiple, 16), 10);
+  assert.equal(contractAdviceQuantity(multiple, 5), 5);
   const copy = structuredClone(g);
   offers(g, 0, true);
   assert.deepEqual(g, copy);

@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { Comparison, type Column } from "../components/Comparison";
 import { Rating, Table } from "../components/ui";
 import { CompanyLink } from "./Connections";
-import type { offers } from "../engine/partners";
+import { contractTargetLabel, type offers } from "../engine/partners";
 
 type Offer = ReturnType<typeof offers>[number];
 const pct = (n: number | null | undefined, missing: string) =>
@@ -42,6 +42,9 @@ export function OfferDetails({ offer: c }: { offer: Offer }) {
         ],
         ["欠員", s.vacant + "組"],
         ["新規取引候補", s.candidates ? s.candidates + "組" : "なし"],
+        ["新規契約の担当候補", s.contractCandidates + "組"],
+        ["新規契約・単独担当目標（個/週）", contractTargetLabel(s)],
+        ["数量未設定の担当候補", s.contractUnset + "組"],
         ["待機", s.idle + "組"],
         ["契約専任", s.locked + "組"],
       ]}
@@ -111,6 +114,15 @@ export function OfferComparison({
     },
     { label: "単価(万円/個)", value: (c) => c.price },
     { label: "推計余力(個/週)", value: (c) => c.capacity },
+    {
+      label: "新規契約・担当目標(個/週)",
+      value: (c) => c.staffing.maxContractTarget || null,
+      cell: (c) => (
+        <span title="未契約の単独担当で設定済みの最大目標。未設定の担当は別途表示。">
+          {contractTargetLabel(c.staffing)}
+        </span>
+      ),
+    },
     {
       label: "安定性",
       value: (c) => c.stability,
@@ -228,7 +240,7 @@ export function OfferComparison({
         </section>
       )}
       <small>
-        安定性は直近13週。数量は推計であり、契約・先方の担当配置により変動します。
+        安定性は直近13週。推計余力は供給・需要等からの見込みです。新規契約の担当目標は未契約の単独担当に設定済みの最大数量（複数担当の合算ではない）。未設定担当は数量未確定です。既存契約・管理ポイント・価格・資金等によって実際の成立数量は変動します。
       </small>
     </div>
   );

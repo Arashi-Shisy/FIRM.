@@ -80,6 +80,9 @@ export function tradeStaffing(
   let idle = 0,
     locked = 0,
     candidates = 0;
+  let contractCandidates = 0,
+    contractUnset = 0,
+    maxContractTarget = 0;
   for (const u of tradeViews(b?.units ?? [])) {
     if (u.role !== role) continue;
     const task = u.task ?? u.vacancy;
@@ -103,6 +106,8 @@ export function tradeStaffing(
       if (count) {
         idle++;
         candidates++;
+        contractCandidates++;
+        contractUnset++;
       }
       continue;
     }
@@ -129,7 +134,18 @@ export function tradeStaffing(
       const contract = lookup.contracts[company]?.find((d) => d.id === id);
       if (contract && contract.count < u.task.count) candidates++;
       else locked++;
-    } else if (!isTrade(u.task) || u.task.count > 0) candidates++;
+    } else if (!isTrade(u.task) || u.task.count > 0) {
+      candidates++;
+      // A new contract uses one counterpart desk, not the sum of all desks.
+      // Owned contracts block new negotiations even if spot capacity remains.
+      if (isTrade(u.task)) {
+        contractCandidates++;
+        maxContractTarget = Math.max(maxContractTarget, u.task.count);
+      } else if (u.inbound == null || u.inbound === category) {
+        contractCandidates++;
+        contractUnset++;
+      }
+    }
   }
   return {
     role,
@@ -142,7 +158,26 @@ export function tradeStaffing(
     idle,
     locked,
     candidates,
+    contractCandidates,
+    contractUnset,
+    maxContractTarget,
   };
+}
+
+// An unassigned desk has no configured quantity; that is not unlimited demand.
+export function contractTargetLabel(s: ReturnType<typeof tradeStaffing>) {
+  if (!s.contractCandidates) return "なし";
+  const target = s.maxContractTarget ? String(s.maxContractTarget) : "未設定";
+  return (
+    target + (s.maxContractTarget && s.contractUnset ? "＋未設定あり" : "")
+  );
+}
+
+export function contractAdviceQuantity(
+  s: ReturnType<typeof tradeStaffing>,
+  estimated: number,
+) {
+  return Math.max(0, Math.min(Math.floor(estimated), s.maxContractTarget));
 }
 
 export function staffingRecord(s: ReturnType<typeof tradeStaffing>) {

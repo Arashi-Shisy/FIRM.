@@ -86,6 +86,7 @@ test("取引先と人事の選択UIを実データで描画する", () => {
   });
   assert.match(markup, /推計余力\(個\/週\)/);
   assert.match(markup, /新規取引候補/);
+  assert.match(markup, /新規契約・担当目標/);
   assert.match(
     markup,
     new RegExp('name="company" value="' + main.company + '"'),

@@ -52,7 +52,7 @@ import {
   type Step,
 } from "../components/ui";
 import { bill } from "./Screens";
-import { offers } from "../engine/partners";
+import { contractTargetLabel, offers } from "../engine/partners";
 function ids(f: FormData) {
   return f.getAll("ids").map(Number);
 }
@@ -1257,7 +1257,24 @@ function Assignment({
                 pt/週（商談3・契約1・スポット1社2） ・{" "}
                 {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
                 <br />
-                数量推計と担当配置は別の指標です。新規取引候補は配置時点の目安で、契約や先行取引により変動します。成立時は同週移動。
+                新規契約の単独担当目標（個/週）{" "}
+                {contractTargetLabel(deal.staffing)}
+                <br />
+                {term > 0 && !deal.staffing.contractCandidates ? (
+                  <span className="warn">
+                    現在は新規契約の担当候補なし。既契約・欠員等を確認してください。
+                    <br />
+                  </span>
+                ) : term > 0 &&
+                  deal.staffing.maxContractTarget < (agreed ?? count) ? (
+                  <span className="warn">
+                    {deal.staffing.contractUnset
+                      ? "数量未設定の担当もいますが、設定済み目標では希望約定数量に届きません。"
+                      : "希望約定数量が先方の単独担当目標を超えています。対案・不成立の可能性があります。"}
+                    <br />
+                  </span>
+                ) : null}
+                数量推計と担当配置は別の指標です。新規取引候補はスポットを含み、新規契約の候補とは異なります。確約ではありません。
                 {buy ? (
                   <>供給元の在庫・製品品質を参照</>
                 ) : (

@@ -275,6 +275,8 @@ try {
   assert.match(await p.innerText("dialog"), /安定性/);
   assert.match(await p.innerText("dialog"), /先方営業/);
   assert.match(await p.innerText("dialog"), /新規取引候補/);
+  assert.match(await p.innerText("dialog"), /新規契約・担当目標/);
+  assert.match(await p.innerText("dialog"), /新規契約の単独担当目標/);
   await sel("term", 13);
   assert.ok(+(await p.inputValue("[name=price]")) > 0);
   await sel("term", 0);

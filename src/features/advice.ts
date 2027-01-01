@@ -10,7 +10,7 @@ import type { Game, Task } from "../engine/types";
 import { cashPlan, playerBook } from "../engine/accounting";
 import { visible } from "../engine/economy";
 import { facility, holdings, estimate, packageFor } from "../engine/facilities";
-import { offers } from "../engine/partners";
+import { contractAdviceQuantity, offers } from "../engine/partners";
 import {
   makeCost,
   sourcingCost,
@@ -478,14 +478,19 @@ export function assignmentTip(
       current +=
         "推計購入余力は週" +
         partner.capacity +
-        "個で、まとめて受注できる候補です。";
+        "個ですが、担当目標とは別の推計です。";
     const backup = options.find(
       (o) => o.company !== partner.company && o.capacity > 0,
     );
     const comparisonCost = buy
       ? sourcingCost(g, id, count, unit, { ...partner, capacity: count })
       : undefined;
+    const contractCount = contractAdviceQuantity(
+      partner.staffing,
+      Math.max(1, Math.floor(count * 0.6)),
+    );
     const stable =
+      contractCount > 0 &&
       !f.tight &&
       (partner.stability ?? 0) >= 70 &&
       (partner.fulfillment ?? 100) >= 85 &&
@@ -507,7 +512,7 @@ export function assignmentTip(
       : "補完先は未確認です。";
     return (
       current +
-      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。先方の新規取引候補は${partner.staffing.candidates}組（確約なし）。${sourcing}${diversify}${stable ? `安定性が高く、週${Math.max(1, Math.floor(count * 0.6))}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
+      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。先方の新規取引候補は${partner.staffing.candidates}組（確約なし）。新規契約は${partner.staffing.contractCandidates ? (partner.staffing.maxContractTarget ? `設定済みの単独担当目標が最大週${partner.staffing.maxContractTarget}個${partner.staffing.contractUnset ? "、数量未設定の担当もあり" : ""}` : "数量未設定の担当のみ") : "担当候補なし"}。${sourcing}${diversify}${stable ? `安定性が高く、週${contractCount}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
     );
   }
   const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;
