@@ -60,5 +60,5 @@ test("週送りで自社の実元帳を観測し、非直接経営NPCに記録�
  assert.equal(contributionProfit(w.company),earnings(g.book.weeks.at(-1)).operating);
  assert.equal(w.discrepancies,undefined);
  assert.ok(g.economy.firms.every(f=>!f.business.productProfit));
- assert.deepEqual(restore(JSON.stringify(g)).productProfit,g.productProfit);
+ assert.deepEqual(restore(JSON.parse(JSON.stringify(g))).productProfit,g.productProfit);
 });
