@@ -1,0 +1,22 @@
+name: Product profitability foundation verification
+on:
+  push:
+    branches: [nagi-product-profit-a1]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f179062126cd3338d24240bdc43e6364078ba36
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test tests/product-profit.test.js
+      - run: npm test
+      - run: npm run build
