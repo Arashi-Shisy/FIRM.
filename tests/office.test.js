@@ -71,6 +71,7 @@ test("凪は契約・在庫・設備枠に応じて週産を調整し、設備�
   const tip = () => assignmentTip(g, 5, 1, 4, 0, 0, false, 0, 0, 0);
   assert.match(tip(), /週産上限0個/); // no crew
   g.people[0].skills[1] = 96;
+  g.economy.profiles[0].familiarity = { 1: { スマートフォン: 100 } };
   g.units = [
     {
       role: 1,
@@ -165,6 +166,8 @@ test("週産は編集中の設備取得・人員・共有配分・在庫目標�
   ];
   g.people[0].skills[1] = 84;
   g.people[1].skills[1] = 84;
+  for (const id of [0, 1])
+    g.economy.profiles[id].familiarity = { 1: { スマートフォン: 100 } };
   const tip = (install, changes = {}) =>
     assignmentTip(
       g,
@@ -181,7 +184,7 @@ test("週産は編集中の設備取得・人員・共有配分・在庫目標�
       { index: 0, task: { ...task, ...changes }, install },
     );
   const before = structuredClone(g);
-  const max = throughput(x, skill(g, g.units[0]) * 0.85, 0);
+  const max = throughput(x, skill(g, g.units[0], 5) * 0.85, 0);
   assert.match(tip(""), /週産上限0個/);
   assert.match(tip("small"), new RegExp("週産上限" + Math.min(10, max) + "個"));
   assert.match(tip("large"), new RegExp("週産上限" + max + "個"));
@@ -227,17 +230,19 @@ test("開発変更は推奨条件で予測し直し、変更後の残費用で�
   g.people[0].skills[0] = 5;
   const m = g.economy.markets[5];
   m.average = g.items[5].price;
-  m.products = [{
-    ref: { company: 0, sku: 5 },
-    name: "競合製品",
-    maker: "競合店",
-    performance: 150,
-    reliability: 70,
-    price: 12,
-    supply: 5,
-    sold: 3,
-    bySegment: [1, 1, 1, 0],
-  }];
+  m.products = [
+    {
+      ref: { company: 0, sku: 5 },
+      name: "競合製品",
+      maker: "競合店",
+      performance: 150,
+      reliability: 70,
+      price: 12,
+      supply: 5,
+      sold: 3,
+      bySegment: [1, 1, 1, 0],
+    },
+  ];
   const ability = skill(g, g.units[0]);
   const current = forecast(g, task, ability);
   const next = forecast(
@@ -265,8 +270,15 @@ test("開発助言は市場最高、SKU別中央値、入力案との性能差�
   const g = world("競争", 42, undefined, { companies: 20 });
   const m = g.economy.markets[5];
   const product = (name, performance, company, sku, supply = 10) => ({
-    ref: { company, sku }, name, maker: "店", performance,
-    reliability: 70, price: 15, supply, sold: 5, bySegment: [1, 2, 1, 1],
+    ref: { company, sku },
+    name,
+    maker: "店",
+    performance,
+    reliability: 70,
+    price: 15,
+    supply,
+    sold: 5,
+    bySegment: [1, 2, 1, 1],
   });
   m.products = [
     product("最高製品", 120, 0, 5),

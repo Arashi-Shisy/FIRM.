@@ -1,3 +1,4 @@
+import { migrateLegacyNeutral } from "./workSpecialization";
 import { migrateCareerExperience } from "./careerExperience";
 import { validateSelection, selectionKey } from "./productTrade";
 import {
@@ -801,6 +802,7 @@ export function restore(value: unknown): Game {
     migrateFacilityFees(loaded.book);
     migratePublicityHistory(loaded.publicity);
     migrateCareerExperience(loaded);
+    migrateLegacyNeutral(loaded);
     return loaded;
   }
   g.people.forEach((p, i) => (p.gender ??= genderFor(i)));
@@ -880,6 +882,7 @@ export function restore(value: unknown): Game {
       restoreTechnology(f.business, Object.values(f.business.inventory));
   restoreExecutives(g);
   migrateCareerExperience(g);
+  migrateLegacyNeutral(g);
   revoke(g);
   syncGroup(g, !g.group);
   return g;

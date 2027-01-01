@@ -231,8 +231,8 @@ export function automaticSize(
   return free("small") <= 0 && free("large") > 0 ? "large" : "small";
 }
 
-export function lineSkill(g: Game, u: Unit) {
-  const score = skill(g, u);
+export function lineSkill(g: Game, u: Unit, item?: Item) {
+  const score = skill(g, u, item);
   return score * setupFactor(u, u.ids.length);
 }
 function setupFactor(u: Unit, n: number) {
@@ -258,7 +258,7 @@ export function staffingGuide(g: Game, u: Unit) {
 }
 
 export function laborOutput(g: Game, u: Unit, p: Item) {
-  return u.ids.length ? throughput(p, lineSkill(g, u), 0) : 0;
+  return u.ids.length ? throughput(p, lineSkill(g, u, p), 0) : 0;
 }
 export function loadFor(g: Game, u: Unit) {
   const t = u.task;

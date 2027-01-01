@@ -578,7 +578,7 @@ function Assignment({
   };
   const spec =
     role === 0 && p
-      ? forecast(g, proposal, skill(g, unit), unit.ids.length)
+      ? forecast(g, proposal, skill(g, unit, item), unit.ids.length)
       : undefined;
   const weeks = spec?.weeks ?? 0;
   const ir = role === 5 && mode === 2 ? releases(g) : [];
@@ -586,7 +586,7 @@ function Assignment({
     [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
     role === 2 || role === 6
-      ? offers(g, item, !!buy, skill(g, unit), count, margin, selection)
+      ? offers(g, item, !!buy, skill(g, unit, item), count, margin, selection)
       : [];
   const productChoices =
     (role === 2 || role === 6) && p && !p.mat && !p.own
@@ -1369,7 +1369,7 @@ function Assignment({
           <InvestmentChoice
             name={retail}
             unit={unit}
-            load={3 + Math.floor(skill(g, unit) / 12)}
+            load={3 + Math.floor(skill(g, unit, storeItems) / 12)}
           />
           <label>
             店舗価格倍率（基準価格と原価の高い方に対する %）
@@ -1384,7 +1384,8 @@ function Assignment({
             />
           </label>
           <p>
-            店舗販売能力（全商品合計）{3 + Math.floor(skill(g, unit) / 12)}
+            店舗販売能力（全商品合計）
+            {3 + Math.floor(skill(g, unit, storeItems) / 12)}
             pt/週。品目ごとに販売作業量を配分し、余りは在庫のある商品に回します。
           </p>
           <p>取扱商品と適用売価（複数選択可・製品の直販価格優先）</p>

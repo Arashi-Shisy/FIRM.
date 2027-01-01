@@ -21,6 +21,7 @@ function team(g, role) {
   const id = g.units.length;
   g = apply(g, { type: "hire", id, job: role, salary: 9 });
   g.people[id].skills[role] = 90;
+  g.economy.profiles[id].familiarity = { [role]: { 電子部品: 100 } };
   return apply(g, { type: "team", name: "担当" + id, role, ids: [id] });
 }
 function contract(buy = false, count = 3, price) {

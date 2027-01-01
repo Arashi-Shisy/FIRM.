@@ -22,6 +22,14 @@ function setup() {
     });
     let u = { ids: [id], role, name: "unit" + id };
     assign(g, u, { role, ...t });
+    // The fixture's stated abilities refer to fully familiar workers in the assigned category.
+    const ids = t.list ?? (t.item != null ? [t.item] : []);
+    if (ids.length && role !== 4)
+      g.economy.profiles[id].familiarity = {
+        [role]: Object.fromEntries(
+          ids.map((i) => [g.items[i].category ?? g.items[i].name, 100]),
+        ),
+      };
     const key = keyFor(g, u.task);
     if (key) install(g, key);
     g.units.push(u);

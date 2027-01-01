@@ -16,6 +16,7 @@ test("実需のある買い手への単一営業ユニット週16個契約を13�
     g = apply(g, { type: "hire", id, job: role, salary: 9 });
     // Known high-skilled staff is a focused contract-capacity fixture.
     g.people[id].skills[role] = 90;
+    g.economy.profiles[id].familiarity = { [role]: { 電子部品: 100 } };
     g = apply(g, { type: "team", role, name: "検証" + index, ids: [id] });
     g = apply(g, {
       type: "assign",

@@ -23,6 +23,7 @@ function setup(role = 1, legacy = true) {
   for (let i = 0; i < 3; i++) {
     g = apply(g, { type: "hire", id: i, salary: 9, job: role });
     g.people[i].skills[role] = 90;
+    g.economy.profiles[i].familiarity = { [role]: { 電子部品: 100 } };
     g = apply(g, { type: "team", role, name: "ライン" + i, ids: [i] });
     g = apply(g, {
       type: "assign",

@@ -43,8 +43,8 @@ function procurement(g: Game, id: number, preferred?: Unit) {
       (g.units.includes(u)
         ? u
         : (g.units.find((x) => x.role === u.role && x.ids === u.ids) ?? u));
-    const ability = real ? skill(g, real) : 60;
-    const totalPoints = tradePoints(ability);
+    const ability = real ? skill(g, real, id) : 60;
+    const totalPoints = tradePoints(real?.task ? skill(g, real) : ability);
     const reservedPoints = u
       ? Math.min(totalPoints, otherManagement(g, u, id))
       : 0;

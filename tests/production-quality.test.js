@@ -11,6 +11,10 @@ function makeCrew(g, members, ability, item) {
   for (const id of ids) {
     g.people[id].skills[1] = ability;
     g.economy.profiles[id].experience = 0;
+    // Isolate the headcount/quality invariant from unfamiliarity.
+    g.economy.profiles[id].familiarity = {
+      1: { [g.items[item].category ?? g.items[item].name]: 100 },
+    };
   }
   const u = {
     role: 1,

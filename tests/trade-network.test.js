@@ -23,6 +23,12 @@ function desk(g, options = {}, contract = false) {
     role = options.buy === false ? 2 : 6;
   g = apply(g, { type: "hire", id: i, job: role, salary: 9 });
   g.people[i].skills[role] = 60;
+  g.economy.profiles[i].familiarity = {
+    [role]: {
+      [g.items[options.item ?? 0].category ?? g.items[options.item ?? 0].name]:
+        100,
+    },
+  };
   g = apply(g, { type: "team", role, name: "営業" + i, ids: [i] });
   return apply(g, {
     type: "assign",
@@ -359,14 +365,18 @@ test("既契約を優先し、同じ調達担当の残り数量だけ追加契�
   };
   b.units = [
     purchase,
-    ...ids
-      .slice(0, 3)
-      .map((id) => ({
-        role: 3,
-        ids: [id],
-        task: { role: 3, list: [5], rate: 120 },
-      })),
+    ...ids.slice(0, 3).map((id) => ({
+      role: 3,
+      ids: [id],
+      task: { role: 3, list: [5], rate: 120 },
+    })),
   ];
+  for (const t of b.units)
+    for (const id of t.ids)
+      g.economy.profiles[id].familiarity = {
+        [t.role]: { スマートフォン: 100 },
+      };
+  g.economy.profiles[sale.ids[0]].familiarity = { 2: { スマートフォン: 100 } };
   const buyer = firmState(g, company);
   for (let i = 0; i < 3; i++) install(buyer, retail);
   g.week++;
@@ -421,6 +431,11 @@ test("10店舗の需要80個を営業1組で受注し、双方とも商談3pt・
       return { role: 3, ids: [id], task: { role: 3, list: [5], rate: 120 } };
     }),
   ];
+  for (const t of b.units)
+    for (const id of t.ids)
+      g.economy.profiles[id].familiarity = {
+        [t.role]: { スマートフォン: 100 },
+      };
   const buyer = firmState(g, company);
   for (let i = 0; i < 8; i++) install(buyer, retail);
   assert.equal(
@@ -924,6 +939,11 @@ test("売り手の目標100個。約定60個と同一社のスポット40個に�
       };
     }),
   ];
+  for (const t of b.units)
+    for (const id of t.ids)
+      g.economy.profiles[id].familiarity = {
+        [t.role]: { スマートフォン: 100 },
+      };
   const buyer = firmState(g, company);
   for (let i = 0; i < 10; i++) install(buyer, retail);
   advance(g);

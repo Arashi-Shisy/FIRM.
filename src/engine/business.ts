@@ -1014,7 +1014,7 @@ function* tradeRound(
       return;
     }
   }
-  const ability = skill(a, u);
+  const ability = skill(a, u, t.item);
   reviewPartners(all, c, t, ability, categoryOf(c, t.item));
   const peers = contract
     ? [
@@ -1309,7 +1309,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
           credit: true,
           label: a.items[id].name + " 卸売",
         };
-        reviewPartners(all, c, task, skill(a, u), id);
+        reviewPartners(all, c, task, skill(a, u, task.item), id);
         if (task.company < 0) continue;
         u.task = task;
         phases[depth(id) * 4 + 3].push(() => {

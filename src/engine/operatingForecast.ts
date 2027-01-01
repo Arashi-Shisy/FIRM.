@@ -74,7 +74,7 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
     const owner = ownerOf(u);
     let points =
       pointsLeft.get(owner) ??
-      tradePoints(skill(scope, u)) -
+      tradePoints(skill(scope, owner)) -
         lines(owner.task).reduce(
           (n, r) => n + (!r.contractId ? 0 : loadPoints.contract),
           0,
@@ -95,7 +95,7 @@ export function operatingForecast(g: Game, excludeUnit?: number) {
       const q = negotiate(
         scope,
         { ...t, company, count: left },
-        skill(scope, u),
+        skill(scope, u, t.item),
       );
       if (!q.accepted || (t.priceLimit != null && q.price > t.priceLimit))
         continue;

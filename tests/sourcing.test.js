@@ -125,6 +125,9 @@ const standardStaff = (g, id = 0) => {
   g.people[id].salary = 16;
   g.people[id].skills[6] = 60;
   g.economy.profiles[id].experience = 0;
+  g.economy.profiles[id].familiarity = {
+    6: { 電子部品: 100, 鋼材: 100, 繊維: 100 },
+  };
 };
 test("複数品目の調達担当は副品目でも再利用し、給与を管理負荷で配賦する", () => {
   const g = restore(initial);

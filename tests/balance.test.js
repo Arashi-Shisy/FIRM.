@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { apply, skill } from "../src/engine/index.ts";
 import { A, carrying } from "../src/engine/accounting.ts";
 import { productionPlan, purchaseRoom } from "../src/engine/planning.ts";
+import { firmState } from "../src/engine/business.ts";
 import { design } from "../src/engine/design.ts";
 import { world, advance, assign, restore } from "../src/engine/index.ts";
 
@@ -22,6 +23,14 @@ function setup(seed) {
     });
     const u = { role, name: "U" + id, ids: [id] };
     assign(g, u, { role, label: "plan", ...t });
+    // The fixture's stated abilities refer to fully familiar workers in the assigned category.
+    const ids = t.list ?? (t.item != null ? [t.item] : []);
+    if (ids.length && role !== 4)
+      g.economy.profiles[id].familiarity = {
+        [role]: Object.fromEntries(
+          ids.map((i) => [g.items[i].category ?? g.items[i].name, 100]),
+        ),
+      };
     const key = keyFor(g, u.task);
     if (key) install(g, key);
     g.units.push(u);
@@ -54,6 +63,7 @@ function run(initial, rate, target) {
         task: { ...g.units[4].task, name: "支店" },
       };
       g.people[5].skills[3] = 60;
+      g.economy.profiles[5].familiarity = { 3: { スマートフォン: 100 } };
       g.people[5].salary = 9;
       g.people[5].hired = true;
       install(g, keyFor(g, shop.task));
@@ -120,6 +130,7 @@ test("同一工程は能力を共有し増設時に維持費を計上、改良�
   const g = setup(3);
   g.units[1].task.stock = 200; // Isolate shared machinery from automatic restocking.
   g.units.push({ ...g.units[1], name: "追加", ids: [5] });
+  g.economy.profiles[5].familiarity = { 1: { 電子部品: 100 } };
   const invested = apply(g, {
     type: "invest",
     key: keyFor(g, g.units[1].task),
@@ -171,7 +182,7 @@ test("旧セーブの潜在需要は設備数に依存せず復元され、店�
     const prior = g.economy.firms[i].business.units.find(
       (t) => t.name === u.name,
     );
-    assert.ok(supply <= 3 + Math.floor(skill(g, prior) / 12));
+    assert.ok(supply <= 3 + Math.floor(skill(firmState(g, i), prior) / 12));
   }
 });
 test("NPCは販売・在庫に応じて店舗構成と価格を変え、改良を再開する", () => {

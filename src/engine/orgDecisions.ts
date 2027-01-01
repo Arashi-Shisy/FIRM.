@@ -418,7 +418,14 @@ export function* candidates(g: Game, i: number): Generator<Option> {
       const peers = [row.company, ...(row.backups ?? [])];
       const backup =
         qty > done && done < row.count && peers.length < 3
-          ? offers(g, row.item, row.buy, skill(g, u), count, row.margin)
+          ? offers(
+              g,
+              row.item,
+              row.buy,
+              skill(g, u, row.item),
+              count,
+              row.margin,
+            )
               .filter(
                 (o) =>
                   !peers.includes(o.company) &&

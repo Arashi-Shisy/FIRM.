@@ -547,7 +547,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
       return;
     }
     const t = desk.unit.task as Trade;
-    const s = skill(a.state, desk.unit);
+    const s = skill(a.state, desk.unit, t.item);
     desk.unit.status = "商談中";
 
     const wait = week - d.opened < (s >= 80 ? 1 : 2);
@@ -849,7 +849,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
               const row = r.lines[item];
               return n + (row ? row.made + row.bought - row.retail : 0);
             }, 0) / Math.max(1, recent.length);
-          const q = negotiate(a, t, skill(a, desk.unit), week, peer);
+          const q = negotiate(a, t, skill(a, desk.unit, t.item), week, peer);
           const stock = a.items[t.item].qty ?? 0;
           const sustainable = Math.max(
             0,
@@ -910,7 +910,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
           )
         )
           continue;
-        const q = negotiate(a, t, skill(a, desk.unit), week, peer);
+        const q = negotiate(a, t, skill(a, desk.unit, t.item), week, peer);
         const count = Math.min(
           t.count,
           Math.floor((c.plan.needs.get(t.item) ?? 0) * 0.6),

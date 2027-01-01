@@ -64,6 +64,7 @@ test("8ptの混載は同品目の複数SKUをまとめ、販売実績を設備pt
   }
   g.people[0].skills[3] = 60;
   g.economy.profiles[0].experience = 0;
+  g.economy.profiles[0].familiarity = { 3: { セダン: 100, 洗濯洗剤: 100 } };
   const u = {
     role: 3,
     ids: [0],
