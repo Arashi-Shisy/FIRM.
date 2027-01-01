@@ -507,23 +507,32 @@ try {
       const request = indexedDB.open("firm");
       request.onsuccess = () => resolve(request.result);
     });
+    const readTx = db.transaction("states");
+    const request = readTx.objectStore("states").getAll();
+    const values = await new Promise((resolve, reject) => {
+      readTx.oncomplete = () => resolve(request.result);
+      readTx.onabort = () => reject(readTx.error ?? Error("保存データの取得に失敗"));
+    });
+    // Current saves can be gzip blobs. Decode outside the IDB transaction,
+    // then write the deliberately legacy string fixture for migration.
+    const saves = await Promise.all(values.map(async (value) => JSON.parse(
+      typeof value === "string" ? value : await new Response(
+        value.stream().pipeThrough(new DecompressionStream("gzip"))
+      ).text()
+    )));
+    if (saves.length !== 2) throw Error("オート・手動枠が必要です");
+    const state = saves.find((g) => g.debt === 1100);
+    if (!state || saves.every((g) => g.debt === 1100))
+      throw Error("借入は手動枠のみ");
+    delete state.seed;
+    for (const unit of state.units) if (unit.task) delete unit.task.role;
+    // Large worlds already used IndexedDB. Test legacy localStorage separately on a 20-company save.
     const tx = db.transaction(["states", "slots"], "readwrite");
-    const request = tx.objectStore("states").getAll();
-    request.onsuccess = () => {
-      const saves = request.result.map((x) => JSON.parse(x));
-      if (saves.length !== 2) throw Error("オート・手動枠が必要です");
-      const state = saves.find((g) => g.debt === 1100);
-      if (!state || saves.every((g) => g.debt === 1100))
-        throw Error("借入は手動枠のみ");
-      delete state.seed;
-      for (const unit of state.units) if (unit.task) delete unit.task.role;
-      // Large worlds already used IndexedDB. Test legacy localStorage separately on a 20-company save.
-      tx.objectStore("states").clear();
-      tx.objectStore("slots").clear();
-      tx.objectStore("states").put(JSON.stringify(state), state.id);
-      const { id, name, week, cash } = state;
-      tx.objectStore("slots").put({ id, name, week, cash });
-    };
+    tx.objectStore("states").clear();
+    tx.objectStore("slots").clear();
+    tx.objectStore("states").put(JSON.stringify(state), state.id);
+    const { id, name, week, cash } = state;
+    tx.objectStore("slots").put({ id, name, week, cash });
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error ?? Error("保存データの移行に失敗"));
