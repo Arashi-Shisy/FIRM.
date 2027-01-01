@@ -49,3 +49,11 @@
 - D3先行CI53193830108は新旧5ブラウザと重点unit/build全6ジョブ成功。スマホ実画面の目視で固定列内のCrest・星・余白が社名を1文字ずつ縦に圧縮することを発見した。モバイル時はCrestを省き、テキストと操作ボタンを優先して社名に横幅を割り当てる。行高・社名の最小幅も実機テストで確認する。D2と統合前の先行候補であり本体には未反映。
 
 - 先行修正後CI [53194239071](https://github.com/Arashi-Shisy/FIRM./actions/runs/53194239071) はportfolio-watchとinvestment-screenerの2実ブラウザ/buildとも合格。390pxで長名を横書き3行に収め、星と銘柄名が横スクロール最右でも残ることを2画像で目視確認。行高132px以内・名前幅64px以上・固定列占有幅48%以内・全体横溢れなしを実機確認。PCではCrestを維持。正式なD2→D3統合後に再検証する。
+
+### D3 統合候補の検証結果
+
+[CI 53194950714](https://github.com/Arashi-Shisy/FIRM./actions/runs/53194950714)（本体候補 `e4103d89`、専用検証workflowのみ子 `3f848182`）全8ジョブ成功。D2確定 `9af34784` にD3差分10ファイルを統合し、D2企業価値画面、watchControl、CSS import、既存scriptsを保持。完全checkoutで新重点2/2、全単体449/449、型検査・build合格。公開相当built appのLinux headless-only Chromiumでportfolio-watch、investment-screener、company-valuation、stocks、group、viewportの6実ブラウザ成功。
+
+保有/売却済/配当/取得原価/停止・非上場の区別、集中度、ウォッチ登録/解除/reload・別世界scope、実IndexedDB本編保存bytes SHA同一、既存売買操作を検証。実機390×844にて[portfolio-watch](https://github.com/Arashi-Shisy/FIRM./actions/runs/53194950714/artifacts/18423309143)・[investment-screener](https://github.com/Arashi-Shisy/FIRM./actions/runs/53194950714/artifacts/18423931090)を目視。長い社名3行・星固定、横スクロール末端でも社名と指標を閲覧可能、全体横溢れなし。既存D2表示との回帰なし。
+
+経済一致は20/500社seed42で経過0/1/13週（実週1/2/14、53/54/66）を毎週advance＋週増加assertで確認。全状態SHA6測定すべてbaseline/candidate一致、測定時点ごとのSHA変化を確認し、除外項目0。株価・注文・乱数・ゲーム経済・本編保存ロジックの変更なし。専用CI workflowは本番に含めない。E全ブラウザ・世界・戦略・scale最終検証に引き継ぐ。
