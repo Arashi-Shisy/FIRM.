@@ -1,3 +1,4 @@
+import { recordRetailMetric } from "./careerMetrics";
 import { recordAssignmentMilestone } from "./careerMilestones";
 import type { Game, Unit } from "./types";
 import { ownerOf } from "./portfolio";
@@ -114,6 +115,7 @@ export function recordPersonnelReviewWeek(
   for (const u of g.units) {
     if (!u.ids.length) continue;
     const observation = unitObservation(u, week);
+    if (u.role === 3) recordRetailMetric(g, u, week);
     for (const id of u.ids) record(id, observation);
   }
   // A manager's observed scope is a department outcome, not the
