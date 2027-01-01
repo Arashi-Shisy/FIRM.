@@ -1,0 +1,56 @@
+name: D2b2 isolated strategy diagnosis
+on:
+  push:
+    branches: [nagi-diagnose-career-d2b2]
+permissions:
+  contents: read
+jobs:
+  isolate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [aspiration, pay, leadership, combined]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f383d24a6ae28c3def317db036a190d9fdecb13
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Isolate changed decisions and trace real weekly operations
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          if [ "$VARIANT" != leadership ] && [ "$VARIANT" != combined ]; then
+            git show 96b4df19e896cbbfa268f2aacca3451f88e76bda:src/engine/executives.ts > src/engine/executives.ts
+            git show 96b4df19e896cbbfa268f2aacca3451f88e76bda:src/engine/npcOrganization.ts > src/engine/npcOrganization.ts
+          fi
+          if [ "$VARIANT" = leadership ]; then
+            git show 96b4df19e896cbbfa268f2aacca3451f88e76bda:src/engine/careers.ts > src/engine/careers.ts
+          fi
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('src/engine/careers.ts')
+          s=p.read_text()
+          v=os.environ['VARIANT']
+          if v=='aspiration':
+            a=s.index('  if (g.week > 0 && g.week % 13 === 0) {')
+            b=s.index('  // Rotate first choice',a)
+            s=s[:a]+s[b:]
+          if v=='pay':
+            s=s.replace('+\n        aspirationAdjustment(g, id, !!working, !!office, fit),',',')
+          p.write_text(s)
+          p=Path('tests/strategies.sim.js')
+          s=p.read_text().replace('    const backups = options','    if(bulk && !buy) console.log("SALE OPTIONS "+JSON.stringify(options.slice(0,5).map(o=>({company:o.company,capacity:o.capacity,price:o.price,staffing:o.staffing}))));\n    const backups = options')
+          s=s.replace('      quantity += sold;','''      if(bulk) console.log("WEEK TRACE "+JSON.stringify({market,week,weekWorld:g.week,sold,stock:end,units:g.units.map(u=>({role:u.role,status:u.status,ids:u.ids,task:u.role===2?u.task:undefined,trades:u.trades}))}));
+                quantity += sold;''')
+          p.write_text(s)
+          PY
+      - run: npm run test:strategies -- --mode=focused --companies=500 --seed=42 --market=18 --weeks=52 --verbose
+      - run: npm run test:strategies -- --mode=focused --companies=500 --seed=42 --market=128 --weeks=52 --verbose
