@@ -224,3 +224,78 @@
 .sectorIndexView .graph svg {
   max-height: clamp(100px, 35dvh, 250px);
 }
+
+/* Stock name and watch control remain a compact single row. */
+.stockNameActions {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--s) / 2);
+}
+.stockNameActions .watchStar,
+.watchStar {
+  min-width: 2em;
+  padding: calc(var(--s) / 2);
+  flex: 0 0 auto;
+}
+.capitalPortfolioSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s);
+  margin: 0;
+  padding: var(--s);
+  font-size: var(--label);
+}
+.capitalPortfolioSummary > span {
+  white-space: nowrap;
+}
+
+/* Keep the issuer visible at the end of a long comparison table. Scope
+   this to the two stock screener lists, not shared tables. */
+.capitalMarketData:has(> .capitalScreenerTabs) > .scroll th:first-child {
+  left: 0;
+  z-index: 3;
+  background: var(--head);
+  box-shadow: inset -1px 0 var(--line);
+}
+.capitalMarketData:has(> .capitalScreenerTabs)
+  > .scroll
+  td:first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--panel);
+  box-shadow: inset -1px 0 var(--line);
+}
+.stockNameActions {
+  display: flex;
+  max-width: 14rem;
+}
+.stockNameActions > button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+@media (max-width: 720px) {
+  .stockNameActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: clamp(6.75rem, 33vw, 9rem);
+    max-width: none;
+  }
+  .stockNameActions > button:first-child {
+    display: block;
+    margin: 0;
+    width: 100%;
+    padding: calc(var(--s) / 2);
+    line-height: 1.4;
+  }
+  /* The text label and watch action are the priority on a narrow table. */
+  .stockNameActions > button:first-child .crest {
+    display: none;
+  }
+  .stockNameActions .watchStar {
+    margin: 0;
+  }
+}

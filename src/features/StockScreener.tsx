@@ -66,25 +66,27 @@ export function quoteChange(g: Game, id: number) {
     : null;
 }
 
-export function screenerRows(g: Game) {
+export function screenerRows(g: Game, watchIds?: readonly number[]) {
   return (g.economy.exchange ?? []).flatMap((x, id) => {
-    if (!x.listed) return [];
+    if (watchIds ? !watchIds.includes(id) : !x.listed) return [];
     const active =
       indexPosition(g, id).listed && outstanding(x) > 0 && x.price > 0;
     const f = companyFinancialMetrics(x, g.week);
     const label = publicCompanyInfo(g, id);
     // The existing public forecast period is preserved, not annualized from private records.
-    const forecast = x.outlook?.consensus
-      .filter(
-        (s) =>
-          s.week <= g.week &&
-          s.forward.last - s.forward.first === 51 &&
-          s.forward.last >= g.week,
-      )
-      .reduce<(typeof x.outlook.consensus)[number] | undefined>(
-        (best, s) => (!best || s.week >= best.week ? s : best),
-        undefined,
-      );
+    const forecast = x.listed
+      ? x.outlook?.consensus
+          .filter(
+            (s) =>
+              s.week <= g.week &&
+              s.forward.last - s.forward.first === 51 &&
+              s.forward.last >= g.week,
+          )
+          .reduce<(typeof x.outlook.consensus)[number] | undefined>(
+            (best, s) => (!best || s.week >= best.week ? s : best),
+            undefined,
+          )
+      : undefined;
     const legacy = valuation(x, g.week);
     const cap = active ? asNumber(x.price * outstanding(x)) : null;
     const next = forecast?.forward.range.median;
@@ -96,6 +98,12 @@ export function screenerRows(g: Game) {
         name,
         label,
         active,
+        inactiveLabel:
+          x.listed ||
+          g.economy.firms[id]?.book.failed != null ||
+          g.economy.firms[id]?.business?.absorbed
+            ? "停止"
+            : "未上場",
         search: name + " " + label.search,
         price: active ? asNumber(yen(x)) : null,
         change: quoteChange(g, id),
@@ -165,12 +173,19 @@ const periodText = (p?: { first: number; last: number }) =>
 export function StockScreener({
   g,
   choose,
+  watch,
+  watchIds,
 }: {
   g: Game;
   choose: (id: number) => ReactNode;
+  watch?: (id: number) => ReactNode;
+  watchIds?: readonly number[];
 }) {
-  const [view, set] = useView("stockScreenerView", 0);
-  const rows = useMemo(() => screenerRows(g), [g]);
+  const [view, set] = useView(
+    watchIds ? "watchScreenerView" : "stockScreenerView",
+    0,
+  );
+  const rows = useMemo(() => screenerRows(g, watchIds), [g, watchIds]);
   const hidden = titles.filter((t) => !(groups[view] ?? groups[0]).includes(t));
   return (
     <>
@@ -188,10 +203,15 @@ export function StockScreener({
         ))}
       </div>
       <small className="capitalScreenerNote">
-        業界・業態は公表決算に基づく分類。未公表は不明。実績52週と市場予想52週は別の期間・指標です。
+        業界・業態は公表決算に基づく分類。未公表は不明、非上場は公開情報の暫定分類。実績52週と市場予想52週は別の期間・指標です。
       </small>
+      {watchIds && !rows.length && (
+        <small className="capitalScreenerNote">
+          ウォッチ銘柄がありません。上場銘柄の☆から登録できます。
+        </small>
+      )}
       <Directory
-        memoryKey="stocks"
+        memoryKey={watchIds ? "watchStocks" : "stocks"}
         data={rows}
         groupBy={(r) => r.label.industry}
         groupTitle="業界"
@@ -235,10 +255,16 @@ export function StockScreener({
           r.latest?.published,
         ]}
         row={(r) => [
-          choose(r.id),
-          r.label.industry,
+          <span className="stockNameActions">
+            {choose(r.id)}
+            {watch?.(r.id)}
+          </span>,
+          <span title={r.label.source}>
+            {r.label.industry}
+            {r.label.source === "暫定" ? "（暫定）" : ""}
+          </span>,
           r.label.business,
-          r.active ? sharePrice(r.x) : "停止",
+          r.active ? sharePrice(r.x) : r.inactiveLabel,
           <>
             {number(r.change, "%")}{" "}
             {r.change == null ? null : (
