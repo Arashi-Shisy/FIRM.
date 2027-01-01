@@ -111,6 +111,26 @@ export function migrateLegacyNeutral(g: Game) {
   }
 }
 
+/** Estimate direct familiarity from public career weeks. Missing legacy history remains unknown. */
+export function observedCareerFamiliarity(g: Game, id: number, role: Role) {
+  if (!specializes(role)) return undefined;
+  const p = g.economy.profiles[id];
+  const weeks = { ...p.productExperience?.[role] };
+  for (const row of p.priorCareer ?? []) {
+    if (row.role !== role || !row.category) continue;
+    weeks[row.category] = (weeks[row.category] ?? 0) + row.effectiveWeeks;
+  }
+  // Legacy absent history is uncertain; do not reject applicants as
+  // inexperienced solely because the save predates recording.
+  if (p.legacyCareer && !Object.keys(weeks).length) return undefined;
+  return Object.fromEntries(
+    Object.entries(weeks).map(([key, n]) => [
+      key,
+      100 * (1 - 0.98 ** Math.max(0, n)),
+    ]),
+  );
+}
+
 /** A hiring/placement fit estimate, derived from the observed career, not
  * latent sense/growth or an omniscient estimate of their learning speed.
  * The caller decides whether the role's base ability is assessed or estimated. */
@@ -122,21 +142,8 @@ export function observedProductAbility(
   base = g.people[id].skills[role],
 ): number {
   if (!categories.length || !specializes(role)) return base;
-  const p = g.economy.profiles[id];
-  const weeks = { ...p.productExperience?.[role] };
-  for (const row of p.priorCareer ?? []) {
-    if (row.role !== role || !row.category) continue;
-    weeks[row.category] = (weeks[row.category] ?? 0) + row.effectiveWeeks;
-  }
-  // Legacy absent history is uncertain; do not reject applicants as
-  // inexperienced solely because the save predates recording.
-  if (p.legacyCareer && !Object.keys(weeks).length) return base * 0.85;
-  const direct = Object.fromEntries(
-    Object.entries(weeks).map(([key, n]) => [
-      key,
-      100 * (1 - 0.98 ** Math.max(0, n)),
-    ]),
-  );
+  const direct = observedCareerFamiliarity(g, id, role);
+  if (!direct) return base * 0.85;
   return (
     categories.reduce(
       (sum, key) =>

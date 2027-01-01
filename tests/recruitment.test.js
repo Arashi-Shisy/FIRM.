@@ -166,3 +166,21 @@ test("新卒配分の端数・旧募集の復元・複数職種の未達", () =>
     ),
   );
 });
+
+test("中途採用は人数で終了せず、応募者を再採用できない。解除で募集を停止", () => {
+  let g = setup(0);
+  g.units[0].task.campaign.goal = 1;
+  advance(g);
+  const id = g.units[0].task.campaign.offers[0];
+  g = apply(g, { type: "hire", id, campaign: 0 });
+  assert.equal(g.units[0].task.campaign.result, undefined);
+  assert.equal(g.units[0].task.campaign.openEnded, true);
+  assert.throws(() => apply(g, { type: "hire", id, campaign: 0 }));
+  const r = restore(JSON.parse(JSON.stringify(g)));
+  assert.deepEqual(
+    r.units[0].task.campaign,
+    JSON.parse(JSON.stringify(g.units[0].task.campaign)),
+  );
+  const ended = apply(r, { type: "release", index: 0 });
+  assert.equal(ended.units[0].task, null);
+});

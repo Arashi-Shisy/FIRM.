@@ -872,6 +872,11 @@ try {
   await sel("method", 2);
   await p.getByText(/交渉期間は4週/).waitFor();
   await sel("method", 0);
+  assert.equal(await p.getByLabel("目標人数").count(), 0);
+  await p.getByLabel("経験品目").selectOption({ index: 1 });
+  await p.getByLabel("経験条件").selectOption("required");
+  await p.getByLabel("経験条件").selectOption("preferred");
+  await p.getByLabel("経験品目").selectOption("");
   await p.getByLabel("提示年収（万円）").fill("780");
   await click("割り当てる");
   await click("次週へ");
@@ -886,8 +891,10 @@ try {
   await click("採用する");
   await p
     .locator("dialog")
-    .getByText(/採用完了/)
+    .getByText(/採用 1名/)
     .waitFor();
+  await p.getByRole("button", { name: "募集を終了する" }).click();
+  await p.getByRole("button", { name: "解除する" }).click();
   assert.deepEqual(errors, []);
 } finally {
   await server.close();

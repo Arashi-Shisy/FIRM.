@@ -18,6 +18,13 @@ import {
   seeking,
   summary,
 } from "../engine/recruitment";
+import {
+  recruitmentCategories,
+  experienceLabels,
+  cvFamiliarity,
+  matchesExperience,
+  type ExperienceRequirement,
+} from "../engine/recruitmentCriteria";
 import { PersonLink } from "./Personnel";
 
 export function Recruitment({
@@ -39,6 +46,12 @@ export function Recruitment({
   const [job, setJob] = useState(
     target != null ? e.profiles[target].preference : (c?.job ?? 1),
   );
+  const [category, setCategory] = useState(c?.criteria?.category ?? "");
+  const [experience, setExperience] = useState<ExperienceRequirement>(
+    c?.criteria?.experience ?? "any",
+  );
+  const categories = recruitmentCategories(g, job as Role);
+  const selectedCategory = categories.includes(category) ? category : "";
   const [goal, setGoal] = useState(String(c?.goal ?? 1));
   const [shares, setShares] = useState(() =>
     (c?.shares ?? [30, 20, 25, 0, 10, 5, 10]).map(String),
@@ -71,8 +84,12 @@ export function Recruitment({
   const selected =
     chosen != null && candidates.includes(chosen) ? chosen : undefined;
   const applicants =
-    c?.offers.filter((i) => seeking(g, i) && minimum(g, i, c.job) <= c.pay) ??
-    [];
+    c?.offers.filter(
+      (i) =>
+        seeking(g, i) &&
+        minimum(g, i, c.job) <= c.pay &&
+        matchesExperience(g, i, c.job as Role, c.criteria),
+    ) ?? [];
   const close = () => open(null);
   return (
     <Modal
@@ -86,10 +103,17 @@ export function Recruitment({
           g,
           mode,
           job,
-          mode === 2 ? 1 : Number(f.get("goal")),
+          mode === 1 ? Number(f.get("goal")) : 1,
           pay,
           mode === 2 ? selected : undefined,
           mode === 1 ? weights : undefined,
+          mode === 0
+            ? {
+                category: selectedCategory || undefined,
+                experience: selectedCategory ? experience : "any",
+              }
+            : undefined,
+          mode === 0,
         );
         dispatch({ type: t ? "editTask" : "assign", index, task });
         close();
@@ -99,7 +123,7 @@ export function Recruitment({
         text={hiring(
           g,
           pay,
-          mode === 2 ? 1 : +goal,
+          mode === 1 ? +goal : 1,
           mode === 2 ? selected : undefined,
           job,
         )}
@@ -131,6 +155,22 @@ export function Recruitment({
           {c.mode === 0 && !c.result && (
             <>
               <h4>応募者 ・ {applicants.length}名</h4>
+              <p>
+                {c.criteria?.category ?? "経験品目：不問"} ・{" "}
+                {
+                  experienceLabels[
+                    ["any", "preferred", "required"].indexOf(
+                      c.criteria?.experience ?? "any",
+                    )
+                  ]
+                }
+              </p>
+              <button
+                type="button"
+                onClick={() => open({ kind: "release", index })}
+              >
+                募集を終了する
+              </button>
               {applicants.length === 0 && (
                 <p>
                   条件に合う応募者を探しています。他社への入社や希望条件の変更で応募を取り下げる場合があります。
@@ -178,6 +218,24 @@ export function Recruitment({
                         ]),
                       ].join("・") || "—",
                   },
+                  ...(c.criteria?.category
+                    ? [
+                        {
+                          label: "品目適性（経歴推定）",
+                          value: (i: number) => {
+                            const v = cvFamiliarity(
+                              g,
+                              i,
+                              c.job as Role,
+                              c.criteria!.category!,
+                            );
+                            return v == null
+                              ? "—"
+                              : Math.round(70 + 0.3 * v) + "%";
+                          },
+                        },
+                      ]
+                    : []),
                   {
                     label: "操作",
                     cell: (i) => (
@@ -240,7 +298,7 @@ export function Recruitment({
           </div>
           <small>
             {total !== 100 ? "合計が100%になるよう調整してください。" : ""}
-            目標人数の端数は自動調整。能力・志向・成長性を考慮して選考します。入社後の配属は自由です。
+            目標人数の端数は自動調整。能力の推定と志向を考慮して選考します。入社後の配属は自由です。
           </small>
         </section>
       ) : (
@@ -252,7 +310,7 @@ export function Recruitment({
           onChange={setJob}
         />
       )}
-      {mode !== 2 ? (
+      {mode === 1 ? (
         <label>
           目標人数
           <input
@@ -265,7 +323,7 @@ export function Recruitment({
             onChange={(e) => setGoal(e.target.value)}
           />
         </label>
-      ) : (
+      ) : mode === 2 ? (
         <>
           <h4>交渉相手</h4>
           <ChoiceTable
@@ -305,7 +363,45 @@ export function Recruitment({
             </p>
           )}
         </>
-      )}
+      ) : categories.length ? (
+        <>
+          <label>
+            経験品目
+            <select
+              value={selectedCategory}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                setExperience("any");
+              }}
+            >
+              <option value="">不問</option>
+              {categories.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          {selectedCategory && (
+            <label>
+              経験条件
+              <select
+                value={experience}
+                onChange={(e) =>
+                  setExperience(e.target.value as ExperienceRequirement)
+                }
+              >
+                {["any", "preferred", "required"].map((v, i) => (
+                  <option key={v} value={v}>
+                    {experienceLabels[i]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <small>
+            即戦力必須：直接・関連品目の公開職歴から推定した習熟度50以上。実能力を保証する条件ではありません。
+          </small>
+        </>
+      ) : null}
       <label>
         提示年収（万円）
         <input
@@ -331,7 +427,7 @@ export function Recruitment({
             "週。早く始めるほど他社との競争で有利です。"
           : mode === 2
             ? "交渉期間は4週。待遇、現職への満足度や忠誠心、企業の知名度や業績で成否が変わります。"
-            : "志向一致または職種能力65点以上の求職者を毎週探索・調査します。応募順は能力順とは限りません。"}
+            : "志向一致または職種能力65点以上の求職者を毎週探索・調査します。提示待遇と経験条件に合う候補が応募します。必要な人を採用し、募集終了するまで募集が続きます。"}
       </p>
     </Modal>
   );

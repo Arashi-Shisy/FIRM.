@@ -35,6 +35,7 @@ import {
 } from "./facilities";
 import { restoreExecutives } from "./executives";
 import { maxPerformance, restoreTechnology } from "./design";
+import { matchesExperience } from "./recruitmentCriteria";
 import { migratePlans, recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
 import { migrateLife, strategy, available, type Strategy } from "./lifecycle";
@@ -183,7 +184,17 @@ export function assign(g: Game, u: Unit, t: Task) {
     const { mode, job, goal, pay, target } = t.campaign;
     if (mode === 2 && (target == null || g.people[target]?.hired))
       throw Error("他社の人材を指名してください");
-    u.task = recruitment(g, mode, job, goal, pay, target, t.campaign.shares);
+    u.task = recruitment(
+      g,
+      mode,
+      job,
+      mode === 0 ? 1 : goal,
+      pay,
+      target,
+      t.campaign.shares,
+      t.campaign.criteria,
+      mode === 0,
+    );
   } else
     u.task = isTrade(t)
       ? {
@@ -364,14 +375,19 @@ function executeCommand(
         a.mode !== 0 ||
         a.result ||
         !a.offers.includes(c.id) ||
-        !seeking(draft, c.id)
+        !seeking(draft, c.id) ||
+        !matchesExperience(
+          draft,
+          c.id,
+          a.job as import("./types").Role,
+          a.criteria,
+        )
       )
         throw Error("応募状況が変わりました");
       const hired = c.id;
       a.hires.push(hired);
       a.offers = a.offers.filter((i) => i !== hired);
-      if (a.hires.length >= a.goal)
-        a.result = "採用完了 " + a.hires.length + "名";
+      a.openEnded = true;
       u.status = summary(a);
       c = { ...c, job: a.job, salary: a.pay };
     }
@@ -551,15 +567,20 @@ function applyLocal(state: Game, c: LocalCommand): Game {
           t.campaign.mode !== 0 ||
           t.campaign.result ||
           !t.campaign.offers.includes(c.id) ||
-          !seeking(g, c.id)
+          !seeking(g, c.id) ||
+          !matchesExperience(
+            g,
+            c.id,
+            t.campaign.job as import("./types").Role,
+            t.campaign.criteria,
+          )
         )
           throw Error("応募状況が変わりました");
         const a = structuredClone(t.campaign);
         offer = { ...c, job: a.job, salary: a.pay };
         a.hires.push(c.id);
         a.offers = a.offers.filter((i) => i !== c.id);
-        if (a.hires.length >= a.goal)
-          a.result = "採用完了 " + a.hires.length + "名";
+        a.openEnded = true;
         u.task = { ...t, campaign: a };
         u.status = summary(a);
       }
@@ -873,9 +894,9 @@ export function restore(value: unknown): Game {
   migratePublicityHistory(g.publicity);
   for (const f of g.economy.firms) migrateFacilityFees(f.book);
   migrateLife(g);
-  migratePlans(g.units);
+  migratePlans(g.units, true);
   for (const f of g.economy.firms)
-    if (f.business) migratePlans(f.business.units);
+    if (f.business) migratePlans(f.business.units, !!f.business.direct);
   restoreTechnology(g, g.items);
   for (const f of g.economy.firms)
     if (f.business && !f.business.technology)

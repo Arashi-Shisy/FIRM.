@@ -4,6 +4,13 @@ import {
   employeeRoleFit,
   viewerCompany,
 } from "./personnelKnowledge";
+import {
+  applicantQueueCapacity,
+  matchesExperience,
+  experiencePreference,
+  recruitmentCategories,
+  type RecruitmentCriteria,
+} from "./recruitmentCriteria";
 import { companyUnitCategories } from "./workSpecialization";
 import { seedPriorCareer } from "./careerExperience";
 import { openingsByLoss, vacant } from "./workforce";
@@ -20,7 +27,9 @@ export type Campaign = {
   job: number;
   shares?: number[];
   placements?: number[];
-  goal: number;
+  goal: number; // NPC internal staffing target or graduate target; not a manual mid-career quota.
+  openEnded?: boolean;
+  criteria?: RecruitmentCriteria;
   pay: number;
   target?: number;
   source?: number;
@@ -45,10 +54,11 @@ export function allocate(goal: number, weights: number[]) {
   for (const { j } of order.slice(0, left)) counts[j]++;
   return counts;
 }
-export function migratePlans(units: Unit[]) {
+export function migratePlans(units: Unit[], manual = false) {
   for (const u of units)
     for (const task of [u.task, u.vacancy]) {
       const c = task?.role === 4 ? task.campaign : undefined;
+      if (manual && c?.mode === 0 && !c.result) c.openEnded = true;
       if (c?.mode === 1 && c.shares?.length === 6) c.shares.push(0);
       if (c?.placements?.length === 6) c.placements.push(0);
       if (c?.mode === 1 && !c.shares) {
@@ -65,6 +75,8 @@ export function recruitment(
   pay: number,
   target?: number,
   shares: number[] = singleRole(job),
+  criteria?: RecruitmentCriteria,
+  openEnded = false,
 ): Extract<Task, { role: 4 }> {
   if (
     !methods[mode] ||
@@ -76,6 +88,17 @@ export function recruitment(
     pay > 100
   )
     throw Error("職種・人数・提示年収を確認してください");
+  if (
+    criteria != null &&
+    (mode !== 0 ||
+      !["any", "preferred", "required"].includes(criteria.experience) ||
+      (criteria.category != null &&
+        !recruitmentCategories(g, job as import("./types").Role).includes(
+          criteria.category,
+        )) ||
+      (criteria.experience !== "any" && !criteria.category))
+  )
+    throw Error("経験品目・経験条件を確認してください");
   if (shares.length === 6) shares = [...shares, 0];
   if (
     mode === 1 &&
@@ -107,6 +130,8 @@ export function recruitment(
         ? { shares: [...shares], placements: roles.map(() => 0) }
         : {}),
       goal: mode === 2 ? 1 : goal,
+      ...(mode === 0 && openEnded ? { openEnded: true } : {}),
+      ...(mode === 0 && criteria ? { criteria: { ...criteria } } : {}),
       pay,
       target,
       source: p?.employer ?? undefined,
@@ -136,8 +161,7 @@ export function summary(c: Campaign) {
         : c.weeks +
           "週・採用 " +
           c.hires.length +
-          "/" +
-          c.goal +
+          (c.mode === 0 && c.openEnded ? "" : "/" + c.goal) +
           "名" +
           (c.mode === 0 ? "・応募 " + c.offers.length + "名" : ""))) +
     "・累計 " +
@@ -194,25 +218,62 @@ function resolve(
     }
   } else {
     c.offers = c.offers.filter(
-      (i) => seeking(g, i) && c.pay >= minimum(g, i, c.job, id),
+      (i) =>
+        seeking(g, i) &&
+        c.pay >= minimum(g, i, c.job, id) &&
+        matchesExperience(g, i, c.job as import("./types").Role, c.criteria),
     );
-    const count = Math.min(20, c.goal * 2 + 2);
+    const count = c.openEnded
+      ? applicantQueueCapacity(c.ability)
+      : Math.min(20, c.goal * 2 + 2);
+    // A targeted manual job posting reaches the relevant CVs instead of blindly
+    // drawing from all 150 markets. Keep the weekly recruiter search budget.
+    const role = c.job as import("./types").Role;
+    const targetPool =
+      c.openEnded && c.criteria?.category && c.criteria.experience !== "any"
+        ? pool.filter((i) =>
+            c.criteria!.experience === "required"
+              ? matchesExperience(g, i, role, c.criteria)
+              : experiencePreference(g, i, role, c.criteria) > 0,
+          )
+        : undefined;
+    const searchPool =
+      c.criteria?.experience === "required" && targetPool ? targetPool : pool;
     for (
       let n = 0;
-      n < Math.min(pool.length, 6 + Math.floor(score / 4)) &&
+      n < Math.min(searchPool.length, 6 + Math.floor(score / 4)) &&
       c.offers.length < count;
       n++
     ) {
-      const i = pool[random(g, pool.length)],
+      const candidates =
+        c.criteria?.experience === "preferred" &&
+        targetPool?.length &&
+        n % 2 === 0
+          ? targetPool
+          : searchPool;
+      const i = candidates[random(g, candidates.length)],
         p = e.profiles[i];
       if (
         !seeking(g, i) ||
         c.offers.includes(i) ||
-        c.pay < minimum(g, i, c.job, id)
+        c.pay < minimum(g, i, c.job, id) ||
+        !matchesExperience(g, i, c.job as import("./types").Role, c.criteria)
       )
         continue;
       if (p.preference !== c.job && g.people[i].skills[c.job] < 65) continue;
-      if (random(g, 100) > score * 0.5 + 20 + 6 * (c.pay - e.wage)) continue;
+      if (
+        random(g, 100) >
+        score * 0.5 +
+          20 +
+          6 * (c.pay - e.wage) +
+          experiencePreference(
+            g,
+            i,
+            c.job as import("./types").Role,
+            c.criteria,
+          )
+      )
+        continue;
       c.offers.push(i);
     }
     const records =
@@ -721,6 +782,8 @@ export function recruitingRound(g: Game) {
       hr.ids = [];
       continue;
     }
+    const wanted =
+      shortage && mode === 0 ? companyUnitCategories(g, i, shortage) : [];
     hr.task = recruitment(
       g,
       mode,
@@ -729,6 +792,13 @@ export function recruitingRound(g: Game) {
       Math.min(100, pay),
       target,
       mode === 1 ? allocate(100, weights) : undefined,
+      mode === 0 &&
+        wanted.length === 1 &&
+        recruitmentCategories(g, job as import("./types").Role).includes(
+          wanted[0],
+        )
+        ? { category: wanted[0], experience: "preferred" }
+        : undefined,
     );
     const teams = units.filter((u) => department(u) && u.task).length;
     plan[4] = { units: teams, people: teams, gap: 0, graduates: 0 };
