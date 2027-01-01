@@ -34,6 +34,8 @@ function simulate(
   let quantity = 0,
     peak = 0;
   let fixedTargetCandidates = null;
+  let replacements = 0;
+  const lostWork = new Map();
   function stores(item) {
     for (let i = 0; i < lines; i++)
       team(3, { name: "店舗" + i, list: [item], rate: 125 });
@@ -169,6 +171,34 @@ function simulate(
     payback = null;
   for (let week = 1; week <= weeks && !g.book?.failed; week++) {
     context.week = week;
+    // Standard-world viability permits responding to actual attrition only.
+    // The original team count, wage ceiling, facilities, contracts and
+    // trading plan stay fixed. Small-world fixed control cases are unchanged.
+    if (bulk) for (const [index, u] of g.units.entries()) {
+      const task = u.vacancy ?? lostWork.get(index);
+      if (u.ids.length || !task) continue;
+      const role = u.role;
+      const category = productCategory(g.items[task.item ?? task.list?.[0]]);
+      const company = viewerCompany(g), hr = recruiterAbility(g, company);
+      const candidates = g.people.flatMap((person, id) =>
+        seeking(g, id) && person.salary <= 14 && minimum(g, id, role) <= 14 ? [id] : []);
+      candidates.sort((a, b) =>
+        applicantProductFit(g, company, b, role, [category], hr) -
+        applicantProductFit(g, company, a, role, [category], hr));
+      const id = candidates[0];
+      if (id == null) continue;
+      const count = g.people.filter(p => p.hired).length;
+      const plants = g.book.balance[A.Plant];
+      g = apply(g, { type: "hire", id, job: role, salary: 14 });
+      g = apply(g, { type: "person", id, action: "異動", value: index });
+      if (!g.units[index].task && lostWork.has(index))
+        g = apply(g, { type: "assign", index, task });
+      assert.equal(g.people.filter(p => p.hired).length, count + 1);
+      assert.equal(g.units[index].ids.length, 1);
+      assert.equal(g.book.balance[A.Plant], plants);
+      lostWork.delete(index);
+      replacements++;
+    }
     if (g.units[0].task?.done) {
       const item = g.items.length - 1;
       g = apply(g, { type: "release", index: 0 });
@@ -197,7 +227,17 @@ function simulate(
     }
     invested += g.book?.delta[A.Plant] ?? 0;
     low = Math.min(low, g.cash);
+    const operating = bulk
+      ? g.units.flatMap((u, index) =>
+          u.ids.length && u.task && (u.role === 1 || u.role === 3)
+            ? [[index, structuredClone(u.task)]]
+            : [])
+      : [];
     advance(g);
+    // Production/retail tasks reset on their last employee's departure.
+    // Save only the prior real assignment, never create new capacity.
+    for (const [index, task] of operating)
+      if (!g.units[index].ids.length) lostWork.set(index, task);
     const b = g.book.balance;
     inventorySum += b[A.Inventory];
     weeksRun++;
@@ -238,7 +278,7 @@ function simulate(
   const due = deals.reduce((n, d) => n + d.due, 0),
     done = deals.reduce((n, d) => n + d.delivered, 0);
   return {
-    ...(bulk ? { fixedTargetCandidates } : {}),
+    ...(bulk ? { fixedTargetCandidates, replacements } : {}),
     contracts: deals
       .filter((d) => d.seller === g.controlledId)
       .map((d) => ({ count: d.count, delivered: d.delivered, due: d.due })),

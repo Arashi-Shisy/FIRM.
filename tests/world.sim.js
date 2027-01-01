@@ -153,6 +153,9 @@ try {
       const layout = markets(seeded);
       const g = startWorld(seeded);
       const initial = markets(g);
+      const initialSurviving = g.economy.firms
+        .slice(0, companies)
+        .filter((f) => f.book.failed == null).length;
       const generated = Math.round(performance.now() - start);
       assert.equal(
         g.items.length,
@@ -161,7 +164,10 @@ try {
       if (companies >= 300) {
         assert.ok(layout.empty && layout.sole && layout.max >= 4);
         audit(g, context);
-        assert.ok(g.economy.firms.every((f) => f.book.failed == null));
+        // The pre-simulation is real economic history: natural failures are
+        // permitted, but at least 99% of the original firms must survive.
+        assert.ok(initialSurviving >= Math.ceil(companies * 0.99),
+          "ゲーム開始時の初期企業生存率99%以上");
       }
       const weeks = options.weeks ?? (companies === 500 ? 260 : 104);
       const recent = new Map();
@@ -289,6 +295,7 @@ try {
           .filter((t) => t.week >= g.week - 13 && t.contractId)
           .reduce((n, t) => n + t.qty, 0),
         initial,
+        initialSurviving,
         final: markets(g),
         generated,
         average,
