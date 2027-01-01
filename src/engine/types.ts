@@ -37,6 +37,8 @@ export type Task = { label: string; item?: number } & (
       // Progress-weighted effective design ability (legacy values are bounded on forecast).
       abilityWork?: number;
       project?: import("./design").Work;
+      // Stable, entity-local management accounting project; never used in development math.
+      profitProject?: { owner: string; id: number };
       investment?: number;
       goal?: number;
       focus?: number;
@@ -138,6 +140,7 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  productProfit?: import("./productProfitCapture").ProductProfitState;
   orgWeek?: import("./orgManagement").OrgWeek;
   technology?: import("./design").Technology;
   publicity?: import("./publicity").Publicity;

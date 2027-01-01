@@ -16,6 +16,7 @@ import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
 import { publicize } from "./publicity";
 import { forecast, throughput, stage, learn } from "./design";
+import { recordProjectResearch, finishProfitProject } from "./productProfitCapture";
 import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
 import { capacity, materials, inputIds, inputQty } from "./catalog";
@@ -45,6 +46,7 @@ function develop(
   if (p.own && spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1))
     return "改良限界・後継開発を検討";
   if (!pay(g, spec.fee, A.Research)) return "開発費不足";
+  recordProjectResearch(g, t, spec.fee);
   if (t.started == null && !t.progress) {
     t.started = g.week;
     if (p.own) note((p.life ??= start(g.week)), g.week, "改良開始", ids);
@@ -141,6 +143,7 @@ function develop(
       ad: 0,
     });
   }
+  finishProfitProject(g, t, p.own ? t.item : g.items.length - 1);
   t.done = true;
   return t.prepareLaunch && !p.own ? "開発完了・発売準備中" : "開発完了";
 }

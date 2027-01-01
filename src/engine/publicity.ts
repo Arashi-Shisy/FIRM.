@@ -1,3 +1,4 @@
+import { recordProductAdvertisement } from "./productProfitCapture";
 import { recordCareerFact } from "./careerMilestones";
 import { observeOrgOperation } from "./orgManagement";
 import { A, earnings, playerPost } from "./accounting";
@@ -160,6 +161,7 @@ export function publicize(g: Game, t: Media, ability: number, competition = 0) {
     message = (x ? "製品認知度 " : "企業知名度 ") + Math.round(next);
   }
   playerPost(g, A.Ads, A.Cash, fee);
+  if (t.mode === 0) recordProductAdvertisement(g, t.item, fee);
   t.spent = (t.spent ?? 0) + fee;
   t.elapsed = (t.elapsed ?? 0) + 1;
   t.lastRun = g.week;

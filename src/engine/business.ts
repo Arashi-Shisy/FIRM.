@@ -1,4 +1,5 @@
 import { recordProductionMetric } from "./careerMetrics";
+import { beginProductProfitWeek, recordProfitMaintenance, finishProductProfitWeek } from "./productProfitCapture";
 import {
   recordReviewExecution,
   recordReviewTrade,
@@ -88,6 +89,7 @@ import { materialFlows, clearMarkets, negotiate, receive } from "./exchange";
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
 export interface Business {
+  productProfit?: Game["productProfit"];
   orgWeek?: OrgWeek;
   sizeReview?: SizeReview;
   direct?: boolean;
@@ -532,6 +534,7 @@ export function firmState(
     items,
     units: b.units,
     orgWeek: b.orgWeek,
+    productProfit: b.productProfit,
     book: f.book,
     technology: b.technology,
     publicity: b.publicity,
@@ -1166,6 +1169,8 @@ export function operate(g: Game, week: number, beforeFounding = false) {
         );
     }
     beginOrgWeek(a, week, c.employees);
+    if (week > 0 && !beforeFounding && (a === g || c.controller === "human"))
+      beginProductProfitWeek(a, week, c.employees, a === g ? "home" : `firm:${c.id}`);
     playerPost(
       a,
       A.Wages,
@@ -1211,8 +1216,10 @@ export function operate(g: Game, week: number, beforeFounding = false) {
         )
           priority.add(u);
     }
-    if (schedule.maintenance)
+    if (schedule.maintenance) {
       playerPost(a, A.Admin, A.Cash, schedule.maintenance);
+      recordProfitMaintenance(a, schedule.maintenance);
+    }
     for (const x of a.items)
       if (a === g || x.own || x.qty || x.weekly)
         x.weekly = { sold: 0, revenue: 0 };
@@ -1414,6 +1421,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     const result = closeBook(b, week, a === g ? PLAYER_BOOK_WEEKS : undefined);
     a.cash = b.balance[A.Cash];
     finishOrgWeek(a, b.weeks.at(-1)!, week);
+    finishProductProfitWeek(a, b.weeks.at(-1)!, week);
     if (week > 0) recordPersonnelReviewWeek(a, c.id, week);
 
     results(a, result.sales, b.weeks.at(-1)![A.Ads], a === g);
@@ -1438,6 +1446,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     if (a.people !== g.people)
       business.known = a.people.flatMap((p, i) => (p.known ? [i] : []));
     if (a.orgWeek) business.orgWeek = a.orgWeek;
+    if (a.productProfit) business.productProfit = a.productProfit;
     business.technology = a.technology;
     business.publicity = a.publicity;
     business.brand = a.brand;
