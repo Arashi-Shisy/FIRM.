@@ -1,3 +1,4 @@
+import { recordCareerFact } from "./careerMilestones";
 import { observeOrgOperation } from "./orgManagement";
 import { A, earnings, playerPost } from "./accounting";
 import { skill } from "./catalog";
@@ -284,6 +285,19 @@ export function results(g: Game, sales: number, ads: number, player: boolean) {
     if (t?.role !== 5 || t.lastRun !== g.week) continue;
     const x = t.mode === 0 ? g.items[t.item] : undefined;
     t.sales = (t.sales ?? 0) + (x ? (x.weekly?.revenue ?? 0) : sales);
+    const ending = x ? awareness(x) : Math.round(pr.fame);
+    if (
+      t.mode !== 2 &&
+      finished(t) &&
+      t.initial != null &&
+      ending - t.initial >= 5
+    )
+      recordCareerFact(
+        g,
+        u.ids,
+        g.name,
+        `${x ? x.name + "認知度" : "企業知名度"} ${t.initial}→${ending}（広報終了時担当・期間中の成果）`,
+      );
     if (player && t.mode !== 2) {
       const history = (pr.campaigns ??= []);
       const row = {

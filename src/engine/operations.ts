@@ -1,3 +1,4 @@
+import { recordCareerFact } from "./careerMilestones";
 import { productionCoefficient } from "./productionCoefficients";
 import {
   ensureOwnBatches,
@@ -103,7 +104,15 @@ function develop(
     if (t.prepareLaunch) {
       life.launch = { completed: g.week };
       note(life, g.week, "発売準備開始");
-    } else note(life, g.week, "発売");
+    } else {
+      note(life, g.week, "発売", t.contributors);
+      recordCareerFact(
+        g,
+        t.contributors,
+        g.name,
+        `「${t.name ?? p.name}」発売（開発参加者）`,
+      );
+    }
     life.effort = t.effort ?? 1;
     life.focus = t.focus ?? 0;
     if (t.predecessor != null) {

@@ -1,3 +1,4 @@
+import { recordCareerFact } from "./careerMilestones";
 import type { Game, Item, Task } from "./types";
 import type { Product } from "./exchange";
 import type { Company } from "./business";
@@ -214,7 +215,17 @@ export function strategy(
     } else {
       p.launched = g.week;
       delete l.launch!.scheduled;
-      note(l, g.week, "発売");
+      const contributors =
+        l.events.find((event) => event.text === "開発完了")?.people ?? [];
+      note(l, g.week, "発売", contributors);
+      recordCareerFact(
+        g,
+        contributors,
+        g.name,
+        `「${p.name}」発売（開発参加者）`,
+        g.week,
+        true,
+      );
       if (l.predecessor != null) {
         const prior = g.items[l.predecessor];
         if (prior?.own) {

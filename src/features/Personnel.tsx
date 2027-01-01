@@ -1,3 +1,4 @@
+import { isCareerAchievement } from "../engine/careerMilestones";
 import {
   aspirationLabel,
   managementHistoryWeeks,
@@ -975,11 +976,24 @@ function Profile({ id, close }: { id: number; close: () => void }) {
             />
           </details>
           <details open>
-            <summary>経歴・功績</summary>
+            <summary>業務の節目・功績</summary>
+            <Directory
+              limit={8}
+              titles="実績・担当"
+              data={a.career.filter(isCareerAchievement).slice().reverse()}
+              search={(s) => s}
+              row={(s) => [s.replace("［功績］", "")]}
+            />
+          </details>
+          <details open>
+            <summary>経歴</summary>
             <Directory
               limit={10}
               titles="経歴"
-              data={a.career.slice().reverse()}
+              data={a.career
+                .filter((s) => !isCareerAchievement(s))
+                .slice()
+                .reverse()}
               search={(s) => s}
               row={(s) => [s]}
             />

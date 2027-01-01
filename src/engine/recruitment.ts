@@ -1,3 +1,4 @@
+import { recordRecruitmentMilestone } from "./careerMilestones";
 import {
   applicantAssessment,
   applicantProductFit,
@@ -214,6 +215,12 @@ function resolve(
         moved.add(i);
         c.hires.push(i);
         c.result = g.people[i].name + " 入社";
+        recordRecruitmentMilestone(
+          g,
+          u,
+          c,
+          id == null ? g.name : g.companies[id].name,
+        );
       } else c.result = g.people[i].name + " 辞退";
     }
   } else {
@@ -310,8 +317,10 @@ function resolve(
       join(g, i, c.pay, c.job, id);
       c.hires.push(i);
       c.offers.shift();
-      if (c.hires.length >= c.goal)
+      if (c.hires.length >= c.goal) {
         c.result = "採用完了 " + c.hires.length + "名";
+        recordRecruitmentMilestone(g, u, c, g.companies[id].name);
+      }
     }
   }
   u.status = summary(c);
@@ -414,8 +423,14 @@ function intake(g: Game, bids: Bid[], employed: number) {
   for (let i = g.people.length - total; i < g.people.length; i++) {
     rollPotential(g, i);
   }
-  for (const { c, u } of bids) {
+  for (const { c, u, id } of bids) {
     c.result = "新卒入社 " + c.hires.length + "/" + c.goal + "名";
+    recordRecruitmentMilestone(
+      g,
+      u,
+      c,
+      id == null ? g.name : g.companies[id].name,
+    );
     u.status = summary(c);
   }
 }

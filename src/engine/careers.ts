@@ -1,3 +1,4 @@
+import { recordManagementScale } from "./careerMilestones";
 import { changeSalary, reviewNpcPay } from "./salaryReview";
 import { aspirationAdjustment } from "./careerAspiration";
 import { companyUnitCategories } from "./workSpecialization";
@@ -40,8 +41,12 @@ export function recordAssignments(g: Game, company: number) {
     ) {
       last.to = g.week;
       last.active += Number(working);
-      if (size != null) last.size = Math.max(last.size ?? 0, size);
-    } else
+      if (size != null) {
+        recordManagementScale(g, id, g.name, place, last.size ?? 0, size);
+        last.size = Math.max(last.size ?? 0, size);
+      }
+    } else {
+      if (size != null) recordManagementScale(g, id, g.name, place, 0, size);
       rows.push({
         from: g.week,
         to: g.week,
@@ -51,6 +56,7 @@ export function recordAssignments(g: Game, company: number) {
         active: Number(working),
         ...(size != null ? { size } : {}),
       });
+    }
   }
   const ceo = g.economy.firms[company]?.ceo.person;
   if (ceo != null && g.economy.profiles[ceo]?.executive === company)

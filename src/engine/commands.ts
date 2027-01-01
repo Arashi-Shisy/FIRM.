@@ -1,3 +1,4 @@
+import { recordRecruitmentMilestone } from "./careerMilestones";
 import { migrateLegacyNeutral } from "./workSpecialization";
 import { migrateCareerExperience } from "./careerExperience";
 import { validateSelection, selectionKey } from "./productTrade";
@@ -408,6 +409,17 @@ function executeCommand(
       c.job ?? draft.economy.profiles[c.id].preference,
       id,
     );
+    if (c.campaign != null) {
+      const u = draft.economy.firms[id].business!.units[c.campaign];
+      if (u.task?.role === 4 && u.task.campaign)
+        recordRecruitmentMilestone(
+          draft,
+          u,
+          u.task.campaign,
+          draft.companies[id].name,
+          true,
+        );
+    }
     return draft;
   }
   const view = firmState(state, id);
@@ -612,6 +624,11 @@ function applyLocal(state: Game, c: LocalCommand): Game {
         offer.salary ?? g.people[c.id].salary,
         offer.job ?? g.economy.profiles[c.id].preference,
       );
+      if (c.campaign != null) {
+        const u = g.units[c.campaign];
+        if (u.task?.role === 4 && u.task.campaign)
+          recordRecruitmentMilestone(g, u, u.task.campaign, g.name, true);
+      }
       break;
     }
     case "invest": {

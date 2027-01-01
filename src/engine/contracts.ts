@@ -1,3 +1,4 @@
+import { recordCareerFact } from "./careerMilestones";
 import { recordReviewTrade } from "./personnelReviewEvidence";
 import {
   chooseSellerItem,
@@ -1126,6 +1127,25 @@ export function contractRound(g: Game, all: Company[], week: number) {
         "契約履行 " + done + " / " + d.count + "個 " + (d.reason ?? "");
     if (week === d.end) {
       d.status = "expired";
+      if (done > 0 && d.term >= 13 && d.due > 0 && d.delivered >= d.due * 0.9) {
+        const label = `${g.items[d.item].name} ${d.term}週継続契約満了、累計納入${d.delivered}/${d.due}個（満了時の担当チーム）`;
+        if (desk)
+          recordCareerFact(
+            g,
+            desk.unit.ids,
+            all[d.owner].state.name,
+            label,
+            week,
+          );
+        if (remote)
+          recordCareerFact(
+            g,
+            remote.unit.ids,
+            all[other(d)].state.name,
+            label,
+            week,
+          );
+      }
       if (d.seller === g.companies.length && x?.life)
         note(
           x.life,

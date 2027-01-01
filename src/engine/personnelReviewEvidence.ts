@@ -1,3 +1,4 @@
+import { recordAssignmentMilestone } from "./careerMilestones";
 import type { Game, Unit } from "./types";
 import { ownerOf } from "./portfolio";
 import {
@@ -108,6 +109,7 @@ export function recordPersonnelReviewWeek(
     seen.add(id);
     const p = g.economy.profiles[id];
     p.reviews = appendReview(p.reviews, company, week, outcome);
+    recordAssignmentMilestone(g, company, id, week, outcome);
   };
   for (const u of g.units) {
     if (!u.ids.length) continue;
