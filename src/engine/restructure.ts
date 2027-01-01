@@ -1,3 +1,4 @@
+import { reweightSectorIndex } from "./sectorIndex";
 import { markNoncashReorganization } from "./equipmentCash";
 import { remapProductProfitAfterReorganization } from "./productProfitCapture";
 import { remapSelection, remapStoreSelections } from "./productSelection";
@@ -596,4 +597,5 @@ function absorbLedger(g: Game, src: number, dst: number) {
   b.internalDebt = 0;
   refresh(g, src);
   reweightStockIndex(g, src, before);
+  reweightSectorIndex(g, src, before);
 }

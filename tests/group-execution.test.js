@@ -1,3 +1,5 @@
+import { recordSectorIndex } from "../src/engine/sectorIndex.ts";
+import { indexPosition } from "../src/engine/stockIndex.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -268,7 +270,39 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
     name: "",
     mode: "autonomous",
   };
+  // Actual absorption of a fully held listed company removes its sector cap neutrally.
+  const x = g.economy.exchange[20];
+  x.listed = true;
+  const sectorRecord = [
+    {
+      first: 1,
+      last: 13,
+      published: 13,
+      sales: 100,
+      lines: [{ category: "A", field: "家電", wholesaleOwn: 100 }],
+    },
+  ];
+  x.publicSegments = sectorRecord;
+  for (const y of g.economy.exchange
+    .filter((y, i) => i !== 20 && y.listed)
+    .slice(0, 3))
+    y.publicSegments = sectorRecord;
+  g.week = 14;
+  delete g.economy.sectorIndex;
+  recordSectorIndex(g, 13);
+  const level = (s) =>
+    Object.entries(s.economy.sectorIndex.adopted)
+      .filter(([, v]) => v === "家電")
+      .reduce((n, [k]) => {
+        const p = indexPosition(
+          s,
+          k === "home" ? s.companies.length : Number(k.slice(5)),
+        );
+        return n + (p.listed ? p.qty * p.price : 0);
+      }, 0) / s.economy.sectorIndex.sectors.家電.divisor;
+  const beforeSector = level(g);
   g = act(g, "reorganize", { draft: absorb });
+  assert.ok(Math.abs(level(g) - beforeSector) < 1e-9);
   check(g);
   assert.equal(g.units.length, 0);
   assert.ok(g.people[1].hired);

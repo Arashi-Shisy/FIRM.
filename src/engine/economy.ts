@@ -1,3 +1,4 @@
+import { recordSectorIndex, type SectorIndex } from "./sectorIndex";
 import { directoryObservation, observationValue } from "./personnelKnowledge";
 import { initializeCareerExperience } from "./careerExperience";
 import { isStandardWorld } from "./generation";
@@ -49,6 +50,7 @@ export interface Economy {
   sequence?: number;
   exchange?: Stock[];
   stockIndex?: StockIndex;
+  sectorIndex?: SectorIndex;
   capitalSeed?: number;
   auction?: { week: number; fills: number };
   announcement?: { clarity?: number; message: string; impact: number };
@@ -338,7 +340,10 @@ export function markets(
     revoke(g);
   }
   matchStocks(g, week);
-  if (observeIndex && week > 0) recordStockIndex(g, week);
+  if (observeIndex && week > 0) {
+    recordStockIndex(g, week);
+    recordSectorIndex(g, week);
+  }
   // Keep the legacy macro calendar stride fixed regardless of market size.
   for (let i = 0; i < 3; i++) random(g, 6);
   e.demand = clamp(e.demand + random(g, 9) - 4, 75, 130);

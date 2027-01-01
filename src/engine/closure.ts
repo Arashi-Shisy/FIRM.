@@ -1,3 +1,4 @@
+import { reweightSectorIndex } from "./sectorIndex";
 import {
   A,
   closeBook,
@@ -113,6 +114,7 @@ export function closeVoluntarily(g: Game, id: number) {
   });
   refresh(g, id);
   reweightStockIndex(g, id, before);
+  reweightSectorIndex(g, id, before);
   invalidateIndex(g);
   return true;
 }

@@ -1,3 +1,4 @@
+import { reweightSectorIndex } from "./sectorIndex";
 import type { PublicFinancial } from "./companyFinancials";
 import type { PublicSegments } from "./companySegments";
 import type { StockOutlook, FinancialResult } from "./stockOutlook";
@@ -681,13 +682,11 @@ function dealing(g: Game, id: number, c: StockCommand) {
       break;
     }
   }
-  if (c.type !== "dividend")
-    reweightStockIndex(
-      g,
-      id,
-      indexBefore,
-      c.type === "split" || c.type === "merge",
-    );
+  if (c.type !== "dividend") {
+    const split = c.type === "split" || c.type === "merge";
+    reweightStockIndex(g, id, indexBefore, split);
+    reweightSectorIndex(g, id, indexBefore, split);
+  }
   sync(g, id);
 }
 function capacity(
@@ -807,6 +806,7 @@ export function stockOrder(state: Game, c: StockCommand) {
     x.funds = e.investors.map((i) => i.shares);
     x.issued = x.founder + total(x.funds);
     reweightStockIndex(g, id, before);
+    reweightSectorIndex(g, id, before);
   }
   dealing(g, id, c);
   e.investors.forEach((v, i) => (v.shares = e.exchange!.at(-1)!.funds[i]));

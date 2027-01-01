@@ -1,3 +1,5 @@
+import { recordSectorIndex } from "../src/engine/sectorIndex.ts";
+import { indexPosition } from "../src/engine/stockIndex.ts";
 import { internalDeal } from "../src/engine/contracts.ts";
 import { materials } from "../src/engine/catalog.ts";
 import { redeploy } from "../src/engine/workforce.ts";
@@ -145,7 +147,36 @@ test("存続契約・返済不能・操作対象は清算しない。債務を�
       !g.people[i].hired,
   );
   join(g, person, 30, 1, id);
+  // A listed closing company belongs to the previous public sector only.
+  const sectorRecord = [
+    {
+      first: 52,
+      last: 64,
+      published: 64,
+      sales: 100,
+      lines: [{ category: "A", field: "家電", wholesaleOwn: 100 }],
+    },
+  ];
+  x.listed = true;
+  x.publicSegments = sectorRecord;
+  for (const y of g.economy.exchange
+    .filter((y, i) => i !== id && y.listed)
+    .slice(0, 3))
+    y.publicSegments = sectorRecord;
+  recordSectorIndex(g, 64);
+  assert.equal(g.economy.sectorIndex.adopted["firm:20"], "家電");
+  const cap = () =>
+    Object.entries(g.economy.sectorIndex.adopted)
+      .filter(([, s]) => s === "家電")
+      .reduce((n, [k]) => {
+        const i = k === "home" ? g.companies.length : Number(k.slice(5)),
+          p = indexPosition(g, i);
+        return n + (p.listed ? p.qty * p.price : 0);
+      }, 0);
+  const level = () => cap() / g.economy.sectorIndex.sectors.家電.divisor;
+  const beforeSector = level();
   assert.ok(closeVoluntarily(g, id));
+  assert.ok(Math.abs(level() - beforeSector) < 1e-9);
   assert.equal(fund.budget - cash, 192);
   advance(g);
   assert.ok(b.closed);
