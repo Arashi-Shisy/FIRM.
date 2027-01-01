@@ -279,6 +279,23 @@
 }
 @media (max-width: 720px) {
   .stockNameActions {
-    max-width: clamp(6rem, 32vw, 10rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: clamp(6.75rem, 33vw, 9rem);
+    max-width: none;
+  }
+  .stockNameActions > button:first-child {
+    display: block;
+    margin: 0;
+    width: 100%;
+    padding: calc(var(--s) / 2);
+    line-height: 1.4;
+  }
+  /* The text label and watch action are the priority on a narrow table. */
+  .stockNameActions > button:first-child .crest {
+    display: none;
+  }
+  .stockNameActions .watchStar {
+    margin: 0;
   }
 }

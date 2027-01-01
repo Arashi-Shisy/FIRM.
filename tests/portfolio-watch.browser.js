@@ -186,11 +186,17 @@ try {
       hostWidth: host.width,
       scroll: el.scrollLeft,
       wrap: getComputedStyle(td.querySelector("button")).whiteSpace,
+      nameWidth: td.querySelector("button").getBoundingClientRect().width,
+      rowHeight: td.getBoundingClientRect().height,
     };
   });
   assert.ok(sticky.scroll > 0 && sticky.offset <= 2, JSON.stringify(sticky));
   assert.ok(sticky.width <= sticky.hostWidth * 0.48, JSON.stringify(sticky));
   assert.equal(sticky.wrap, "normal");
+  assert.ok(
+    sticky.nameWidth >= 64 && sticky.rowHeight <= 132,
+    "長名が1文字ずつ縦に伸びない: " + JSON.stringify(sticky),
+  );
   assert.equal(
     await p.evaluate(() => document.documentElement.scrollWidth),
     390,
