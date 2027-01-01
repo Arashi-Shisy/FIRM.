@@ -1,0 +1,21 @@
+name: Scale streaming fixture verification
+on:
+  push:
+    branches: [nagi-verify-scale-stream]
+permissions:
+  contents: read
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e1a6d532ed86d2b91bc4361aa6a9088e751dac68
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:scale
