@@ -26,7 +26,7 @@ const shortcuts: Record<Destination, [number, Record<string, unknown>]> = {
   bank: [5, { pane: 1, bankTab: 0 }],
   hire: [1, { peopleView: 1, peopleTab: 0 }],
   free: [1, { peopleView: 0, free: true }],
-  products: [3, { range: 1 }],
+  products: [3, { range: 1, productView: 0 }],
   productMarket: [4, { pane: 0, marketScope: "all" }],
   market: [8, { pane: 0, marketTab: 0 }],
   capital: [8, { pane: 1 }],

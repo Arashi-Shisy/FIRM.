@@ -14,6 +14,7 @@ import { sharePrice } from "../engine/stocks";
 import { Office } from "./Office";
 import { Units } from "./Units";
 import { ProductDetails } from "./ProductDetails";
+import { ProductProfitPortfolio } from "./ProductProfit";
 import { Overview, important } from "./Overview";
 import { Delta, ProductIcon, Mix, Crest } from "../components/Visual";
 import { carrying, cashPlan } from "../engine/accounting";
@@ -62,6 +63,7 @@ export function Screens({ page }: { page: number }) {
   const { g, open, go } = useGame();
   const [detail, show] = useState<number>();
   const [range, scope] = useView("range", 0);
+  const [productView, setProductView] = useView("productView", 0);
   const selected = detail == null ? undefined : g.items[detail];
   const [pane, switchPane] = useView("pane", 0);
   const [partnerItem, setPartnerItem] = useView("partnerItem", 0);
@@ -242,20 +244,142 @@ export function Screens({ page }: { page: number }) {
     case 3:
       return (
         <Panel title="製品・在庫">
-          <Portfolio show={show} />
-          <Mix
-            parts={["素材", "部品", "自社製品", "仕入製品"].map((label, i) => [
-              label + "（個）",
-              g.items.reduce(
-                (n, p) =>
-                  n +
-                  ((p.component ? 1 : p.mat ? 0 : p.own ? 2 : 3) === i
-                    ? (p.qty ?? 0)
-                    : 0),
-                0,
-              ),
-            ])}
-          />
+          <div className="tabs workspaceTabs">
+            {["製品・在庫一覧", "製品別採算"].map((label, i) => (
+              <button
+                key={label}
+                type="button"
+                className={productView === i ? "on" : ""}
+                onClick={() => setProductView(i)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {productView === 1 ? (
+            <ProductProfitPortfolio show={show} />
+          ) : (
+            <>
+              <Portfolio show={show} />
+              <Mix
+                parts={["素材", "部品", "自社製品", "仕入製品"].map(
+                  (label, i) => [
+                    label + "（個）",
+                    g.items.reduce(
+                      (n, p) =>
+                        n +
+                        ((p.component ? 1 : p.mat ? 0 : p.own ? 2 : 3) === i
+                          ? (p.qty ?? 0)
+                          : 0),
+                      0,
+                    ),
+                  ],
+                )}
+              />
+              <div className="tabs">
+                {["全品目", "自社製品", "生産終了・在庫販売", "販売終了"].map(
+                  (label, i) => (
+                    <button
+                      key={label}
+                      className={range === i ? "on" : ""}
+                      onClick={() => scope(i)}
+                    >
+                      {label}
+                    </button>
+                  ),
+                )}
+              </div>
+              <Directory
+                key={range}
+                memoryKey={"products" + range}
+                include={(p) =>
+                  range === 0 ||
+                  (!!p.own &&
+                    (range === 1 ||
+                      (range === 2
+                        ? p.life?.productionEnd != null &&
+                          p.life.salesEnd == null
+                        : p.life?.salesEnd != null)))
+                }
+                data={g.items}
+                own={range === 0 ? ownItem : undefined}
+                ownLabel="自社取扱のみ"
+                groupBy={field}
+                search={(p) => p.name + " " + (p.category ?? "")}
+                order={{
+                  発売順: (p) => p.launched ?? -Infinity,
+                  累計販売順: (p) => p.life?.total[2] ?? -Infinity,
+                  在庫順: (p) => p.qty ?? 0,
+                  品質順: (p) => p.q,
+                }}
+                values={(p) => [
+                  p.name,
+                  p.component
+                    ? "部品"
+                    : p.mat
+                      ? "素材"
+                      : p.own
+                        ? p.category
+                        : "他社製品",
+                  p.qty ?? 0,
+                  p.weekly?.sold,
+                  p.weekly?.revenue,
+                  p.price,
+                  p.cost || null,
+                  carrying(p),
+                  p.q,
+                  p.qty ? p.quality : null,
+                  p.batch,
+                  p.mat ? null : awareness(p),
+                  p.component || p.own
+                    ? materials(p)
+                        .map((m) => m.name)
+                        .join("・")
+                    : p.mat
+                      ? money(operatingCost(p))
+                      : "仕入のみ",
+                ]}
+                titles="品目 区分 在庫(個) 前週販売(個) 前週売上(万円) 設計基準単価(万円/個) 平均在庫原価(万円/個) 帳簿評価額(万円・評価損後) 設計性能(点) 実在庫品質(点) 生産時技能(点) 認知度(点) 生産に必要なもの"
+                row={(p, i) => [
+                  <button className="entity" onClick={() => show(i)}>
+                    <ProductIcon p={p} />
+                    {p.name}
+                  </button>,
+                  p.component
+                    ? "部品"
+                    : p.mat
+                      ? "素材"
+                      : p.own
+                        ? p.category +
+                          " v" +
+                          p.version +
+                          (preparing(p)
+                            ? "・" + productState(p)
+                            : p.life?.salesEnd != null
+                              ? "・販売終了"
+                              : p.life?.productionEnd != null
+                                ? "・生産終了"
+                                : "")
+                        : "他社製品",
+                  p.qty || 0,
+                  p.weekly?.sold ?? "未集計",
+                  p.weekly ? money(p.weekly.revenue) : "未集計",
+                  money(p.price),
+                  p.cost != null ? money(p.cost) : "未確定",
+                  money(carrying(p)),
+                  <Rating value={p.q} />,
+                  <Rating value={p.qty ? p.quality : undefined} />,
+                  <Rating value={p.qty ? p.batch : undefined} />,
+                  p.mat ? "—" : awareness(p),
+                  p.component || p.own
+                    ? bill(p)
+                    : p.mat
+                      ? money(operatingCost(p))
+                      : "仕入のみ",
+                ]}
+              />
+            </>
+          )}
           {selected && detail != null && (
             <Modal
               title={selected.name + "　品目詳細"}
@@ -309,107 +433,6 @@ export function Screens({ page }: { page: number }) {
               />
             </Modal>
           )}
-          <div className="tabs">
-            {["全品目", "自社製品", "生産終了・在庫販売", "販売終了"].map(
-              (label, i) => (
-                <button
-                  key={label}
-                  className={range === i ? "on" : ""}
-                  onClick={() => scope(i)}
-                >
-                  {label}
-                </button>
-              ),
-            )}
-          </div>
-          <Directory
-            key={range}
-            memoryKey={"products" + range}
-            include={(p) =>
-              range === 0 ||
-              (!!p.own &&
-                (range === 1 ||
-                  (range === 2
-                    ? p.life?.productionEnd != null && p.life.salesEnd == null
-                    : p.life?.salesEnd != null)))
-            }
-            data={g.items}
-            own={range === 0 ? ownItem : undefined}
-            ownLabel="自社取扱のみ"
-            groupBy={field}
-            search={(p) => p.name + " " + (p.category ?? "")}
-            order={{
-              発売順: (p) => p.launched ?? -Infinity,
-              累計販売順: (p) => p.life?.total[2] ?? -Infinity,
-              在庫順: (p) => p.qty ?? 0,
-              品質順: (p) => p.q,
-            }}
-            values={(p) => [
-              p.name,
-              p.component
-                ? "部品"
-                : p.mat
-                  ? "素材"
-                  : p.own
-                    ? p.category
-                    : "他社製品",
-              p.qty ?? 0,
-              p.weekly?.sold,
-              p.weekly?.revenue,
-              p.price,
-              p.cost || null,
-              carrying(p),
-              p.q,
-              p.qty ? p.quality : null,
-              p.batch,
-              p.mat ? null : awareness(p),
-              p.component || p.own
-                ? materials(p)
-                    .map((m) => m.name)
-                    .join("・")
-                : p.mat
-                  ? money(operatingCost(p))
-                  : "仕入のみ",
-            ]}
-            titles="品目 区分 在庫(個) 前週販売(個) 前週売上(万円) 設計基準単価(万円/個) 平均在庫原価(万円/個) 帳簿評価額(万円・評価損後) 設計性能(点) 実在庫品質(点) 生産時技能(点) 認知度(点) 生産に必要なもの"
-            row={(p, i) => [
-              <button className="entity" onClick={() => show(i)}>
-                <ProductIcon p={p} />
-                {p.name}
-              </button>,
-              p.component
-                ? "部品"
-                : p.mat
-                  ? "素材"
-                  : p.own
-                    ? p.category +
-                      " v" +
-                      p.version +
-                      (preparing(p)
-                        ? "・" + productState(p)
-                        : p.life?.salesEnd != null
-                          ? "・販売終了"
-                          : p.life?.productionEnd != null
-                            ? "・生産終了"
-                            : "")
-                    : "他社製品",
-              p.qty || 0,
-              p.weekly?.sold ?? "未集計",
-              p.weekly ? money(p.weekly.revenue) : "未集計",
-              money(p.price),
-              p.cost != null ? money(p.cost) : "未確定",
-              money(carrying(p)),
-              <Rating value={p.q} />,
-              <Rating value={p.qty ? p.quality : undefined} />,
-              <Rating value={p.qty ? p.batch : undefined} />,
-              p.mat ? "—" : awareness(p),
-              p.component || p.own
-                ? bill(p)
-                : p.mat
-                  ? money(operatingCost(p))
-                  : "仕入のみ",
-            ]}
-          />
         </Panel>
       );
     case 4:

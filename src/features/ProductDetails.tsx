@@ -1,3 +1,5 @@
+import { ProductProfitDetail } from "./ProductProfit";
+import { canViewProductProfit } from "./productProfitView";
 import { marketFor } from "./marketNavigation";
 import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
@@ -287,12 +289,15 @@ export function InventoryDetails({
   );
 }
 
-function inventoryTabs(id: number, listing?: Product) {
+function inventoryTabs(id: number, listing?: Product, profitId?: number) {
   return [
     {
       label: "市場・販路",
       content: <InventoryDetails id={id} listing={listing} section="market" />,
     },
+    ...(profitId != null
+      ? [{ label: "採算", content: <ProductProfitDetail id={profitId} /> }]
+      : []),
     ...(!listing
       ? [
           {
@@ -314,10 +319,12 @@ function InventoryView({
   id,
   listing,
   extraTabs,
+  profitId,
 }: {
   id: number;
   listing?: Product;
   extraTabs: DetailTab[];
+  profitId?: number;
 }) {
   const [tab, setTab] = useState(0);
   const sections = [
@@ -327,7 +334,7 @@ function InventoryView({
         <InventoryDetails id={id} listing={listing} section="overview" />
       ),
     },
-    ...inventoryTabs(id, listing),
+    ...inventoryTabs(id, listing, profitId),
     ...extraTabs,
   ];
   return (
@@ -384,11 +391,28 @@ export function ProductDetails({
       {g.items[market].name}の市場分析へ
     </button>
   );
+  const self = g.controlledId ?? g.companies.length;
+  const localProfitId = current
+    ? current.company === self
+      ? current.sku
+      : undefined
+    : !listing
+      ? id
+      : undefined;
+  const profitId =
+    localProfitId != null && canViewProductProfit(g, localProfitId)
+      ? localProfitId
+      : undefined;
   if (!current || !product?.life)
     return (
       <>
         {marketLink}
-        <InventoryView id={id} listing={listing} extraTabs={extraTabs} />
+        <InventoryView
+          id={id}
+          listing={listing}
+          extraTabs={extraTabs}
+          profitId={profitId}
+        />
       </>
     );
   const own = current.company === (g.controlledId ?? g.companies.length);
@@ -407,9 +431,9 @@ export function ProductDetails({
         close={close}
         extraTabs={
           own && (!listing || other)
-            ? inventoryTabs(current.sku)
+            ? inventoryTabs(current.sku, undefined, profitId)
             : !other && listing
-              ? inventoryTabs(id, listing)
+              ? inventoryTabs(id, listing, profitId)
               : []
         }
       >
