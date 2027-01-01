@@ -1,0 +1,23 @@
+name: Candidate D2 standalone browser
+on: push
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e832f386d55029bb6e5e385b71a97581e90d112
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 QA_SHOTS=1 node --import tsx tests/company-valuation.browser.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d2-viewport
+          path: /tmp/firm-company-valuation-*.png
+          if-no-files-found: ignore
