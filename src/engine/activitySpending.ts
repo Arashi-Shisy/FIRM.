@@ -6,7 +6,11 @@ import type { Game } from "./types";
 
 // A budget, not a payment: assume all currently assigned eligible activities
 // are funded. The execution engine can still pause them if cash is insufficient.
-export function activitySpending(g: Game, excludeUnit?: number) {
+export function activitySpending(
+  g: Game,
+  excludeUnit?: number,
+  include?: ReadonlySet<number>,
+) {
   let research = 0,
     advertising = 0,
     recruiting = 0,
@@ -15,15 +19,16 @@ export function activitySpending(g: Game, excludeUnit?: number) {
   for (const [index, u] of g.units.entries()) {
     if (index === excludeUnit || !u.ids.length || !u.task) continue;
     const t = u.task;
+    const counted = !include || include.has(index);
     if (t.role === 0) {
       const p = g.items[t.item];
       if (t.done || !p || !available(p, t)) continue;
       const spec = forecast(g, t, skill(g, u), u.ids.length);
       if (p.own && spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1))
         continue;
-      research += spec.fee;
+      if (counted) research += spec.fee;
     } else if (t.role === 4) {
-      if (t.campaign && !t.campaign.result)
+      if (counted && t.campaign && !t.campaign.result)
         recruiting += t.campaign.mode === 2 ? 4 : 2;
     } else if (t.role === 5) {
       if (finished(t)) continue;
@@ -41,7 +46,7 @@ export function activitySpending(g: Game, excludeUnit?: number) {
           continue;
         ir = true;
       }
-      advertising += t.budget ?? 5;
+      if (counted) advertising += t.budget ?? 5;
     }
   }
   return { research, advertising, recruiting };

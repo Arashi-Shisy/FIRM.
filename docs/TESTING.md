@@ -58,7 +58,8 @@ npm run build
 | `npm run test:browser:desk` | 社長室、専門画面への直接切替、表示状態の維持、秘書の助言・個別ダイアログ |
 | `npm run test:browser:viewport` | 市場情報・財務銀行・企業IPOのタブ、画面内の高さと内部スクロール、1180×750・1366×900・390×844 |
 | `npm run test:browser:lines` | 専用生産ラインの割当・大型化・共用復帰 |
-| `npm run test:browser` | 上記7本すべて |
+| `npm run test:browser:org` | 部署の目標保存・能力配分・週次実績・会社照合とPC/スマホ |
+| `npm run test:browser` | 上記8本すべて |
 | `npm run test:scale` | 500社・モバイル相当での計算と保存の性能 |
 
 共有UI・操作基盤・セーブの変更は全ブラウザテスト。WindowsではEdge、その他ではPlaywright Chromiumが必要。ビルド配信の検証では対応するブラウザスクリプトに `BUILT=1` を指定（PowerShellでは `$env:BUILT="1"`）。

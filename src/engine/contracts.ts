@@ -880,7 +880,19 @@ export function contractRound(g: Game, all: Company[], week: number) {
     const n = Math.min(d.count, sales, stock, room);
     const before = seller.state.book!.delta[A.Cost];
     const done =
-      n > 0 && transfer(seller, buyer, d.sku, n, d.price, d.credit) ? n : 0;
+      n > 0 &&
+      transfer(
+        seller,
+        buyer,
+        d.sku,
+        n,
+        d.price,
+        d.credit,
+        d.owner === d.seller ? desk?.unit : remote?.unit,
+        d.owner === d.buyer ? desk?.unit : remote?.unit,
+      )
+        ? n
+        : 0;
     if (done) {
       e.trades.at(-1)!.contractId = d.id;
       d.amount += done * d.price;

@@ -31,6 +31,8 @@ import { handles } from "./partners";
 import type { Executive, FormerExecutive } from "./executives";
 import { installInvestorUniverse, type Investor } from "./investors";
 export interface Group {
+  plan?: import("./orgManagement").OrgPlan;
+  actual?: import("./orgManagement").OrgActual;
   name: string;
   division: boolean;
   children: number[];

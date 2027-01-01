@@ -1,3 +1,4 @@
+import { setOrgPlan, type OrgPlan } from "./orgManagement";
 import { guidanceOrder, type GuidanceCommand } from "./disclosure";
 import {
   groupAction,
@@ -172,6 +173,7 @@ type LocalCommand =
   | { type: "lender"; id: number }
   | { type: "person"; id: number; action: Action; value?: number }
   | { type: "group"; index: number; group: Group }
+  | { type: "orgPlan"; index: number; plan: OrgPlan; allocate?: boolean }
   | { type: "bank"; amount: number }
   | { type: "move"; department: boolean; index: number; parent: number | null }
   | {
@@ -543,6 +545,9 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       break;
     case "group":
       organize(g, c.index, c.group);
+      break;
+    case "orgPlan":
+      setOrgPlan(g, c.index, c.plan, c.allocate);
       break;
     case "lender":
       if (!g.debt) g.economy.bank = c.id;

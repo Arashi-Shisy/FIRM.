@@ -264,7 +264,7 @@ export function organize(g: Game, index: number, group: Group) {
   const old = groups[index];
   if (old?.manager != null && old.manager !== manager)
     log(g, old.manager, old.name + " 管理職退任");
-  groups[index] = { name: name.trim(), division, children, manager };
+  groups[index] = { ...old, name: name.trim(), division, children, manager };
 }
 export function careers(g: Game) {
   const e = g.economy,

@@ -1,3 +1,4 @@
+import { observeOrgOperation } from "./orgManagement";
 import { A, earnings, playerPost } from "./accounting";
 import { skill } from "./catalog";
 import {
@@ -193,7 +194,9 @@ export function runMedia(all: Company[]) {
       const fee = t.budget ?? 5;
       if (t.mode === 2) {
         announcements.push(() => {
-          u.status = publicize(g, t, skill(g, u));
+          u.status = observeOrgOperation(g, u, () =>
+            publicize(g, t, skill(g, u)),
+          );
         });
         continue;
       }
@@ -205,11 +208,8 @@ export function runMedia(all: Company[]) {
       own.set(key, (own.get(key) ?? 0) + fee);
       totals.set(key, (totals.get(key) ?? 0) + fee);
       actions.push(() => {
-        u.status = publicize(
-          g,
-          t,
-          skill(g, u),
-          totals.get(key)! - own.get(key)!,
+        u.status = observeOrgOperation(g, u, () =>
+          publicize(g, t, skill(g, u), totals.get(key)! - own.get(key)!),
         );
       });
     }

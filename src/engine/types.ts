@@ -126,6 +126,7 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  orgWeek?: import("./orgManagement").OrgWeek;
   technology?: import("./design").Technology;
   publicity?: import("./publicity").Publicity;
   worldSize?: number;

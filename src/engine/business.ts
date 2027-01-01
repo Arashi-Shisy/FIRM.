@@ -1,3 +1,11 @@
+import {
+  beginOrgWeek,
+  finishOrgWeek,
+  observeOrgOperation,
+  recordOrgSale,
+  recordOrgPurchase,
+  type OrgWeek,
+} from "./orgManagement";
 import { npcGuidance } from "./disclosure";
 import { openingOutput } from "./generation";
 import { recordEntry } from "./entry";
@@ -44,6 +52,7 @@ import { materialFlows, clearMarkets, negotiate, receive } from "./exchange";
 // Corporate state is persisted sparsely. Catalogue definitions are shared only
 // during a turn. No world, employee or market arrays are copied into a save.
 export interface Business {
+  orgWeek?: OrgWeek;
   sizeReview?: SizeReview;
   direct?: boolean;
   reserve?: number;
@@ -456,6 +465,7 @@ export function firmState(
     name: g.companies[i].name,
     items,
     units: b.units,
+    orgWeek: b.orgWeek,
     book: f.book,
     technology: b.technology,
     publicity: b.publicity,
@@ -520,6 +530,8 @@ export function transfer(
   n: number,
   price: number,
   credit: boolean,
+  sellerUnit?: Unit,
+  buyerUnit?: Unit,
 ) {
   const from = seller.state,
     to = buyer.state,
@@ -553,6 +565,8 @@ export function transfer(
   const margin = x.deferred ?? 0,
     cost = carrying(x);
   sell(from, x, n, amount, credit, undefined, lots);
+  recordOrgSale(from, sellerUnit, sku, n, amount, cost - carrying(x));
+  recordOrgPurchase(to, buyerUnit, amount);
   const ls = from.group,
     home = from.companies.length;
   if (
@@ -770,7 +784,18 @@ function* order(
   if (!match.other) return miss(match.reason ?? "取引管理能力不足");
   const count = Math.min(available, match.room);
   if (count <= 0) return miss(t.buy ? "供給不足" : "販売在庫なし");
-  if (!transfer(seller, buyer, sku, count, offer.price, !!t.credit))
+  if (
+    !transfer(
+      seller,
+      buyer,
+      sku,
+      count,
+      offer.price,
+      !!t.credit,
+      t.buy ? match.other.unit : desk.unit,
+      t.buy ? desk.unit : match.other.unit,
+    )
+  )
     return miss("決済不可");
   match.other.remaining -= count;
   desk.remaining -= count;
@@ -939,6 +964,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
             c.employees.reduce((sum, i) => sum + g.people[i].salary, 0) * 6,
         );
     }
+    beginOrgWeek(a, week, c.employees);
     playerPost(
       a,
       A.Wages,
@@ -1030,13 +1056,15 @@ export function operate(g: Game, week: number, beforeFounding = false) {
                   operatingCost(a.items[t.item]),
               ),
             );
-          u.status = execute(
-            a,
-            t,
-            skill(a, u),
-            u.ids,
-            limit,
-            facilityAccess(schedule.facilities, u),
+          u.status = observeOrgOperation(a, u, () =>
+            execute(
+              a,
+              t,
+              skill(a, u),
+              u.ids,
+              limit,
+              facilityAccess(schedule.facilities, u),
+            ),
           );
         }
       });
@@ -1142,6 +1170,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     if (week > 0) recordAssignments(a, c.id);
     const result = closeBook(b, week, a === g ? PLAYER_BOOK_WEEKS : undefined);
     a.cash = b.balance[A.Cash];
+    finishOrgWeek(a, b.weeks.at(-1)!, week);
 
     results(a, result.sales, b.weeks.at(-1)![A.Ads], a === g);
     if (a.economy.announcement) {
@@ -1164,6 +1193,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     }
     if (a.people !== g.people)
       business.known = a.people.flatMap((p, i) => (p.known ? [i] : []));
+    if (a.orgWeek) business.orgWeek = a.orgWeek;
     business.technology = a.technology;
     business.publicity = a.publicity;
     business.brand = a.brand;

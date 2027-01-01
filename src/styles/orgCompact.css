@@ -141,3 +141,23 @@
 .orgBoard.orgCompact .station[data-expanded="false"] .stationResult .signal {
   flex: 1 1 58%;
 }
+
+/* Management goals are edited in a dedicated view; hierarchy bars stay compact. */
+.orgGoalFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: var(--s);
+}
+.orgGoalFields label {
+  min-width: 0;
+}
+.orgGoalFields input {
+  width: 100%;
+  min-width: 0;
+}
+.orgApply {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+  margin-top: var(--s);
+}

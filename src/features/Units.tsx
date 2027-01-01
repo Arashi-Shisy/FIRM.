@@ -1,3 +1,5 @@
+import { OrganizationManagement } from "./OrgManagement";
+import { contribution } from "../engine/orgManagement";
 import { tradeLineReport } from "./tradeReport";
 import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
@@ -29,6 +31,7 @@ export function Units() {
   const plan = productionPlan(g),
     facilities = plan.facilities;
   const [edit, setEdit] = useState<number>();
+  const [manage, setManage] = useState<number>();
   const [moving, select] = useState<Source>();
   const [drag, setDrag] = useState<Source>();
   const [hover, highlight] = useState<number>();
@@ -587,7 +590,13 @@ export function Units() {
             組織能力倍率 {bonus}%
           </span>
           {summary(descendants(id))}
+          {a.actual && (
+            <small className={contribution(a.actual) < 0 ? "warn" : ""}>
+              前週貢献 {contribution(a.actual).toLocaleString()}万円
+            </small>
+          )}
           <aside />
+          <button onClick={() => setManage(id)}>経営管理</button>
           {!a.division && (
             <button className="addStation" onClick={() => newUnit(id)}>
               <Plus />
@@ -673,6 +682,9 @@ export function Units() {
         <small>全社</small>
         {summary(all)}
         <aside />
+        {groups.length > 0 && (
+          <button onClick={() => setManage(-1)}>組織収益</button>
+        )}
         <button className="primary" onClick={() => newUnit()}>
           <Plus />
           ユニット新設
@@ -690,6 +702,12 @@ export function Units() {
             {expanded(directKey) && lane(-1, root)}
           </div>
         </div>
+      )}
+      {manage != null && (
+        <OrganizationManagement
+          index={manage < 0 ? undefined : manage}
+          close={() => setManage(undefined)}
+        />
       )}
       {edit != null && (
         <Organization index={edit} close={() => setEdit(undefined)} />

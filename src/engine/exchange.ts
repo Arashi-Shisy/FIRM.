@@ -1,3 +1,4 @@
+import { recordOrgSale } from "./orgManagement";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
@@ -694,7 +695,16 @@ export function clearMarkets(
             sold: 0,
             bySegment: [0, 0, 0, 0],
             settle: (sold) => {
+              const before = carrying(x);
               sell(a, x, sold, sold * price, false, ref ?? null);
+              recordOrgSale(
+                a,
+                u,
+                item,
+                sold,
+                sold * price,
+                before - carrying(x),
+              );
               if (sold) {
                 recordUse(
                   a.book!,
