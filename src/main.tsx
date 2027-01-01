@@ -48,6 +48,8 @@ import {
   money,
 } from "./components/ui";
 import { Supply } from "./features/Supply";
+import { PlanningRoom } from "./features/PlanningRoom";
+import "./styles/planningRoom.css";
 import { Management } from "./features/Management";
 import { Screens } from "./features/Screens";
 import { run } from "./workers/simulation";
@@ -63,6 +65,7 @@ const titles = [
   "サプライチェーン",
   "企業・IPO",
   "ニュース",
+  "経営計画室",
 ];
 const icons = [
   LayoutDashboard,
@@ -75,6 +78,7 @@ const icons = [
   Workflow,
   ChartNoAxesCombined,
   Newspaper,
+  ClipboardList,
 ];
 const logo = (
   <strong className="logo">
@@ -279,7 +283,9 @@ function App() {
   }, [page, !!g]);
   const Icon = icons[page];
   function screen(id: number) {
-    return id === 9 ? (
+    return id === 10 ? (
+      <PlanningRoom owner={auto.current?.owner ?? ""} />
+    ) : id === 9 ? (
       <News />
     ) : id === 8 ? (
       <World />
@@ -338,7 +344,7 @@ function App() {
             {error}
           </p>
         )}
-        {liquidity && liquidity.forecast < 0 && (
+        {page !== 10 && liquidity && liquidity.forecast < 0 && (
           <p className="warn">
             {liquidity.fixedForecast < 0
               ? "今週の確定支払いに不足する見込みです。週末に現金が不足すると倒産します。"
@@ -392,7 +398,8 @@ function App() {
                 </strong>
                 <button
                   className="primary advance"
-                  disabled={busy || !!g.book?.failed}
+                  disabled={busy || !!g.book?.failed || page === 10}
+                  title={page === 10 ? "計画室では週送りしません" : undefined}
                   onClick={next}
                 >
                   <Play />
@@ -463,12 +470,16 @@ function App() {
                       <Guide
                         key={key}
                         tip={
-                          page === 7
-                            ? productTip(
-                                current!,
-                                selection[1] >= 0 ? selection[1] : selection[0],
-                              )
-                            : screenTip(current!, page)
+                          page === 10
+                            ? "計画室の変更は実際の経営に反映されません。"
+                            : page === 7
+                              ? productTip(
+                                  current!,
+                                  selection[1] >= 0
+                                    ? selection[1]
+                                    : selection[0],
+                                )
+                              : screenTip(current!, page)
                         }
                       >
                         {content()}

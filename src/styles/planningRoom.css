@@ -1,0 +1,317 @@
+.content[data-page="10"] {
+  overflow: hidden;
+}
+.planningRoom {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  gap: var(--s);
+}
+.planTop {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+.planInline,
+.planToolbar,
+.planFormRow,
+.planFlowHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s);
+  min-width: 0;
+}
+.planInline {
+  align-items: center;
+}
+.planInline > small {
+  margin-left: auto;
+}
+.planToolbar label,
+.planFormRow label,
+.planFlowHeader label {
+  flex: 1 1 100px;
+  min-width: 0;
+  margin: 0;
+}
+.planToolbar label {
+  flex-basis: 150px;
+}
+.planningRoom :is(label input, label select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.planToolbar button {
+  flex: 0 0 auto;
+}
+.planSummary {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.planSummary b {
+  font-size: var(--section);
+}
+.planTabs {
+  flex: none;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+.planTabs button {
+  flex: 0 0 auto;
+}
+.planBody {
+  flex: 1 1 0;
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+  overscroll-behavior: contain;
+}
+.planIssues,
+.planRowTable {
+  padding: var(--s);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  flex: none;
+}
+.planIssues ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.planFlowScroll {
+  flex: 1 0 310px;
+  min-height: 310px;
+  display: flex;
+  min-width: 0;
+}
+.planFlowBoard {
+  width: 100%;
+  min-height: 0;
+  gap: clamp(18px, 2.5vw, 40px);
+}
+.planFlowBoard > .chainConnections {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.planFlowBoard .chainStage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.planFlowBoard .planFlowColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+  padding: 2px;
+  overflow: auto;
+}
+.planFlowBoard .chainNode > h3 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--label);
+}
+.planNodeMetrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.planNodeMetrics span {
+  color: var(--sub);
+  font-size: var(--note);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.planNodeMetrics b {
+  color: var(--text);
+  font-size: var(--label);
+}
+.planFlowCrew {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.planFlowTeam {
+  padding: 4px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.planFlowTeam > button {
+  justify-content: start;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
+.planFlowTeam > button small {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.planFlowTeam label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 65px;
+  align-items: center;
+  font-size: var(--note);
+  margin: 0;
+}
+.planFlowCrew .planAdd {
+  width: 100%;
+  margin-top: 4px;
+  font-size: var(--label);
+}
+.planOrg {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  min-width: 0;
+  align-items: start;
+  gap: var(--s);
+}
+.planOrgList,
+.planInvestments,
+.planComparison {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+}
+.planOrgUnit {
+  display: flex;
+  width: 100%;
+  justify-content: start;
+  align-items: center;
+  text-align: left;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  white-space: normal;
+}
+.planOrgUnit small {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.planOrgUnit.on {
+  background: var(--sel);
+}
+.planEmpty {
+  display: block;
+  padding: var(--s);
+}
+.planOrg article,
+.planInvestments article,
+.planComparison article,
+.planUnitDetail article {
+  padding: var(--s);
+}
+.planUnitDetail article,
+.planIdea,
+.planTradeEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+  min-width: 0;
+}
+.planStaffList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.planStaffList span {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.planStaffList span button {
+  padding: 0 4px;
+}
+.planTradeEditor .planFormRow,
+.planIdea {
+  padding: var(--s) 0;
+  border-top: 1px solid var(--line);
+}
+.planComparison section > small {
+  display: block;
+  margin: var(--s);
+}
+.planningRoom .scroll {
+  max-height: 300px;
+}
+@media (max-width: 850px) {
+  .planSummary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .planOrg {
+    grid-template-columns: 1fr;
+  }
+  .planOrgList {
+    max-height: 180px;
+    overflow: auto;
+  }
+  .planFlowScroll {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .planFlowBoard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s);
+  }
+  .planFlowBoard > .chainConnections {
+    display: none;
+  }
+  .planFlowBoard .planFlowColumn {
+    overflow: visible;
+  }
+}
+@media (max-width: 550px) {
+  .planToolbar label {
+    flex-basis: 110px;
+  }
+  .planToolbar button {
+    font-size: var(--note);
+  }
+  .planSummary b {
+    font-size: var(--label);
+  }
+  .planToolbar label,
+  .planFormRow label {
+    flex-basis: 90px;
+  }
+}
+/* On phones the content pane itself scrolls below the pinned header/navigation
+   and above the assistant. Do not trap the user in short nested panels. */
+@media (max-width: 720px) {
+  .content[data-page="10"] {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .planningRoom,
+  .planBody {
+    flex: 0 0 auto;
+    overflow: visible;
+    min-height: auto;
+  }
+  .planOrgList {
+    max-height: none;
+    overflow: visible;
+  }
+  .planningRoom .scroll {
+    max-height: none;
+  }
+}

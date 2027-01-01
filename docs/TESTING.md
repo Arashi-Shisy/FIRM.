@@ -60,7 +60,8 @@ npm run build
 | `npm run test:browser:lines` | 専用生産ラインの割当・大型化・共用復帰 |
 | `npm run test:browser:org` | 部署の目標保存・能力配分・週次実績・会社照合、委任設定・除外・承認履歴とPC/スマホ |
 | `npm run test:browser:launch` | 発売準備・予約・発表・予定変更・手動発売・ニュース・版別在庫・スマホ表示 |
-| `npm run test:browser` | 上記9本すべて |
+| `npm run test:browser:planning` | 計画室の曲線図・仮人員/設備・案比較/保存・週送り停止・PC/スマホ |
+| `npm run test:browser` | 上記10本すべて |
 | `npm run test:scale` | 500社・モバイル相当での計算と保存の性能 |
 
 共有UI・操作基盤・セーブの変更は全ブラウザテスト。WindowsではEdge、その他ではPlaywright Chromiumが必要。ビルド配信の検証では対応するブラウザスクリプトに `BUILT=1` を指定（PowerShellでは `$env:BUILT="1"`）。

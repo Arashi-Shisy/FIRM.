@@ -55,6 +55,7 @@ try {
     "サプライチェーン",
     "企業・IPO",
     "ニュース",
+    "経営計画室",
   ];
   const switchTo = (name) =>
     nav.getByRole("button", { name, exact: true }).click();
