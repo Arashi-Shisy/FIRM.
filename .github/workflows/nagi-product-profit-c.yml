@@ -1,0 +1,39 @@
+name: Nagi product profit C verification
+on:
+  push:
+    branches: [nagi-product-profit-c]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b015b236fcf117087a350e10efebcf2b3f3efdcc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test tests/product-profit*.test.js tests/product-brief.test.js tests/management.test.js tests/workforce.test.js
+      - run: npm run build
+      - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b015b236fcf117087a350e10efebcf2b3f3efdcc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 npm run test:browser:profit
+      - run: BUILT=1 npm run test:browser:brief
+      - run: BUILT=1 npm run test:browser:planning
