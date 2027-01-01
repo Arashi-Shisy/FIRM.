@@ -227,7 +227,17 @@ test("開発変更は推奨条件で予測し直し、変更後の残費用で�
   g.people[0].skills[0] = 5;
   const m = g.economy.markets[5];
   m.average = g.items[5].price;
-  m.products = [{ performance: 150 }];
+  m.products = [{
+    ref: { company: 0, sku: 5 },
+    name: "競合製品",
+    maker: "競合店",
+    performance: 150,
+    reliability: 70,
+    price: 12,
+    supply: 5,
+    sold: 3,
+    bySegment: [1, 1, 1, 0],
+  }];
   const ability = skill(g, g.units[0]);
   const current = forecast(g, task, ability);
   const next = forecast(
@@ -249,4 +259,37 @@ test("開発変更は推奨条件で予測し直し、変更後の残費用で�
   assert.deepEqual(g, before);
   g.cash = cost - 1;
   assert.match(tip(), /余力-1万円。余力を超えるのでこの変更は見送り/);
+});
+
+test("開発助言は市場最高、SKU別中央値、入力案との性能差、需給を比較する", () => {
+  const g = world("競争", 42, undefined, { companies: 20 });
+  const m = g.economy.markets[5];
+  const product = (name, performance, company, sku, supply = 10) => ({
+    ref: { company, sku }, name, maker: "店", performance,
+    reliability: 70, price: 15, supply, sold: 5, bySegment: [1, 2, 1, 1],
+  });
+  m.products = [
+    product("最高製品", 120, 0, 5),
+    product("同じ製品、別店舗", 120, 0, 5),
+    product("普及製品", 80, 1, 5),
+    product("自社製品", 140, g.companies.length, 25),
+    product("未供給", 200, 2, 5, 0),
+  ];
+  m.demand = 50;
+  m.supply = 40;
+  m.average = 15;
+  const tip = (q) =>
+    assignmentTip(g, 5, 0, 1, 0, 0, false, 0, 0, 0, { q, fee: 12, weeks: 5 });
+  const before = structuredClone(g);
+  assert.match(tip(90), /店頭最高性能：140点（自社製品、15万円\/個）/);
+  assert.match(tip(90), /掲載製品2種の中央値：100点/);
+  assert.match(tip(90), /完成予測90点（市場最高比50点下・競合中央値比10点下）/);
+  assert.match(tip(110), /市場最高比30点下・競合中央値比10点上/);
+  assert.match(tip(140), /市場最高比同水準/);
+  assert.match(tip(150), /市場最高比10点上/);
+  assert.match(tip(90), /需要50個\/週、供給40個\/週/);
+  assert.deepEqual(g, before);
+  m.products = [];
+  assert.match(tip(90), /比較材料はまだありません/);
+  assert.doesNotMatch(tip(90), /NaN|最高性能：0点/);
 });

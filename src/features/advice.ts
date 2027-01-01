@@ -7,6 +7,7 @@ import { lines as portfolio, pack } from "../engine/portfolio";
 import { isTrade, tradePoints } from "../engine/types";
 import { awareness, fame } from "../engine/publicity";
 import { launchCategory } from "../engine/launchPlanning";
+import { byProduct } from "../engine/lifecycle";
 import type { Game, Task } from "../engine/types";
 import { cashPlan, playerBook } from "../engine/accounting";
 import { visible } from "../engine/economy";
@@ -304,17 +305,39 @@ export function assignmentTip(
   }
   if (!p) return "品目を選ぶと市場の状況を確認できます。";
   if (role === 0 && spec) {
-    const q = (m?.products ?? [])
-      .filter((x) => x.ref?.company !== (g.controlledId ?? g.companies.length))
-      .map((x) => x.performance)
-      .sort((a, b) => a - b);
+    const player = g.controlledId ?? g.companies.length;
+    // Use public, actually offered products, not unpublished designs or unfilled listings.
+    const listed = (m?.products ?? []).filter(
+      (x) => x.supply > 0 && Number.isFinite(x.performance),
+    );
+    const highest = listed.reduce<(typeof listed)[number] | undefined>(
+      (best, x) => (!best || x.performance > best.performance ? x : best),
+      undefined,
+    );
+    // A product sold by multiple shops must not distort the competitive median.
+    const rivals = byProduct(listed.filter((x) => x.ref?.company !== player));
+    const q = rivals.map((x) => x.performance).sort((a, b) => a - b);
     const mid = Math.floor(q.length / 2);
-    const median = (q[mid] + q[Math.floor((q.length - 1) / 2)]) / 2;
+    const median = q.length
+      ? (q[mid] + q[Math.floor((q.length - 1) / 2)]) / 2
+      : undefined;
+    const gap = (value: number, benchmark: number) => {
+      const diff = value - benchmark;
+      return diff === 0
+        ? "同水準"
+        : diff > 0
+          ? `${fmt(diff)}点上`
+          : `${fmt(-diff)}点下`;
+    };
+    const marketPosition = (value: number) =>
+      highest
+        ? `市場最高比${gap(value, highest.performance)}${median == null ? "" : `・競合中央値比${gap(value, median)}`}`
+        : "比較できる掲載製品なし";
     const low =
       f.tight || spec.weeks * spec.fee > f.spare || m?.average < p.price;
     const rule = low
       ? policies.価格競争
-      : q.length && spec.q < median
+      : median != null && spec.q < median
         ? policies.技術重視
         : policies.成長投資;
     const d = budgets[rule.effort];
@@ -346,7 +369,7 @@ export function assignmentTip(
               : "";
       decision = rejection
         ? "開発方針の変更は見送りましょう。"
-        : `${direction(rule.focus)}（配分${rule.focus}）、${d.name}・週${next.fee}万円を推奨します。`;
+        : `${direction(rule.focus)}（配分${rule.focus}）、${d.name}・週${next.fee}万円を推奨します。完成予測${next.q}点。`;
       detail =
         result +
         (rejection ||
@@ -354,27 +377,26 @@ export function assignmentTip(
             ? "価格を抑えやすい生産効率重視です。"
             : rule.focus
               ? "競合性能に近づく重点投資です。"
-              : "性能と価格の両立を狙う標準案です。"));
+              : "性能と価格の両立を狙う標準案です。")) +
+        ` 試算後の性能は${marketPosition(next.q)}です。`;
     }
     return adviceText(
       decision,
+      highest
+        ? `前週の店頭最高性能：${fmt(highest.performance)}点（${highest.name}、${fmt(highest.price)}万円/個）。${median == null ? "競合の比較材料はまだありません。" : `自社と確認できる製品を除いた掲載製品${rivals.length}種の中央値：${fmt(median)}点。`}`
+        : "前週の店頭掲載実績がなく、性能の比較材料はまだありません。",
+      m && !p.mat
+        ? `市場：需要${fmt(m.demand)}個/週、供給${fmt(m.supply)}個/週、参考単価${fmt(m.average)}万円/個。売れ残り${fmt(consumerMarketMetrics(m).unsold)}個。`
+        : "",
+      `入力案：完成予測${spec.q}点（${marketPosition(spec.q)}）、約${spec.weeks}週、残りの直接費${fmt(spec.weeks * spec.fee)}万円。週末予測は開発費を引く前で${fmt(cash)}万円。`,
       detail,
-      (q.length
-        ? "他社の店頭掲載性能の中央値は" +
-          fmt(median) +
-          "点、市場参考単価は" +
-          fmt(m.average) +
-          "万円。"
-        : "競合の比較材料はまだありません。") +
-        "予測" +
-        spec.q +
-        "点まで約" +
-        spec.weeks +
-        "週。残りの直接費は" +
-        fmt(spec.weeks * spec.fee) +
-        "万円、週末予測は開発費を引く前で" +
-        fmt(cash) +
-        "万円です。",
+      median == null
+        ? ""
+        : spec.q < median
+          ? "性能で競うなら、まず中央値以上を狙えるか検討しましょう。"
+          : highest && spec.q < highest.performance
+            ? "中央値以上です。最高性能を狙うか、価格・生産効率で差別化するか比較しましょう。"
+            : "性能は現在の掲載上位水準です。価格・生産効率も確認しましょう。",
     );
   }
 

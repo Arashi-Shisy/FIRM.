@@ -6,7 +6,7 @@
     "test": "node --import tsx --test",
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
-    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node --import tsx tests/group.browser.js && node tests/slots.browser.js && node tests/desk.browser.js && node tests/viewport.browser.js && node --import tsx tests/facility-lines.browser.js && node --import tsx tests/org-management.browser.js && node --import tsx tests/product-launch.browser.js && node tests/planning-room.browser.js",
+    "test:browser": "node tests/supply.browser.js && node --import tsx tests/stocks.browser.js && node --import tsx tests/group.browser.js && node tests/slots.browser.js && node tests/desk.browser.js && node tests/viewport.browser.js && node --import tsx tests/facility-lines.browser.js && node --import tsx tests/org-management.browser.js && node --import tsx tests/product-launch.browser.js && node tests/planning-room.browser.js && node --import tsx tests/development-advice.browser.js",
     "test:strategies": "node --import tsx tests/strategies.sim.js",
     "test:world": "node --import tsx tests/world.sim.js",
     "test:scale": "node --import tsx tests/scale.browser.js",
