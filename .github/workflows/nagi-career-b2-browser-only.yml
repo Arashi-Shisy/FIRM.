@@ -1,0 +1,20 @@
+name: Nagi career B2 browser only
+on:
+  push:
+    branches: [nagi-verify-career-b2-browser-only]
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2b919cb86f72194850947ad8c1a1fdb4ee3076e5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: BUILT=1 npm run test:browser
