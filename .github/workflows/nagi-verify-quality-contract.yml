@@ -1,0 +1,35 @@
+name: Verify production quality contract separation
+on:
+  push:
+    branches: [nagi/verify-quality-contract-292bc81]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 292bc815d781db675922017a0f86b9665963fa3d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  strategies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 292bc815d781db675922017a0f86b9665963fa3d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-separated-strategies
+          path: test-results/strategies-full.json
