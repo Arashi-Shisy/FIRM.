@@ -57,3 +57,7 @@
 保有/売却済/配当/取得原価/停止・非上場の区別、集中度、ウォッチ登録/解除/reload・別世界scope、実IndexedDB本編保存bytes SHA同一、既存売買操作を検証。実機390×844にて[portfolio-watch](https://github.com/Arashi-Shisy/FIRM./actions/runs/53194950714/artifacts/18423309143)・[investment-screener](https://github.com/Arashi-Shisy/FIRM./actions/runs/53194950714/artifacts/18423931090)を目視。長い社名3行・星固定、横スクロール末端でも社名と指標を閲覧可能、全体横溢れなし。既存D2表示との回帰なし。
 
 経済一致は20/500社seed42で経過0/1/13週（実週1/2/14、53/54/66）を毎週advance＋週増加assertで確認。全状態SHA6測定すべてbaseline/candidate一致、測定時点ごとのSHA変化を確認し、除外項目0。株価・注文・乱数・ゲーム経済・本編保存ロジックの変更なし。専用CI workflowは本番に含めない。E全ブラウザ・世界・戦略・scale最終検証に引き継ぐ。
+
+### E統合検証
+
+全長期経済比較・性能・保存再現と全17ブラウザの最終結果は [COMPANY_VALUATION.md](COMPANY_VALUATION.md#e-企業価値投資分析の統合最終検証2027-01-02) に記録。D3のウォッチリスト追加で旧supply試験が汎用button locatorから☆を取得してしまう問題を修正したが、ゲーム機能は変更していない。全17ブラウザと基準supply、全単体449、world/strategy/scale、正規保存再現が合格。長期経済は基準と完全一致。
