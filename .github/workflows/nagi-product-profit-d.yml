@@ -1,0 +1,80 @@
+name: Nagi product profit D integrated comparison
+on:
+  push:
+    branches: [nagi-product-profit-d]
+permissions:
+  contents: read
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [candidate, baseline]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision == 'candidate' && 'b015b236fcf117087a350e10efebcf2b3f3efdcc' || 'a8679605e12f1b318ac85fe22475c2753501deeb' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-${{ matrix.revision }}
+          path: test-results/world-full.json
+  strategies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [candidate, baseline]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision == 'candidate' && 'b015b236fcf117087a350e10efebcf2b3f3efdcc' || 'a8679605e12f1b318ac85fe22475c2753501deeb' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strategies-${{ matrix.revision }}
+          path: test-results/strategies-full.json
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b015b236fcf117087a350e10efebcf2b3f3efdcc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 npm run test:browser
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b015b236fcf117087a350e10efebcf2b3f3efdcc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:scale
