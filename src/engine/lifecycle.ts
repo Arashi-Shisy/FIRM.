@@ -1,6 +1,7 @@
 import type { Game, Item, Task } from "./types";
 import type { Product } from "./exchange";
 import type { Company } from "./business";
+import { announcementSnapshot, type LaunchPlan } from "./launchPlanning";
 export type Ref = { company: number; sku: number };
 export type Row = [
   week: number,
@@ -12,7 +13,12 @@ export type Row = [
   share: number | null,
   rank: number | null,
 ];
-type Milestone = { week: number; text: string; people?: number[] };
+type Milestone = {
+  week: number;
+  text: string;
+  people?: number[];
+  private?: boolean;
+};
 export interface Life {
   publishedFinal?: boolean;
   published?: { total: number[]; best: (number | null)[]; bestWeek: number[] };
@@ -30,7 +36,7 @@ export interface Life {
   effort?: number;
   price?: number;
   // Only staged new products carry this field; old products with unknown release dates remain saleable.
-  launch?: { completed: number; announced?: number };
+  launch?: LaunchPlan;
   productionEnd?: number;
   salesEnd?: number;
 }
@@ -117,8 +123,9 @@ export function available(p: Item, t: Task) {
 export type Strategy = {
   type: "product";
   item: number;
-  action: "price" | "stop" | "end" | "announce" | "launch";
+  action: "price" | "stop" | "end" | "announce" | "launch" | "schedule";
   price?: number;
+  week?: number;
 };
 export function strategy(g: Game, c: Strategy) {
   const old = g.items[c.item];
@@ -129,6 +136,36 @@ export function strategy(g: Game, c: Strategy) {
     life: structuredClone(old.life ?? start(g.week)),
   });
   const l = p.life!;
+  if (c.action === "schedule") {
+    if (!preparing(p)) throw Error("発売準備中の製品を選択してください");
+    const plan = l.launch!;
+    const date = c.week;
+    if (
+      date != null &&
+      (!Number.isSafeInteger(date) || date <= g.week || date > g.week + 52)
+    )
+      throw Error("発売予定は次週から52週先まで指定できます");
+    if (date === plan.scheduled) throw Error("現在と同じ設定です");
+    const prior = plan.scheduled;
+    if (
+      plan.announced != null &&
+      prior != null &&
+      (date == null || date > prior)
+    ) {
+      plan.delays = (plan.delays ?? 0) + 1;
+      plan.delayedAt = g.week;
+    }
+    if (date == null) delete plan.scheduled;
+    else plan.scheduled = date;
+    plan.revision = (plan.revision ?? 0) + 1;
+    note(
+      l,
+      g.week,
+      date == null ? "発売予定を取り消し" : "発売予定 第" + date + "週",
+    );
+    if (plan.announced == null) l.events.at(-1)!.private = true;
+    return;
+  }
   if (c.action === "announce" || c.action === "launch") {
     if (!preparing(p)) throw Error("発売準備中の製品を選択してください");
     if (c.action === "announce" && l.launch!.announced != null)
@@ -165,10 +202,13 @@ export function strategy(g: Game, c: Strategy) {
       }
     }
     if (c.action === "announce") {
-      l.launch!.announced = g.week;
+      Object.assign(l.launch!, announcementSnapshot(g, p), {
+        announced: g.week,
+      });
       note(l, g.week, "製品発表");
     } else {
       p.launched = g.week;
+      delete l.launch!.scheduled;
       note(l, g.week, "発売");
       if (l.predecessor != null) {
         const prior = g.items[l.predecessor];

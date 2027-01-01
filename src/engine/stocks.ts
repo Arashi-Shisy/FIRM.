@@ -12,6 +12,7 @@ import {
   equityRelationship,
 } from "./ownership";
 import { clearMarket } from "./auction";
+import { issuerLaunchSignal } from "./launchPlanning";
 import {
   A,
   assets,
@@ -70,6 +71,7 @@ export interface Stock {
     equity: number;
     growth: number;
   };
+  releaseAttention?: { week: number; value: number; change: number };
   irWeeks?: number[];
   ir?: { clarity?: number; week: number; message: string; impact: number };
   events: { week: number; text: string }[];
@@ -836,6 +838,16 @@ export function matchStocks(g: Game, w: number) {
       if (x.events[0]?.text !== "倒産・売買停止") event(x, w, "倒産・売買停止");
       continue;
     }
+    const value = issuerLaunchSignal(
+      e.firms[id]
+        ? Object.values(e.firms[id].business?.inventory ?? {})
+        : g.items,
+      w,
+    );
+    const priorValue = x.releaseAttention?.value ?? 0;
+    const changed = value !== priorValue;
+    if (changed)
+      x.releaseAttention = { week: w, value, change: value - priorValue };
     if (w % 13 === 0 && x.report?.week !== w) {
       disclose(x, b, w);
       if (x.report?.week === w) {
@@ -849,9 +861,9 @@ export function matchStocks(g: Game, w: number) {
     }
     if (x.ir?.week === w) {
       (x.irWeeks ??= []).push(w);
-      if (x.outlook && x.report?.week !== w)
-        refreshExpectations(g, id, w, false);
     }
+    if ((changed || x.ir?.week === w) && x.outlook && x.report?.week !== w)
+      refreshExpectations(g, id, w, false);
     bar(x, w);
   }
   auction.fills = clearMarket(e, w, halted, (id, price, qty) =>

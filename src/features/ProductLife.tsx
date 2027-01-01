@@ -30,6 +30,12 @@ import { direction, budgets } from "../engine/design";
 import { gameDate as date } from "./display";
 import { cutoff } from "../engine/stocks";
 import { productStats } from "../engine/exchange";
+import {
+  launchCategory,
+  launchInterest,
+  launchChoiceBonus,
+} from "../engine/launchPlanning";
+import { launchAdvice } from "./advice";
 import type { Game } from "../engine";
 
 const display = (n: number | null | undefined, i: number) =>
@@ -110,7 +116,13 @@ export function ProfileView({
               開発元　
               <CompanyLink id={company} />
             </p>
-            <p>発表日　{date(l.launch!.announced!)}　発売日　未定</p>
+            <p>
+              発表日　{date(l.launch!.announced!)}　発売予定　
+              {l.launch!.scheduled == null ? "未定" : date(l.launch!.scheduled)}
+            </p>
+            <p>
+              市場期待度　{Math.round(launchInterest(p, g.week) * 100)} / 100 点
+            </p>
             <Table
               titles="設計性能(点) 基準価格(万円/個)"
               rows={[[p.q, money(p.price)]]}
@@ -144,6 +156,9 @@ export function ProfileView({
               　開発完了 {date(l.launch.completed)}
               {l.launch.announced != null && (
                 <>　発表 {date(l.launch.announced)}</>
+              )}
+              {own && l.launch.scheduled != null && (
+                <>　発売予定 {date(l.launch.scheduled)}</>
               )}
             </>
           )}
@@ -246,8 +261,9 @@ export function ProfileView({
             .filter(
               (e) =>
                 own ||
-                e.week <= cutoff(g.week) ||
-                !/(初販売|初生産|販売 .*突破)/.test(e.text),
+                (!e.private &&
+                  (e.week <= cutoff(g.week) ||
+                    !/(初販売|初生産|販売 .*突破)/.test(e.text))),
             )
             .reverse()}
           search={(e) => e.text + members(e.people ?? [])}
@@ -456,9 +472,15 @@ function Actions({
   const [price, set] = useState(l.price ?? p.price),
     [confirm, ask] = useState<"stop" | "end">(),
     [error, warn] = useState("");
-  function send(action: Strategy["action"], price?: number) {
+  const [weeks, setWeeks] = useState(
+    l.launch?.scheduled == null
+      ? launchCategory(p).weeks
+      : Math.max(1, l.launch.scheduled - g.week),
+  );
+  const ready = pending ? launchAdvice(g, sku) : undefined;
+  function send(action: Strategy["action"], price?: number, week?: number) {
     try {
-      dispatch({ type: "product", action, item: sku, price });
+      dispatch({ type: "product", action, item: sku, price, week });
       ask(undefined);
       warn("");
     } catch (e) {
@@ -492,7 +514,8 @@ function Actions({
       {pending && (
         <>
           <p>
-            <b>{productState(p)}</b>　初期在庫 {p.qty ?? 0} 個
+            <b>{productState(p)}</b>　初期在庫 {p.qty ?? 0} 個　発売予定{" "}
+            {l.launch!.scheduled == null ? "未定" : date(l.launch!.scheduled)}
           </p>
           <p>
             発売前に生産・販売先の割当・価格の設定ができます。実際の販売・継続契約は発売後です。
@@ -509,12 +532,58 @@ function Actions({
               今すぐ発売
             </button>
           </div>
+          <div className="tabs">
+            <label>
+              発売予定（今から何週後）
+              <input
+                type="number"
+                min={1}
+                max={52}
+                value={weeks || ""}
+                onChange={(e) => setWeeks(+e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={
+                !Number.isInteger(weeks) ||
+                weeks < 1 ||
+                weeks > 52 ||
+                l.launch!.scheduled === g.week + weeks
+              }
+              onClick={() => send("schedule", undefined, g.week + weeks)}
+            >
+              発売予定を設定
+            </button>
+            {l.launch!.scheduled != null && (
+              <button type="button" onClick={() => send("schedule")}>
+                予約解除
+              </button>
+            )}
+          </div>
+          {ready && (
+            <>
+              <Table
+                titles="実在庫(個) 販売枠目安(個/週) 初期在庫目安(個)"
+                rows={[[p.qty ?? 0, ready.weekly, ready.target]]}
+              />
+              <p>凪の助言：{ready.message}</p>
+            </>
+          )}
+          {l.launch!.announced != null && (
+            <p>
+              市場期待度 {Math.round(100 * launchInterest(p, g.week))} / 100
+              点　発売時の購入選択に一時反映。延期で低下します。
+            </p>
+          )}
           {!p.qty && (
             <small className="warn">
               在庫がありません。発売後に欠品する可能性があります。
             </small>
           )}
-          <small>発表は任意です。発表後は製品広告を設定できます。</small>
+          <small>
+            発表は任意です。発表後は製品広告を設定できます。発売予定を設定した場合、該当週の週送り開始時に販売解禁します。
+          </small>
         </>
       )}
       <div className="tabs">
@@ -551,6 +620,12 @@ function Actions({
           </>
         )}
       </div>
+      {!pending && !!launchChoiceBonus(p, g.week) && (
+        <p>
+          発売時の期待効果：購入選択の重み +
+          {(launchChoiceBonus(p, g.week) * 100).toFixed(1)}%
+        </p>
+      )}
       {l.salesEnd == null && (
         <>
           <label>

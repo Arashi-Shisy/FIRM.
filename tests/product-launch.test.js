@@ -215,3 +215,103 @@ test("発売前の週送りで実生産・在庫計上、発売後に店舗販�
   assert.ok(g.items[sku].weekly.sold > 0);
   assert.ok(g.items[sku].life.events.some((e) => e.text === "初販売"));
 });
+
+test("非公開予約、発表後の予定更新・延期・取消、週送りによる販売解禁と保存復元", () => {
+  let g = setup(),
+    sku = make(g, "予約製品", true);
+  const schedule = (week) => ({
+    type: "product",
+    action: "schedule",
+    item: sku,
+    week,
+  });
+  const first = g.week;
+  for (const week of [first, first + 53, first + 1.5])
+    assert.throws(() => apply(g, schedule(week)), /52週/);
+  const before = g;
+  g = apply(g, schedule(first + 2));
+  assert.equal(before.items[sku].life.launch.scheduled, undefined);
+  assert.ok(!g.news.some((n) => n.title.includes("予約製品")));
+  assert.equal(g.items[sku].life.events.at(-1).private, true);
+  assert.equal(g.items[sku].life.launch.scheduled, first + 2);
+  g = apply(g, { type: "product", action: "announce", item: sku });
+  assert.ok(
+    g.news.some(
+      (n) =>
+        n.title.includes("予約製品を発表") &&
+        n.body.includes("第" + (first + 2) + "週"),
+    ),
+  );
+  const attention = g.items[sku].life.launch.attention;
+  g = apply(g, schedule(first + 3));
+  assert.equal(g.items[sku].life.launch.delays, 1);
+  assert.equal(g.items[sku].life.launch.attention, attention);
+  assert.ok(g.news.some((n) => n.title.includes("発売予定を公表・更新")));
+  g = apply(g, schedule());
+  assert.equal(g.items[sku].life.launch.scheduled, undefined);
+  assert.equal(g.items[sku].life.launch.delays, 2);
+  g = apply(g, schedule(first + 1));
+  assert.equal(g.items[sku].life.launch.delays, 2);
+  install(g, facility(g.items[sku]), true);
+  install(g, retail, true);
+  stock(g, sku, 12, 5);
+  g.units = [
+    {
+      role: 3,
+      ids: [1],
+      task: {
+        role: 3,
+        rate: 100,
+        list: [sku],
+        name: "予約店舗",
+        label: "店舗",
+      },
+    },
+  ];
+  const opening = g.items[sku].qty;
+  advance(g);
+  assert.equal(g.items[sku].qty, opening);
+  assert.equal(g.items[sku].launched, undefined);
+  const loaded = restore(JSON.parse(JSON.stringify(g)));
+  advance(g);
+  advance(loaded);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(g)),
+    JSON.parse(JSON.stringify(loaded)),
+  );
+  assert.equal(g.items[sku].launched, first + 1);
+  assert.ok(g.items[sku].weekly.sold > 0);
+  assert.equal(g.items[sku].life.launch.scheduled, undefined);
+  assert.equal(
+    g.items[sku].life.events.filter((e) => e.text === "発売").length,
+    1,
+  );
+  assert.ok(
+    g.news.some(
+      (n) => n.title.includes("予約製品を発売") && n.week === first + 1,
+    ),
+  );
+  assert.equal(
+    g.economy.profiles[0].career.filter((s) => s.includes("予約製品")).length,
+    1,
+  );
+});
+
+test("未発表の予約発売では発表効果なし・担当者の経歴は実発売の一度だけ", () => {
+  let g = setup(),
+    sku = make(g, "無発表予約", true);
+  const week = g.week + 1;
+  g = apply(g, { type: "product", action: "schedule", item: sku, week });
+  advance(g);
+  assert.ok(
+    !g.economy.profiles[0].career.some((s) => s.includes("無発表予約")),
+  );
+  advance(g);
+  assert.equal(g.items[sku].launched, week);
+  assert.equal(g.items[sku].life.launch.announced, undefined);
+  assert.equal(
+    g.economy.profiles[0].career.filter((s) => s.includes("無発表予約")).length,
+    1,
+  );
+  assert.ok(g.news.some((n) => n.title.includes("無発表予約を発売")));
+});

@@ -343,11 +343,23 @@ export function publicStockSignal(
           (r) => r.week < week && r.forward.last === snapshot.forward.last,
         )
       : undefined;
+  const revision =
+    prior && expected
+      ? Math.tanh((expected.net - prior.forward.range.median.net) / scale)
+      : 0;
+  const launchEvent =
+    x.releaseAttention?.week === week
+      ? clamp(x.releaseAttention.change * 0.6, -0.6, 0.6)
+      : undefined;
+  // A product announcement has both a forecast and a sentiment component.
+  // Blend rather than add them; published earnings surprises retain precedence.
   const news =
     surprise?.signal ??
-    (prior && expected
-      ? Math.tanh((expected.net - prior.forward.range.median.net) / scale)
-      : 0);
+    (launchEvent == null
+      ? revision
+      : prior
+        ? 0.7 * revision + 0.3 * launchEvent
+        : launchEvent);
 
   const earlier = x.bars.filter((b) => b.week <= week - 4).at(-1)?.close;
   const momentum =

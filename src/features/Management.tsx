@@ -868,7 +868,7 @@ function Assignment({
                 checked={prepareLaunch}
                 onChange={(e) => setPrepareLaunch(e.target.checked)}
               />{" "}
-              開発後に発売準備を行う（任意発表・手動発売）
+              開発後に発売準備を行う（任意発表・発売日設定）
             </label>
           )}
           <p>

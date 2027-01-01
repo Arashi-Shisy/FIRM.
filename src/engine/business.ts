@@ -33,6 +33,7 @@ import {
   recordWeek,
   saleable,
   preparing,
+  strategy,
   type Origin,
 } from "./lifecycle";
 import { design } from "./design";
@@ -913,6 +914,22 @@ function* tradeRound(
 }
 export function operate(g: Game, week: number, beforeFounding = false) {
   const all = companiesForWeek(g, week, beforeFounding);
+  // Due releases happen before contracting, production and the consumer market.
+  // Work on the week draft; propagate any newly public contributor records to the root.
+  for (const c of all) {
+    if (c.state.book?.failed != null) continue;
+    for (const [item, p] of c.state.items.entries()) {
+      const due = p.life?.launch?.scheduled;
+      if (!p.own || !preparing(p) || due == null || due > week) continue;
+      c.state.economy.profiles = g.economy.profiles;
+      strategy(c.state, { type: "product", item, action: "launch" });
+      g.economy.profiles = c.state.economy.profiles;
+      for (const u of tradeViews(c.state.units))
+        if ((u.task?.role === 1 || u.task?.role === 2) && u.task.item === item)
+          c.output.set(categoryOf(c, item), item);
+    }
+  }
+  for (const c of all) c.state.economy.profiles = g.economy.profiles;
   const contracts = contractRound(g, all, week);
   const plans = new Set<number>();
   const pool =

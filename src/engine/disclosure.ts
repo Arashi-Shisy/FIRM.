@@ -37,7 +37,13 @@ function publicInputs(g: Game, id: number, week: number, beforeClose: boolean) {
       x.ir && x.ir.week <= week && week - x.ir.week < 13
         ? x.ir.clarity
         : undefined,
-    sectorGrowth: (e.demand - 100) / 200 + (20 - e.rate) / 500 + launch * 0.015,
+    sectorGrowth:
+      (e.demand - 100) / 200 +
+      (20 - e.rate) / 500 +
+      launch * 0.015 +
+      (x.releaseAttention && x.releaseAttention.week <= week
+        ? x.releaseAttention.value * 0.06
+        : 0),
   };
 }
 

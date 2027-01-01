@@ -5,6 +5,7 @@ import {
 import { lines as portfolio, pack } from "../engine/portfolio";
 import { isTrade, tradePoints } from "../engine/types";
 import { awareness, fame } from "../engine/publicity";
+import { launchCategory } from "../engine/launchPlanning";
 import type { Game, Task } from "../engine/types";
 import { cashPlan, playerBook } from "../engine/accounting";
 import { visible } from "../engine/economy";
@@ -654,4 +655,59 @@ export function bankTip(g: Game, change: number) {
       ? "支払いに不足します。借入額と予定支出を見直しましょう。"
       : "未見積の取引や税金等は別途確保しましょう。計画支出は反映済みです。")
   );
+}
+
+// A launch checklist uses the player's configured distribution, not the entire market
+// as if it were assured orders. The target is advisory; no cash or stock is reserved.
+export function launchAdvice(g: Game, sku: number) {
+  const p = g.items[sku],
+    plan = productionPlan(g);
+  const category = g.items.findIndex((x) => !x.own && x.name === p.category);
+  const demand = g.economy.markets[category]?.demand ?? 0;
+  const retail = [...plan.shops].reduce((n, [u, slots]) => {
+    const t = u.task;
+    return (
+      n +
+      (t?.role === 3 && t.list.includes(sku)
+        ? Math.floor(slots / Math.max(1, new Set(t.list).size))
+        : 0)
+    );
+  }, 0);
+  const wholesale = g.units.reduce(
+    (n, u) =>
+      n +
+      (u.ids.length
+        ? portfolio(u.task).reduce(
+            (sum, t) =>
+              sum + (t.role === 2 && !t.buy && t.item === sku ? t.count : 0),
+            0,
+          )
+        : 0),
+    0,
+  );
+  const weekly = Math.min(retail, demand) + wholesale;
+  const desired = Math.ceil(
+    weekly * (launchCategory(p).sensitivity >= 0.55 ? 2 : 1),
+  );
+  const financesPlan = finances(g);
+  const direct = Math.max(1, makeCost(g, sku, Math.max(1, weekly)).direct);
+  const affordable = Math.floor(Math.max(0, financesPlan.spare) / direct);
+  const target = Math.min(desired, (p.qty ?? 0) + affordable);
+  const capacity = plan.capacity.get(sku) ?? 0;
+  const message = !weekly
+    ? "先に営業または店舗に製品を割り当てましょう。販売先なしでは初期在庫の積み増しは不要です。"
+    : target < desired
+      ? "手元資金と固定費の余裕を優先し、初期在庫は少なめに。"
+      : capacity < weekly
+        ? "販売設定に対して週産能力が不足しています。初期在庫を確保するか販売枠を見直してください。"
+        : (p.qty ?? 0) < target
+          ? "目安まで初期在庫を確保してから発売すると欠品リスクを抑えられます。"
+          : "初期在庫は目安を満たしています。発売日と価格を確認しましょう。";
+  return {
+    weekly,
+    target,
+    message:
+      message +
+      " 販売枠は設定・設備からの推計で、受注・売上の確約ではありません。",
+  };
 }

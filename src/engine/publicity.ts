@@ -10,6 +10,7 @@ import {
 import type { Company } from "./business";
 import type { Game, Task, Item } from "./types";
 import { available, preparing } from "./lifecycle";
+import { addLaunchPublicity } from "./launchPlanning";
 
 export type Campaign = {
   budget?: number;
@@ -151,8 +152,10 @@ export function publicize(g: Game, t: Media, ability: number, competition = 0) {
       (1 - Math.exp((-Math.sqrt(fee) * (ability + 20)) / 1200)) /
       (1 + Math.sqrt(size / 400) + Math.sqrt(competition / 100));
     const next = Math.min(100, current + (100 - current) * reach);
-    if (x) x.ad = (next - 35) / 2;
-    else pr.fame = next;
+    if (x) {
+      x.ad = (next - 35) / 2;
+      addLaunchPublicity(x, next - current);
+    } else pr.fame = next;
     message = (x ? "製品認知度 " : "企業知名度 ") + Math.round(next);
   }
   playerPost(g, A.Ads, A.Cash, fee);

@@ -59,6 +59,15 @@ try {
     await dialog.getByRole("button", { name: "広告", exact: true }).count(),
     0,
   );
+  await dialog.getByLabel("発売予定（今から何週後）").fill("2");
+  await dialog
+    .getByRole("button", { name: "発売予定を設定", exact: true })
+    .click();
+  assert.ok(
+    await dialog
+      .getByRole("button", { name: "予約解除", exact: true })
+      .isVisible(),
+  );
   await dialog.getByRole("button", { name: "製品を発表", exact: true }).click();
   assert.ok(
     await dialog
@@ -67,6 +76,21 @@ try {
   );
   assert.ok(
     await dialog.getByRole("button", { name: "広告", exact: true }).isVisible(),
+  );
+  assert.match(await dialog.innerText(), /市場期待度/);
+  await dialog.getByLabel("発売予定（今から何週後）").fill("3");
+  await dialog
+    .getByRole("button", { name: "発売予定を設定", exact: true })
+    .click();
+  assert.ok(
+    await dialog
+      .getByRole("button", { name: "予約解除", exact: true })
+      .isVisible(),
+  );
+  await dialog.getByRole("button", { name: "予約解除", exact: true }).click();
+  assert.equal(
+    await dialog.getByRole("button", { name: "予約解除", exact: true }).count(),
+    0,
   );
   await p.setViewportSize({ width: 390, height: 844 });
   assert.equal(
@@ -97,7 +121,9 @@ try {
   assert.match(await p.locator(".content").innerText(), /を発表/);
   assert.match(await p.locator(".content").innerText(), /を発売/);
   assert.deepEqual(errors, []);
-  console.log("発売準備→発表→発売、ニュース、390px表示: OK");
+  console.log(
+    "発売準備→予約・発表→延期・予約解除→発売、ニュース、390px表示: OK",
+  );
 } finally {
   await b.close();
   await server.close();

@@ -11,6 +11,7 @@ import {
   type Ref,
 } from "./lifecycle";
 import { cashPlan, earnings, A } from "./accounting";
+import { launchInterest } from "./launchPlanning";
 
 export const sections = [
   "企業",
@@ -346,8 +347,39 @@ export function commandNews(prev: Game, g: Game, c: Command) {
         "、基準価格は" +
         fmt(p.price) +
         "万円。" +
-        (announced ? "発売日は未定。" : "販売を開始した。"),
+        (announced
+          ? (p.life?.launch?.scheduled == null
+              ? "発売日は未定。"
+              : "発売予定は通算第" + p.life.launch.scheduled + "週。") +
+            "発表時の期待度 " +
+            Math.round(100 * launchInterest(p, g.week)) +
+            "点。"
+          : "販売を開始した。"),
     });
+  }
+  if (c.type === "product" && c.action === "schedule") {
+    const product = { company: me, sku: c.item },
+      p = itemAt(g, product)!,
+      l = p.life!.launch!;
+    if (l.announced != null)
+      add({
+        key: "schedule:" + me + "/" + c.item + "/" + l.revision,
+        section: "製品",
+        companies,
+        product,
+        market: categories.get(p.category!),
+        importance: 2,
+        title:
+          name +
+          "、" +
+          p.name +
+          "の発売予定を" +
+          (l.scheduled == null ? "取り消し" : "公表・更新"),
+        body:
+          l.scheduled == null
+            ? "発売日は未定となった。"
+            : "発売予定は通算第" + l.scheduled + "週。",
+      });
   }
   if (c.type === "product" && (c.action === "stop" || c.action === "end")) {
     const product = { company: me, sku: c.item },
@@ -695,9 +727,7 @@ function productStories(
             (other.launched == null || other.launched < week)
           );
         });
-        const people = l.events.find(
-          (v) => v.week === week && v.text === "開発完了",
-        )?.people;
+        const people = l.events.find((v) => v.text === "開発完了")?.people;
         add({
           ...base,
           key: "launch:" + key,

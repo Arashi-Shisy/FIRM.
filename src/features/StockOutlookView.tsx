@@ -164,6 +164,15 @@ export function StockOutlookView({
       : undefined;
   return (
     <Panel title="業績予想・市場の期待">
+      {stock.releaseAttention &&
+        stock.releaseAttention.week <= week &&
+        !!stock.releaseAttention.value && (
+          <p>
+            新製品発表による期待　{stock.releaseAttention.value > 0 ? "+" : ""}
+            {Math.round(stock.releaseAttention.value * 100)} /
+            100点（株価上昇率ではありません）
+          </p>
+        )}
       <Hint
         text={
           (surprise

@@ -409,3 +409,66 @@ test("同種の専用設備は移管するラインだけに追随し、吸収�
   assert.equal(g.book.equipment.length, 2);
   assert.equal(g.units.filter((u) => u.facilityLine === "small").length, 2);
 });
+
+test("完全子会社での未発表発売予約は自社に混入せず、週送りで一度だけ公開される", () => {
+  let g = split(root(), { capital: 700 });
+  g = act(g, "focus");
+  g = apply(g, { type: "team", role: 0, ids: [1, 2], name: "子会社開発" });
+  g = apply(g, {
+    type: "assign",
+    index: 0,
+    task: {
+      role: 0,
+      item: 5,
+      label: "子会社開発",
+      name: "子会社予約製品",
+      prepareLaunch: true,
+    },
+  });
+  for (
+    let i = 0;
+    i < 20 && !g.economy.firms[20].business.units[0].task.done;
+    i++
+  )
+    advance(g);
+  const b = g.economy.firms[20].business;
+  const entry = Object.entries(b.inventory).find(
+    ([, p]) => p.name === "子会社予約製品",
+  );
+  assert.ok(entry);
+  const sku = Number(entry[0]),
+    due = g.week + 1;
+  g = apply(g, { type: "product", action: "schedule", item: sku, week: due });
+  assert.equal(
+    g.economy.firms[20].business.inventory[sku].life.launch.scheduled,
+    due,
+  );
+  assert.ok(!g.items.some((p) => p.name === "子会社予約製品"));
+  const loaded = restore(JSON.parse(JSON.stringify(g)));
+  for (const state of [g, loaded]) {
+    advance(state);
+    advance(state);
+    check(state);
+    const item = state.economy.firms[20].business.inventory[sku];
+    assert.equal(item.launched, due);
+    assert.equal(item.life.events.filter((e) => e.text === "発売").length, 1);
+    assert.ok(!item.life.launch.scheduled);
+    assert.ok(!state.items.some((p) => p.name === "子会社予約製品"));
+    assert.equal(
+      state.economy.profiles[1].career.filter((s) =>
+        s.includes("子会社予約製品"),
+      ).length,
+      1,
+    );
+    assert.ok(
+      state.news.some(
+        (n) =>
+          n.title.includes("子会社予約製品を発売") && n.product.company === 20,
+      ),
+    );
+  }
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(g.economy.firms[20].business.inventory)),
+    JSON.parse(JSON.stringify(loaded.economy.firms[20].business.inventory)),
+  );
+});

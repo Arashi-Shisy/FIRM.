@@ -1,5 +1,6 @@
 import { recordOrgSale } from "./orgManagement";
 import { saleable, preparing } from "./lifecycle";
+import { launchChoiceBonus } from "./launchPlanning";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
@@ -50,6 +51,7 @@ export interface Product {
   brand: number;
   awareness: number;
   age: number;
+  launchBonus?: number;
   supply: number;
   sold: number;
   bySegment: number[];
@@ -412,15 +414,18 @@ export function allocate(
         p.brand / 25,
         3 / (1 + p.age / 13),
       ][k];
-      return Math.exp(
-        bound(
-          value +
-            p.reliability / 150 +
-            p.awareness / 120 -
-            (p.price / m.average) * m.elasticity * 0.4,
-          -12,
-          12,
-        ),
+      return (
+        Math.exp(
+          bound(
+            value +
+              p.reliability / 150 +
+              p.awareness / 120 -
+              (p.price / m.average) * m.elasticity * 0.4,
+            -12,
+            12,
+          ),
+        ) *
+        (1 + (p.launchBonus ?? 0))
       );
     });
     if (!reconsider) {
@@ -681,7 +686,9 @@ export function clearMarkets(
               1,
               Math.round((Math.max(model.price, x.cost ?? 0) * t.rate) / 100),
             );
+          const launchBonus = launchChoiceBonus(model, week);
           listings[id].push({
+            ...(launchBonus ? { launchBonus } : {}),
             ...(ref ? { ref } : {}),
             ...(model.efficiency ? { efficiency: model.efficiency } : {}),
             name: model.name,
