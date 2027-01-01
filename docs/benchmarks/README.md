@@ -24,3 +24,5 @@
 - [生産品質の能力スケール修正と契約検証の分離](production-quality.md)
 
 - [初期職歴と実務習熟の基盤（⑦-B1）](career-experience-b1.md)
+
+- [品目別実効能力の統合検証（⑦-B2）](career-experience-b2.md)

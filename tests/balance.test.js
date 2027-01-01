@@ -80,10 +80,11 @@ function run(initial, rate, target) {
 
 test("同じ開発完了セーブから価格・週産を変え、短期と中期で利益順位が変わる", () => {
   // Compare the first four weeks with the first half year.
-  // この市場では立ち上がりの在庫負担と半年後の数量効果を両方観測できる。
-  const g = setup(7);
-  const lean = run(g, 140, 8),
-    volume = run(g, 140, 10),
+  // 専門性導入後のseed3では立ち上がりの在庫負担と半年後の数量効果を両方観測できる。
+  // 旧seed7・140%の結果はbenchmarks/career-experience-b2.mdに記録する。比較の不等式は維持。
+  const g = setup(3);
+  const lean = run(g, 145, 8),
+    volume = run(g, 145, 10),
     premium = run(g, 150, 10);
   assert.ok(
     lean[0][0] > volume[0][0] &&
@@ -91,7 +92,7 @@ test("同じ開発完了セーブから価格・週産を変え、短期と中�
       lean[0][2] < volume[0][2],
   );
   assert.ok(volume[2][0] > lean[2][0] && volume[2][0] > premium[2][0]);
-  assert.deepEqual(run(JSON.parse(JSON.stringify(g)), 140, 8), lean);
+  assert.deepEqual(run(JSON.parse(JSON.stringify(g)), 145, 8), lean);
   assert.equal(g.week, 4);
 });
 test("目標在庫・休止を仕入枠に反映し、掛金と現金を超えない", () => {
