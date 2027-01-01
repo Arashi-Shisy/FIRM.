@@ -1,3 +1,4 @@
+import { aspirationLabel } from "../engine/careerAspiration";
 import { hiring } from "./advice";
 import { Hint } from "./Guide";
 import { useState } from "react";
@@ -195,6 +196,10 @@ export function Recruitment({
                     value: (i) => roles[e.profiles[i].preference],
                   },
                   {
+                    label: "キャリア志向",
+                    value: (i) => aspirationLabel(g, i),
+                  },
+                  {
                     label: roles[c.job] + "能力（推定）",
                     value: (i) => assessment(i, c.job, c.ability).value,
                     cell: (i) =>
@@ -347,6 +352,10 @@ export function Recruitment({
                 label: "志向",
                 left: true,
                 value: (i) => roles[e.profiles[i].preference],
+              },
+              {
+                label: "キャリア志向",
+                value: (i) => aspirationLabel(g, i),
               },
               {
                 label: roles[job] + "能力（推定）",

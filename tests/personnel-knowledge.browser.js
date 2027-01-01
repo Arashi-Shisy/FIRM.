@@ -106,6 +106,10 @@ try {
   const close = async () =>
     dialog.getByRole("button", { name: "×", exact: true }).click();
   await open("観測済社員");
+  assert.match(
+    await dialog.innerText(),
+    /キャリア志向 (専門|管理職|挑戦|安定)志向/,
+  );
   assert.match(await dialog.locator(".skills").innerText(), /生産\s*80/);
   assert.match(await dialog.locator(".skills").innerText(), /開発\s*—/);
   assert.doesNotMatch(await dialog.innerText(), /センス|成長性/);
@@ -136,6 +140,10 @@ try {
   await p.getByRole("button", { name: "採用・経歴", exact: true }).click();
   await p.getByLabel("氏名を検索").fill("採用検証応募者");
   await open("採用検証応募者");
+  assert.match(
+    await dialog.innerText(),
+    /キャリア志向 (専門|管理職|挑戦|安定)志向/,
+  );
   const first = await dialog.locator(".skills").innerText();
   assert.ok(first.includes(expected), first);
   assert.doesNotMatch(await dialog.innerText(), /センス|成長性/);

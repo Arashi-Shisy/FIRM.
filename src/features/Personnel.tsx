@@ -1,4 +1,8 @@
 import {
+  aspirationLabel,
+  managementHistoryWeeks,
+} from "../engine/careerAspiration";
+import {
   salaryReviewPlan,
   salaryPolicies,
   maxWeeklySalary,
@@ -85,6 +89,7 @@ export function Personnel() {
     "満足度",
     "志向",
     "実務経験(週)",
+    "キャリア志向",
   ];
   const [hidden, hide] = useState<string[]>(() => {
     try {
@@ -121,6 +126,7 @@ export function Personnel() {
       own ? a.satisfaction : undefined,
       roles[a.preference],
       a.experience,
+      aspirationLabel(g, i),
     ];
   }
   const tabs = [
@@ -353,7 +359,7 @@ export function Personnel() {
           }
         >
           <small>
-            職種能力は0〜100点、範囲は推定、—は未確認。社員は実働4〜13週で判明します。志向は本人の希望職種で、実務・満足度・採用条件に影響。実務経験は勤続期間とは別。部署・事業部の管理職は組織画面で任命します。
+            職種能力は0〜100点、範囲は推定、—は未確認。社員は実働4〜13週で判明します。志向は本人の希望職種。キャリア志向は専門・管理職・挑戦・安定への希望です。実務経験は勤続期間とは別。部署・事業部の管理職は組織画面で任命します。
           </small>
           <Mix
             parts={[
@@ -546,6 +552,14 @@ export function Organization({
             value: (i) => (i < 0 ? "—" : g.people[i].unit || "専任可"),
           },
           {
+            label: "キャリア志向",
+            value: (i) => (i < 0 ? "—" : aspirationLabel(g, i)),
+          },
+          {
+            label: "管理職経験(週)",
+            value: (i) => (i < 0 ? undefined : managementHistoryWeeks(g, i)),
+          },
+          {
             label: "管理能力",
             value: (i) =>
               i >= 0
@@ -684,7 +698,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
           <small>
             {a.retired || a.founder ? "最終年俸" : "年俸"}{" "}
             <Salary weekly={p.salary} />
-            　志向 {roles[a.preference]}　実務経験 {a.experience}週（営業
+            　職種志向 {roles[a.preference]}　キャリア志向{" "}
+            {aspirationLabel(g, id)}　実務経験 {a.experience}週（営業
             {a.tradeWeeks?.[0] ?? 0}週・調達{a.tradeWeeks?.[1] ?? 0}週）
           </small>
         </div>
@@ -865,7 +880,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
                   ["労働市場の基準年俸", <Salary weekly={g.economy.wage} />],
                   ["相場差", (p.salary - g.economy.wage) * 52 + "万円/年"],
                   ["満足度", <Rating value={a.satisfaction} />],
-                  ["志向", roles[a.preference]],
+                  ["職種志向", roles[a.preference]],
+                  ["キャリア志向", aspirationLabel(g, id)],
                 ]}
               />
               <>
