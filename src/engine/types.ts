@@ -85,6 +85,7 @@ export const tradePoints = (ability: number) => 4 + Math.floor(ability / 25);
 export const loadPoints = { talk: 3, spot: 2, contract: 1 } as const;
 export type Role = Task["role"];
 export interface Unit {
+  milestoneMetric?: import("./careerMetrics").CareerMetricWindow;
   manual?: boolean;
   facilityLine?: "small" | "large";
   name: string;

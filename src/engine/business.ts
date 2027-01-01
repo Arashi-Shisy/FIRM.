@@ -1,3 +1,4 @@
+import { recordProductionMetric } from "./careerMetrics";
 import {
   recordReviewExecution,
   recordReviewTrade,
@@ -1267,6 +1268,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
               u.ids,
               limit,
               facilityAccess(schedule.facilities, u),
+              (qty, quality) => recordProductionMetric(a, u, qty, quality),
             ),
           );
           if (

@@ -156,6 +156,7 @@ function produce(
   members: number,
   planned?: number,
   facilityLots?: number[],
+  onProduced?: (quantity: number, quality: number) => void,
 ) {
   const p = g.items[t.item];
   const key = facility(p);
@@ -213,16 +214,13 @@ function produce(
     }
   }
   const workmanship = productionQualityAbility(s, members);
-  receive(
-    p,
-    n,
-    cost,
-    Math.round(
-      parts
-        ? (quality / parts) * 0.45 + p.q * 0.35 + workmanship * 0.2
-        : workmanship,
-    ),
+  const batchQuality = Math.round(
+    parts
+      ? (quality / parts) * 0.45 + p.q * 0.35 + workmanship * 0.2
+      : workmanship,
   );
+  receive(p, n, cost, batchQuality);
+  onProduced?.(n, batchQuality);
   const summary = (p.weekly ??= { sold: 0, revenue: 0 });
   summary.made = (summary.made ?? 0) + n;
   p.batch = Math.round(
@@ -251,13 +249,14 @@ export function execute(
   ids: number[] = [],
   planned?: number,
   facilityLots?: number[],
+  onProduced?: (quantity: number, quality: number) => void,
 ) {
   if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {
     case 0:
       return develop(g, t, s, ids);
     case 1:
-      return produce(g, t, s, ids.length, planned, facilityLots);
+      return produce(g, t, s, ids.length, planned, facilityLots, onProduced);
     case 6:
     case 2:
       throw Error("企業間取引には取引先が必要です");
