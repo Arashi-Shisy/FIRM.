@@ -9,6 +9,7 @@ import {
   type Snapshot,
 } from "./local";
 import { encode, decode } from "./cloud";
+import { cloudTransferMaxMs, cloudUploadTimeout } from "./transferTimeout";
 
 export const db = createClient(
   "https://zjodjfuhslajimpuienq.supabase.co",
@@ -130,7 +131,7 @@ export async function retrieve(s: Snapshot) {
     .eq("owner_id", s.owner)
     .eq("id", s.slot)
     .eq("revision", s.revision)
-    .abortSignal(AbortSignal.timeout(15000))
+    .abortSignal(AbortSignal.timeout(cloudTransferMaxMs))
     .single();
   if (error) throw Error("読み込み失敗。通信と最新版を確認してください。");
   const g = await decode(data);
@@ -199,7 +200,7 @@ export async function persist(g: Game, s: Snapshot, json = JSON.stringify(g)) {
         : table.insert({ id: slot, state, owner_id: owner })
     )
       .select("revision")
-      .abortSignal(AbortSignal.timeout(15000))
+      .abortSignal(AbortSignal.timeout(cloudUploadTimeout(state.gzip.length)))
       .maybeSingle();
     if (error && error.code !== "23505") throw Error("クラウド保存失敗");
     if (!data) throw Error("競合・新規枠に保存してください");

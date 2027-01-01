@@ -129,9 +129,9 @@ try {
       status: result.status,
     };
   });
+  console.log({ ...late, bytes: uploads.at(-1) });
   assert.equal(uploads.length, 15);
   assert.match(late.status, /同期済み/);
-  console.log({ ...late, bytes: uploads.at(-1) });
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

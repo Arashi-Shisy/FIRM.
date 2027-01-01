@@ -18,3 +18,5 @@
 - [長期履歴の検証](LONG_HISTORY.md)
 
 - [初期流通品揃え・販路配分の検証](DISTRIBUTION_OPENING.md)
+
+- [製品ライフサイクル・NPC発売判断の統合検証](product-lifecycle-d.md)

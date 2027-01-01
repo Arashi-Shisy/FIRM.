@@ -49,4 +49,4 @@ Aでは `tests/product-launch.test.js`、`test:browser:launch` が手動発売�
 ### D 統合検証の引継ぎ
 
 - 今回は `npm test`（314件）、ビルド、公開相当の launch・supply・group、500社・seed42・13週の重点監査に合格。創業から発売までの復元は `tests/startup-lifecycle.test.js`、複数社の発表と参入履歴は `tests/npc-launch.test.js` で確認する。
-- 凪の最終検証に world 全9条件、strategies 全74条件、scale、全ブラウザを残す。長期の市場均衡、戦略間の差、保存容量と性能は未判定。
+- 凪が world 全9条件・1,404週、全ブラウザ9系統を確認し合格。strategies の20社72条件を完走し各業態に黒字存続例あり。500社大口のコスメ・ニット帽は未達で、C/D同一の失敗を確認。基準は維持し第6工程へ接続する。詳細は [第5工程D検証記録](benchmarks/product-lifecycle-d.md)。scaleは5年経過後の固定15秒タイムアウトを修正し、同一の5年状態での再検証に合格。修正後315件・全ブラウザ9系統・ビルド合格。
