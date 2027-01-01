@@ -67,20 +67,21 @@ function develop(
     " ・ 生産効率 " +
     Math.round(100 * spec.efficiency) +
     "%";
-  for (const id of t.contributors)
-    g.economy.profiles[id].career.push(
-      "第" +
-        g.week +
-        "週 " +
-        g.name +
-        "「" +
-        (t.name ?? p.name) +
-        "」" +
-        detail +
-        " ・ 参加" +
-        t.contributors.length +
-        "名",
-    );
+  if (p.own || !t.prepareLaunch)
+    for (const id of t.contributors)
+      g.economy.profiles[id].career.push(
+        "第" +
+          g.week +
+          "週 " +
+          g.name +
+          "「" +
+          (t.name ?? p.name) +
+          "」" +
+          detail +
+          " ・ 参加" +
+          t.contributors.length +
+          "名",
+      );
   if (p.own) {
     p.q = spec.q;
     p.efficiency = spec.efficiency;
@@ -92,17 +93,21 @@ function develop(
     if (t.started != null) note(life, t.started, "開発開始");
     note(life, g.week, "開発完了", t.contributors);
     note(life, g.week, detail, t.contributors);
-    note(life, g.week, "発売");
+    if (t.prepareLaunch) {
+      life.launch = { completed: g.week };
+      note(life, g.week, "発売準備開始");
+    } else note(life, g.week, "発売");
     life.effort = t.effort ?? 1;
     life.focus = t.focus ?? 0;
     if (t.predecessor != null) {
       life.predecessor = t.predecessor;
       const parent = g.items[t.predecessor];
-      note(
-        (parent.life ??= start(g.week)),
-        g.week,
-        "後継製品「" + t.name + "」発売",
-      );
+      if (!t.prepareLaunch)
+        note(
+          (parent.life ??= start(g.week)),
+          g.week,
+          "後継製品「" + t.name + "」発売",
+        );
     }
     g.items.push({
       life,
@@ -110,7 +115,7 @@ function develop(
       price: spec.price,
       inputs: p.inputs,
       group: p.group,
-      launched: g.week,
+      ...(!t.prepareLaunch ? { launched: g.week } : {}),
       name: t.name!,
       category: p.name,
       own: true,
@@ -121,7 +126,7 @@ function develop(
     });
   }
   t.done = true;
-  return "開発完了";
+  return t.prepareLaunch && !p.own ? "開発完了・発売準備中" : "開発完了";
 }
 function produce(
   g: Game,

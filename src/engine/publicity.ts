@@ -9,7 +9,7 @@ import {
 } from "./history";
 import type { Company } from "./business";
 import type { Game, Task, Item } from "./types";
-import { available } from "./lifecycle";
+import { available, preparing } from "./lifecycle";
 
 export type Campaign = {
   budget?: number;
@@ -81,6 +81,7 @@ export function releases(g: Game) {
         y !== x &&
         y.own &&
         y.category === x.category &&
+        !preparing(y) &&
         (y.launched ?? 0) < x.launched!,
     );
     rows.push({
@@ -136,7 +137,8 @@ export function publicize(g: Game, t: Media, ability: number, competition = 0) {
     };
   } else {
     const x = t.mode === 0 ? g.items[t.item] : undefined;
-    if (x && !available(x, t)) return "終了済み";
+    if (x && !available(x, t))
+      return preparing(x) ? "発表前・広告不可" : "終了済み";
     const category = x
       ? g.items.findIndex((p) => p.name === (x.category ?? x.name))
       : -1;
@@ -187,7 +189,7 @@ export function runMedia(all: Company[]) {
       }
       const x = t.mode === 0 ? g.items[t.item] : undefined;
       if (x && !available(x, t)) {
-        u.status = "終了済み";
+        u.status = preparing(x) ? "発表前・広告不可" : "終了済み";
         continue;
       }
       const key = x?.category ?? x?.name ?? "";

@@ -3,7 +3,13 @@ import { isTrade } from "./types";
 import type { Game } from "./types";
 import { owner, shares, sharePrice } from "./stocks";
 import type { Command } from "./commands";
-import { catalogueOf, itemAt, type Ref } from "./lifecycle";
+import {
+  catalogueOf,
+  itemAt,
+  publicProduct,
+  preparing,
+  type Ref,
+} from "./lifecycle";
 import { cashPlan, earnings, A } from "./accounting";
 
 export const sections = [
@@ -315,7 +321,35 @@ export function commandNews(prev: Game, g: Game, c: Command) {
           "組。",
       });
   }
-  if (c.type === "product" && c.action !== "price") {
+  if (
+    c.type === "product" &&
+    (c.action === "announce" || c.action === "launch")
+  ) {
+    const product = { company: me, sku: c.item },
+      p = itemAt(g, product)!;
+    const announced = c.action === "announce";
+    const people = p.life?.events.find((e) => e.text === "開発完了")?.people;
+    add({
+      key: (announced ? "announce:" : "launch:") + me + "/" + c.item,
+      section: "製品",
+      companies,
+      product,
+      market: categories.get(p.category!),
+      importance: 3,
+      ...(people?.length ? { people: [...people] } : {}),
+      title: name + "、" + p.name + "を" + (announced ? "発表" : "発売"),
+      body:
+        "「" +
+        p.name +
+        "」の性能は" +
+        p.q +
+        "、基準価格は" +
+        fmt(p.price) +
+        "万円。" +
+        (announced ? "発売日は未定。" : "販売を開始した。"),
+    });
+  }
+  if (c.type === "product" && (c.action === "stop" || c.action === "end")) {
     const product = { company: me, sku: c.item },
       p = itemAt(g, product)!,
       end = c.action === "end";
@@ -613,7 +647,7 @@ function productStories(
   for (const product of refs) {
     const p = itemAt(g, product)!,
       l = p.life;
-    if (!l) continue;
+    if (!l || (!mine && !publicProduct(p))) continue;
     const market = categories.get(p.category!),
       base = { companies, product, market },
       key = id + "/" + product.sku;
@@ -657,6 +691,7 @@ function productStories(
           const other = itemAt(g, r)!;
           return (
             other.category === p.category &&
+            !preparing(other) &&
             (other.launched == null || other.launched < week)
           );
         });

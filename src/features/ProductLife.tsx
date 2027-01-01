@@ -17,7 +17,10 @@ import { Chart, Table, useGame, money, Rating } from "../components/ui";
 import { Directory } from "../components/Directory";
 import {
   itemAt,
-  catalogueOf,
+  visibleCatalogue,
+  preparing,
+  publicProduct,
+  productState,
   type Ref,
   type Life,
   type Row,
@@ -88,20 +91,37 @@ export function ProfileView({
   const [tab, set] = useState(0);
   const ids = [...new Set(l.events.flatMap((e) => e.people ?? []))];
   const category = g.items.findIndex((x) => !x.own && x.name === p.category);
-  const family = catalogueOf(g, company).filter(
+  const family = visibleCatalogue(g, company).filter(
     (r) => itemAt(g, r)?.life?.predecessor === sku,
   );
-  const state =
-    l.salesEnd != null
-      ? "販売終了"
-      : l.productionEnd != null
-        ? "生産終了"
-        : "販売可能";
+  const state = productState(p);
   const latest = l.rows.at(-1);
   const stats = overview(g, source);
   const summary = own ? l : l.published;
   const members = (people: number[]) =>
     people.map((i) => g.people[i]?.name ?? "不明").join("・");
+  if (!own && preparing(p))
+    return (
+      <div className="product-life">
+        {publicProduct(p) ? (
+          <>
+            <h3>{p.name}　発表済み</h3>
+            <p>
+              開発元　
+              <CompanyLink id={company} />
+            </p>
+            <p>発表日　{date(l.launch!.announced!)}　発売日　未定</p>
+            <Table
+              titles="設計性能(点) 基準価格(万円/個)"
+              rows={[[p.q, money(p.price)]]}
+            />
+            <RelatedNews target={{ product: source }} />
+          </>
+        ) : (
+          <p>未発表製品の情報は非公開です。</p>
+        )}
+      </div>
+    );
   return (
     <div className="product-life">
       <div className="identity">
@@ -113,8 +133,20 @@ export function ProfileView({
           </span>
           <br /> 開発元　
           <CompanyLink id={company} />
-          　発売（開発完了・販売可能化）{" "}
-          {p.launched == null ? "不明" : date(p.launched)}
+          　発売{" "}
+          {p.launched == null
+            ? preparing(p)
+              ? "未発売"
+              : "不明"
+            : date(p.launched)}
+          {l.launch && (
+            <>
+              　開発完了 {date(l.launch.completed)}
+              {l.launch.announced != null && (
+                <>　発表 {date(l.launch.announced)}</>
+              )}
+            </>
+          )}
         </div>
       </div>
       <div className="tabs detailTabs">
@@ -357,13 +389,14 @@ function Compare({
   const { g } = useGame();
   const p = itemAt(g, source)!;
   const candidates = Array.from({ length: g.companies.length + 1 }, (_, i) =>
-    catalogueOf(g, g.companies.length - i),
+    visibleCatalogue(g, g.companies.length - i),
   )
     .flat()
     .filter(
       (r) =>
         (r.company !== source.company || r.sku !== source.sku) &&
-        itemAt(g, r)?.category === p.category,
+        itemAt(g, r)?.category === p.category &&
+        !preparing(itemAt(g, r)),
     );
   const [chosen, pick] = useState<Ref>();
   const other = chosen ?? candidates[0];
@@ -419,6 +452,7 @@ function Actions({
   const { g, open, dispatch } = useGame();
   const p = g.items[sku],
     l = p.life!;
+  const pending = preparing(p);
   const [price, set] = useState(l.price ?? p.price),
     [confirm, ask] = useState<"stop" | "end">(),
     [error, warn] = useState("");
@@ -455,15 +489,47 @@ function Actions({
   return (
     <>
       <h3>製品戦略</h3>
+      {pending && (
+        <>
+          <p>
+            <b>{productState(p)}</b>　初期在庫 {p.qty ?? 0} 個
+          </p>
+          <p>
+            発売前に生産・販売先の割当・価格の設定ができます。実際の販売・継続契約は発売後です。
+          </p>
+          <div className="tabs">
+            <button
+              type="button"
+              disabled={l.launch!.announced != null}
+              onClick={() => send("announce")}
+            >
+              {l.launch!.announced == null ? "製品を発表" : "発表済み"}
+            </button>
+            <button type="button" onClick={() => send("launch")}>
+              今すぐ発売
+            </button>
+          </div>
+          {!p.qty && (
+            <small className="warn">
+              在庫がありません。発売後に欠品する可能性があります。
+            </small>
+          )}
+          <small>発表は任意です。発表後は製品広告を設定できます。</small>
+        </>
+      )}
       <div className="tabs">
-        <button type="button" onClick={() => pick(0, "後継製品の開発", true)}>
-          後継製品を開発
-        </button>
+        {!pending && (
+          <button type="button" onClick={() => pick(0, "後継製品の開発", true)}>
+            後継製品を開発
+          </button>
+        )}
         {l.productionEnd == null && (
           <>
-            <button type="button" onClick={() => pick(0, "改良")}>
-              改良
-            </button>
+            {!pending && (
+              <button type="button" onClick={() => pick(0, "改良")}>
+                改良
+              </button>
+            )}
             <button type="button" onClick={() => pick(1, "生産")}>
               生産
             </button>
@@ -471,9 +537,11 @@ function Actions({
         )}
         {l.salesEnd == null && (
           <>
-            <button type="button" onClick={() => pick(5, "製品広告")}>
-              広告
-            </button>
+            {(!pending || l.launch?.announced != null) && (
+              <button type="button" onClick={() => pick(5, "製品広告")}>
+                広告
+              </button>
+            )}
             <button type="button" onClick={() => pick(2, "法人向け卸売")}>
               法人向け卸売を割当
             </button>
@@ -515,33 +583,34 @@ function Actions({
             　設定後の粗利 / 個 {p.cost == null ? "—" : money(price - p.cost)}
           </p>
           <h3>供給と販売　｜　在庫 {p.qty ?? 0} 個</h3>
-          {!confirm ? (
-            <div className="tabs">
-              {l.productionEnd == null && (
-                <button type="button" onClick={() => ask("stop")}>
-                  生産終了
+          {!pending &&
+            (!confirm ? (
+              <div className="tabs">
+                {l.productionEnd == null && (
+                  <button type="button" onClick={() => ask("stop")}>
+                    生産終了
+                  </button>
+                )}
+                <button type="button" onClick={() => ask("end")}>
+                  販売終了
                 </button>
-              )}
-              <button type="button" onClick={() => ask("end")}>
-                販売終了
-              </button>
-            </div>
-          ) : (
-            <>
-              <p className="warn">
-                {confirm === "stop"
-                  ? "生産と改良を停止します。在庫の販売は継続できます。"
-                  : "生産・改良・広告・卸売・直販を終了します。在庫と履歴は残ります。"}{" "}
-                関連する割当は解除され、元に戻せません。
-              </p>
-              <button type="button" onClick={() => send(confirm)}>
-                終了を確定
-              </button>{" "}
-              <button type="button" onClick={() => ask(undefined)}>
-                戻る
-              </button>
-            </>
-          )}
+              </div>
+            ) : (
+              <>
+                <p className="warn">
+                  {confirm === "stop"
+                    ? "生産と改良を停止します。在庫の販売は継続できます。"
+                    : "生産・改良・広告・卸売・直販を終了します。在庫と履歴は残ります。"}{" "}
+                  関連する割当は解除され、元に戻せません。
+                </p>
+                <button type="button" onClick={() => send(confirm)}>
+                  終了を確定
+                </button>{" "}
+                <button type="button" onClick={() => ask(undefined)}>
+                  戻る
+                </button>
+              </>
+            ))}
         </>
       )}
       {error && <p className="warn">{error}</p>}

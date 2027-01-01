@@ -29,6 +29,8 @@ export interface Life {
   focus?: number;
   effort?: number;
   price?: number;
+  // Only staged new products carry this field; old products with unknown release dates remain saleable.
+  launch?: { completed: number; announced?: number };
   productionEnd?: number;
   salesEnd?: number;
 }
@@ -78,15 +80,44 @@ export function migrateLife(g: Game, seed = false) {
         note(p.life, p.launched, "発売");
     }
 }
+export const preparing = (p?: Item) =>
+  p?.life?.launch != null && p.launched == null;
+export const saleable = (p?: Item) =>
+  !!p && p.life?.salesEnd == null && !preparing(p);
+export const publicProduct = (p?: Item) =>
+  !!p && (!preparing(p) || p.life?.launch?.announced != null);
+export const productState = (p: Item) =>
+  p.life?.salesEnd != null
+    ? "販売終了"
+    : p.life?.productionEnd != null
+      ? "生産終了"
+      : preparing(p)
+        ? p.life?.launch?.announced != null
+          ? "発表済み"
+          : "発売準備中"
+        : "販売可能";
+export function visibleCatalogue(g: Game, company: number) {
+  return catalogueOf(g, company).filter(
+    (r) =>
+      company === (g.controlledId ?? g.companies.length) ||
+      publicProduct(itemAt(g, r)),
+  );
+}
 export function available(p: Item, t: Task) {
   if (!p?.life) return true;
   if (p.life.salesEnd != null) return false;
+  if (
+    preparing(p) &&
+    (t.role === 0 ||
+      (t.role === 5 && t.mode === 0 && p.life.launch!.announced == null))
+  )
+    return false;
   return p.life.productionEnd == null || (t.role !== 1 && t.role !== 0);
 }
 export type Strategy = {
   type: "product";
   item: number;
-  action: "price" | "stop" | "end";
+  action: "price" | "stop" | "end" | "announce" | "launch";
   price?: number;
 };
 export function strategy(g: Game, c: Strategy) {
@@ -98,6 +129,66 @@ export function strategy(g: Game, c: Strategy) {
     life: structuredClone(old.life ?? start(g.week)),
   });
   const l = p.life!;
+  if (c.action === "announce" || c.action === "launch") {
+    if (!preparing(p)) throw Error("発売準備中の製品を選択してください");
+    if (c.action === "announce" && l.launch!.announced != null)
+      throw Error("発表済みです");
+    if (l.launch!.announced == null) {
+      const milestone = l.events.findIndex(
+        (event) => event.text === "開発完了",
+      );
+      const people = l.events[milestone]?.people ?? [];
+      const detail = l.events[milestone + 1]?.text;
+      if (people.length && detail) {
+        g.economy.profiles = g.economy.profiles.slice();
+        for (const id of people) {
+          const profile = g.economy.profiles[id];
+          if (!profile) continue;
+          g.economy.profiles[id] = {
+            ...profile,
+            career: [
+              ...profile.career,
+              "第" +
+                l.launch!.completed +
+                "週 " +
+                g.name +
+                "「" +
+                p.name +
+                "」" +
+                detail +
+                " ・ 参加" +
+                people.length +
+                "名",
+            ],
+          };
+        }
+      }
+    }
+    if (c.action === "announce") {
+      l.launch!.announced = g.week;
+      note(l, g.week, "製品発表");
+    } else {
+      p.launched = g.week;
+      note(l, g.week, "発売");
+      if (l.predecessor != null) {
+        const prior = g.items[l.predecessor];
+        if (prior?.own) {
+          g.items[l.predecessor] = {
+            ...prior,
+            life: structuredClone(prior.life ?? start(g.week)),
+          };
+          note(
+            g.items[l.predecessor].life!,
+            g.week,
+            "後継製品「" + p.name + "」発売",
+          );
+        }
+      }
+    }
+    return;
+  }
+  if (preparing(p) && c.action !== "price")
+    throw Error("発売前は生産終了・終売できません");
   if (c.action === "price") {
     if (
       c.price != null &&
@@ -238,13 +329,16 @@ export function recordWeek(g: Game, companies: Company[], week: number) {
         continue;
       }
       const w = p.weekly;
-      const [share, rank, sold] = results.get(c.id + "/" + sku) ?? [
-        active.has(p.category!) ? 0 : null,
-        null,
-        0,
-      ];
+      const [share, rank, sold] = preparing(p)
+        ? ([null, null, 0] as const)
+        : (results.get(c.id + "/" + sku) ?? [
+            active.has(p.category!) ? 0 : null,
+            null,
+            0,
+          ]);
       l.consumers = (l.consumers ?? 0) + sold;
-      l.volume = (l.volume ?? 0) + (active.get(p.category!) ?? 0);
+      l.volume =
+        (l.volume ?? 0) + (preparing(p) ? 0 : (active.get(p.category!) ?? 0));
       const row: Row = [
         week,
         w?.made ?? 0,
@@ -258,9 +352,17 @@ export function recordWeek(g: Game, companies: Company[], week: number) {
       const before = l.total[2];
       for (let i = 1; i <= 4; i++) l.total[i] += row[i]!;
       if (l.total[1] === row[1] && row[1])
-        note(l, week, l.since === p.launched ? "初生産" : "集計開始後の初生産");
+        note(
+          l,
+          week,
+          l.launch || l.since === p.launched ? "初生産" : "集計開始後の初生産",
+        );
       if (!before && row[2])
-        note(l, week, l.since === p.launched ? "初販売" : "集計開始後の初販売");
+        note(
+          l,
+          week,
+          l.launch || l.since === p.launched ? "初販売" : "集計開始後の初販売",
+        );
       for (let n = 10; n <= l.total[2]; n *= 10)
         if (before < n)
           note(l, week, "累計販売 " + n.toLocaleString("ja-JP") + " 個突破");
@@ -268,7 +370,7 @@ export function recordWeek(g: Game, companies: Company[], week: number) {
         note(
           l,
           week,
-          l.since === p.launched
+          l.launch || l.since === p.launched
             ? "市場シェア初の1位"
             : "集計開始後の市場シェア初の1位",
         );
@@ -286,7 +388,7 @@ export function recordWeek(g: Game, companies: Company[], week: number) {
         (l.quarters ??= []).push(productPeriod(period));
       }
       if (l.rows.length > 104) l.rows.shift();
-      if (week % 13 === 0) publish(l);
+      if (week % 13 === 0 && !preparing(p)) publish(l);
     }
   }
 }

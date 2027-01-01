@@ -28,7 +28,13 @@ import { runMedia, results } from "./publicity";
 import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
 import { recordAssignments } from "./careers";
-import { addLots, recordWeek, type Origin } from "./lifecycle";
+import {
+  addLots,
+  recordWeek,
+  saleable,
+  preparing,
+  type Origin,
+} from "./lifecycle";
 import { design } from "./design";
 import {
   A,
@@ -510,7 +516,10 @@ export function companiesForWeek(
           : "policy",
     };
     for (const u of tradeViews(state.units))
-      if (u.task?.role === 1 || u.task?.role === 2)
+      if (
+        (u.task?.role === 1 || u.task?.role === 2) &&
+        !preparing(state.items[u.task.item])
+      )
         output.set(categoryOf(c, u.task.item), u.task.item);
     companies.push(c);
   }
@@ -541,7 +550,7 @@ export function transfer(
     from === to ||
     seller.id === buyer.id ||
     !x ||
-    x.life?.salesEnd != null ||
+    !saleable(x) ||
     !Number.isSafeInteger(n) ||
     n < 1 ||
     !Number.isSafeInteger(price) ||
@@ -732,6 +741,7 @@ function* order(
     id = categoryOf(c, t.item);
   const peer = all[company];
   const miss = (reason: string) => ({ company, count: 0, amount: 0, reason });
+  if (!t.buy && preparing(g.items[t.item])) return miss("発売準備中");
   if (!peer?.plan || peer === c) return miss("取引先なし");
   const offer = negotiate(g, { ...t, company, count: limit }, s, g.week, peer);
   if (

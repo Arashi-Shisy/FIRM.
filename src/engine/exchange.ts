@@ -1,4 +1,5 @@
 import { recordOrgSale } from "./orgManagement";
+import { saleable, preparing } from "./lifecycle";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
@@ -181,6 +182,7 @@ function supplier(
           const t = u.task;
           return (
             t?.role === 1 &&
+            !preparing(state.items[t.item]) &&
             (t.item === item || state.items[t.item].category === p.name)
           );
         })?.task?.item ?? item));
@@ -632,9 +634,7 @@ export function clearMarkets(
         u.status = "店舗能力不足";
         continue;
       }
-      const items = [...new Set(t.list)].filter(
-        (i) => a.items[i].life?.salesEnd == null,
-      );
+      const items = [...new Set(t.list)].filter((i) => saleable(a.items[i]));
       const quota = new Map<number, number>();
       let slots = cap;
       while (slots) {
@@ -650,7 +650,7 @@ export function clearMarkets(
       for (const item of items) {
         const x = a.items[item],
           id = category(a, item);
-        if (x.life?.salesEnd != null) continue;
+        if (!saleable(x)) continue;
         let n = quota.get(item) ?? 0;
         let offset = (x.qty ?? 0) - remaining[item];
         remaining[item] -= n;

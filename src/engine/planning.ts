@@ -1,3 +1,4 @@
+import { saleable } from "./lifecycle";
 import { productionCoefficient } from "./productionCoefficients";
 import { tradeViews } from "./portfolio";
 import { materials, inputQty } from "./catalog";
@@ -96,7 +97,7 @@ export function productionPlan(
     } else if (t.role === 3) {
       const slots = allocate(u);
       shops.set(u, slots);
-      const active = t.list.filter((id) => g.items[id].life?.salesEnd == null);
+      const active = t.list.filter((id) => saleable(g.items[id]));
       for (const [i, id] of active.entries()) {
         const x = g.items[id];
         if (x.own) continue;

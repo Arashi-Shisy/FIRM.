@@ -1,4 +1,5 @@
 import { lines } from "./portfolio";
+import { publicProduct, preparing } from "./lifecycle";
 import { openingsByLoss, recruiting } from "./workforce";
 import { isTrade } from "./types";
 import { fame } from "./publicity";
@@ -69,7 +70,25 @@ export function recordAssignments(g: Game, company: number) {
   }
   for (const [i, u] of g.units.entries()) {
     const t = u.task;
-    const job = roles[u.role] + " / " + (t?.label ?? "待機");
+    const unfinishedPrivate =
+      t?.role === 0 &&
+      t.prepareLaunch &&
+      (!t.done ||
+        !g.items.some((p) => p.own && p.name === t.name && publicProduct(p)));
+    const hiddenStock =
+      t &&
+      (t.role === 3
+        ? t.list
+        : isTrade(t)
+          ? lines(t).map((x) => x.item)
+          : t.item != null
+            ? [t.item]
+            : []
+      ).some((i) => preparing(g.items[i]) && !publicProduct(g.items[i]));
+    const job =
+      roles[u.role] +
+      " / " +
+      (unfinishedPrivate || hiddenStock ? "未発表製品" : (t?.label ?? "待機"));
     const place = [places.get(i), u.name].filter(Boolean).join(" / ");
     const active =
       !!u.managed ||

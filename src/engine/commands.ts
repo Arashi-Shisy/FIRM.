@@ -58,6 +58,7 @@ export function assign(g: Game, u: Unit, t: Task) {
     const parent = g.items[t.predecessor];
     if (
       !parent?.own ||
+      (parent.life?.launch != null && parent.launched == null) ||
       parent.category !== g.items[t.item]?.name ||
       g.items[t.item].own
     )
@@ -80,6 +81,9 @@ export function assign(g: Game, u: Unit, t: Task) {
         t.investment > 100)) ||
       (t.goal != null &&
         (!Number.isInteger(t.goal) || t.goal < 1 || t.goal > maxPerformance)) ||
+      (t.prepareLaunch != null &&
+        (typeof t.prepareLaunch !== "boolean" ||
+          (t.prepareLaunch && g.items[t.item].own))) ||
       ![0, 1, 2].includes(t.effort ?? 1) ||
       !Number.isInteger(t.focus ?? 0) ||
       Math.abs(t.focus ?? 0) > 5)
@@ -369,8 +373,12 @@ function executeCommand(
     known: result.people.flatMap((p, i) => (p.known ? [i] : [])),
   };
 
-  if (c.type === "product")
+  if (c.type === "product") {
     business.inventory = { ...b.inventory, [c.item]: result.items[c.item] };
+    const prior = result.items[c.item].life?.predecessor;
+    if (c.action === "launch" && prior != null && result.items[prior])
+      business.inventory[prior] = result.items[prior];
+  }
   firms[id] = {
     ...f,
     business,

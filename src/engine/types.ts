@@ -31,6 +31,8 @@ export type Task = { label: string; item?: number } & (
       started?: number;
       contributors?: number[];
       predecessor?: number;
+      // Opt in to a prepared product rather than an immediate legacy launch.
+      prepareLaunch?: boolean;
       // Progress-weighted effective design ability (legacy values are bounded on forecast).
       abilityWork?: number;
       project?: import("./design").Work;

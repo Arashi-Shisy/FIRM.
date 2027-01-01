@@ -7,6 +7,7 @@ import { Contracts } from "./TradeAssets";
 import { operatingCost } from "../engine/facilities";
 import { gameDate, completedNotice, activityText } from "./display";
 import { awareness } from "../engine/publicity";
+import { preparing, productState } from "../engine/lifecycle";
 import { Investments } from "./Investments";
 import { useView } from "../components/navigation";
 import { sharePrice } from "../engine/stocks";
@@ -384,11 +385,13 @@ export function Screens({ page }: { page: number }) {
                     ? p.category +
                       " v" +
                       p.version +
-                      (p.life?.salesEnd != null
-                        ? "・販売終了"
-                        : p.life?.productionEnd != null
-                          ? "・生産終了"
-                          : "")
+                      (preparing(p)
+                        ? "・" + productState(p)
+                        : p.life?.salesEnd != null
+                          ? "・販売終了"
+                          : p.life?.productionEnd != null
+                            ? "・生産終了"
+                            : "")
                     : "他社製品",
               p.qty || 0,
               p.weekly?.sold ?? "未集計",

@@ -7,7 +7,7 @@ import { skill } from "./catalog";
 import { indexFor, relationKey } from "./indexes";
 import { negotiate } from "./exchange";
 import { transfer, type Company } from "./business";
-import { note } from "./lifecycle";
+import { note, preparing } from "./lifecycle";
 import { A } from "./accounting";
 
 export type Terms = { price: number; term: number; count?: number };
@@ -85,6 +85,14 @@ function create(
   if (quantity > t.count) throw Error("契約数量は週次総目標以下にしてください");
   const buyer = t.buy ? owner : t.company,
     seller = t.buy ? t.company : owner;
+  const local = g.controlledId ?? g.companies.length;
+  const model =
+    seller === local
+      ? g.items[sku]
+      : seller === g.companies.length
+        ? (g.homeView?.items ?? g.items)[sku]
+        : g.economy.firms[seller]?.business?.inventory[sku];
+  if (preparing(model)) throw Error("発売前の製品は契約できません");
   if (buyer === seller || sku < 0) throw Error("供給元を確認してください");
   if (
     g.economy.contracts.some(
@@ -204,7 +212,9 @@ export function propose(g: Game, u: Unit, terms: Terms) {
         if (a?.role === 2 && a.item === item) return true;
         if (a?.role !== 1) return false;
         const x = b.inventory[a.item];
-        return x?.own ? x.category === p.name : a.item === item;
+        return (
+          !preparing(x) && (x?.own ? x.category === p.name : a.item === item)
+        );
       })?.task?.item
     : t.item;
   if (sku == null) throw Error("相手に稼働中の生産・卸売部門がありません");
@@ -578,7 +588,13 @@ export function contractRound(g: Game, all: Company[], week: number) {
       : t.buy
         ? (fair - d.price) / fair
         : (d.price - fair) / fair;
-    if (!x || x.life?.salesEnd != null || room <= 0 || skew > 0.4) {
+    if (
+      !x ||
+      preparing(x) ||
+      x.life?.salesEnd != null ||
+      room <= 0 ||
+      skew > 0.4
+    ) {
       d.status = "rejected";
       d.reason =
         room <= 0

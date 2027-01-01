@@ -466,6 +466,9 @@ function Assignment({
   const ad = current?.role === 5 ? current : undefined;
   const dev = current?.role === 0 ? current : undefined;
   const predecessor = dev?.predecessor ?? step?.predecessor;
+  const [prepareLaunch, setPrepareLaunch] = useState(
+    dev?.prepareLaunch ?? false,
+  );
   const [focus, aim] = useState(dev?.focus ?? 0),
     [effort, choose] = useState<Effort>(dev?.effort ?? 1);
   const groupList = Object.entries(groups).map(([key, s]) => [
@@ -492,6 +495,12 @@ function Assignment({
     i === step.target ||
     (!step.specific && items[i].category === items[step.category].name);
   const options = items.map((p, i) => {
+    if (
+      p.life?.launch &&
+      p.launched == null &&
+      (role === 0 || (role === 5 && p.life.launch.announced == null))
+    )
+      return null;
     const label = p.name + "　(" + (p.qty || 0) + " 個)";
     if (
       p.life?.salesEnd != null ||
@@ -609,6 +618,7 @@ function Assignment({
               item,
               name,
               ...(predecessor == null ? {} : { predecessor }),
+              ...(prepareLaunch ? { prepareLaunch: true } : {}),
               focus,
               investment,
               goal,
@@ -851,6 +861,16 @@ function Assignment({
           )}
           {itemSelect(groupList[group] ? "製品カテゴリ" : "改良対象")}
           {groupList[group] && <Field label="製品名" initial={dev?.name} />}
+          {p && !p.own && (
+            <label>
+              <input
+                type="checkbox"
+                checked={prepareLaunch}
+                onChange={(e) => setPrepareLaunch(e.target.checked)}
+              />{" "}
+              開発後に発売準備を行う（任意発表・手動発売）
+            </label>
+          )}
           <p>
             {p
               ? "生産1個分の材料　" + bill(p)
@@ -947,7 +967,7 @@ function Assignment({
                 </label>
               </div>
               <small>
-                進捗率でフェーズが変わります。目標未達でも100%で発売（販売可能化）します。
+                進捗率でフェーズが変わります。目標未達でも100%で開発完了します。
               </small>
               {goal != null && spec.q < goal && (
                 <p className="warn">予測性能が目標を下回ります。</p>

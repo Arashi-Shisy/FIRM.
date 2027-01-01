@@ -7,7 +7,12 @@ import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../components/ui";
 import { Directory } from "../components/Directory";
-import { itemAt, catalogueOf, type Ref } from "../engine/lifecycle";
+import {
+  itemAt,
+  visibleCatalogue,
+  productState,
+  type Ref,
+} from "../engine/lifecycle";
 import { ProfileView } from "./ProductLife";
 import { Gauge, Mix, ProductIcon } from "../components/Visual";
 import { Table, Rating, useGame, money, RoleBadge } from "../components/ui";
@@ -393,9 +398,9 @@ export function ProductLinks({
   const [selected, set] = useState<Ref>();
   const refs =
     company != null
-      ? catalogueOf(g, company)
+      ? visibleCatalogue(g, company)
       : Array.from({ length: g.companies.length + 1 }, (_, i) =>
-          catalogueOf(g, i),
+          visibleCatalogue(g, i),
         )
           .flat()
           .filter((r) =>
@@ -441,11 +446,7 @@ export function ProductLinks({
                     : "—",
                 ]
               : []),
-            p.life?.salesEnd != null
-              ? "販売終了"
-              : p.life?.productionEnd != null
-                ? "生産終了"
-                : "販売可能",
+            productState(p),
           ];
         }}
       />
