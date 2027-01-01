@@ -1,3 +1,5 @@
+import { CompanyValuation } from "./CompanyValuation";
+import { companySegmentLabel } from "../engine/companySegments";
 import { plannedGuidance } from "../engine/forecastDraft";
 import { StockOutlookView } from "./StockOutlookView";
 import { Hint } from "./Guide";
@@ -419,10 +421,12 @@ export function Details({
   id,
   order,
   capital,
+  watchControl,
 }: {
   id: number;
   order: (a: Action) => void;
   capital: ReactNode;
+  watchControl?: ReactNode;
 }) {
   const { g } = useGame(),
     e = g.economy,
@@ -431,6 +435,7 @@ export function Details({
     v = valuation(x, g.week),
     h = x.holders[home],
     name = g.companies[id]?.name ?? g.name;
+  const classification = companySegmentLabel(g, id);
   const owners = [
     { name: "創業者", qty: x.founder },
     ...x.funds.map((qty, i) => ({ name: e.investors[i].name, qty })),
@@ -450,10 +455,12 @@ export function Details({
           <Panel title={name + "　｜　未上場企業"}>
             <div className="identity">
               <Crest name={name} />
-              <div>
-                <strong>{name}</strong>未上場
+              <div className="securityIdentityName">
+                <strong>{name}</strong>未上場 ／ {classification.industry}・
+                {classification.business}（暫定）
               </div>
               <aside />
+              {watchControl}
               {id === home && (
                 <div>
                   <small>IPO参考企業価値（万円）</small>
@@ -493,11 +500,17 @@ export function Details({
         >
           <div className="identity">
             <Crest name={name} />
-            <div>
+            <div className="securityIdentityName">
               <strong>{name}</strong>
               {id === home ? "自社" : e.firms[id].ceo.strategy}
+              <br />
+              <small>
+                {classification.industry}・{classification.business}（
+                {classification.source}）
+              </small>
             </div>
             <aside />
+            {watchControl}
             <div>
               <small>現在株価（円/株）</small>
               <strong>
@@ -534,19 +547,24 @@ export function Details({
         </Panel>
       </div>
       <div className="tabs capitalSecurityTabs">
-        {["株価推移", "株主構成", "資本関係・買収", "適時開示", "業績予想"].map(
-          (label, i) => (
-            <button
-              type="button"
-              key={label}
-              className={part === i ? "on" : ""}
-              aria-pressed={part === i}
-              onClick={() => setPart(i)}
-            >
-              {label}
-            </button>
-          ),
-        )}
+        {[
+          "株価推移",
+          "株主構成",
+          "資本関係・買収",
+          "適時開示",
+          "業績予想",
+          "企業価値",
+        ].map((label, i) => (
+          <button
+            type="button"
+            key={label}
+            className={part === i ? "on" : ""}
+            aria-pressed={part === i}
+            onClick={() => setPart(i)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <div
         className={
@@ -574,6 +592,7 @@ export function Details({
         )}
         {part === 2 && capital}
         {part === 4 && <StockOutlookView stock={x} week={g.week} />}
+        {part === 5 && <CompanyValuation key={id} id={id} />}
         {part === 3 && (
           <Panel title="適時開示">
             <article>
