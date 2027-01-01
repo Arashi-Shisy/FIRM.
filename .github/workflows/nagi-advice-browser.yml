@@ -1,0 +1,27 @@
+name: Nagi advice browser validation
+on:
+  push:
+    branches: [nagi/verify-advice-ui]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 992bce2750497fecfb78404188b7d7ab368111b3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:browser:desk
+        env:
+          BUILT: "1"
+      - run: npm run test:browser:launch
+        env:
+          BUILT: "1"
