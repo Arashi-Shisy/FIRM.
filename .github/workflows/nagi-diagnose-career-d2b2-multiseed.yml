@@ -1,0 +1,25 @@
+name: D2b2 additional market diagnosis
+on:
+  push:
+    branches: [nagi-diagnose-career-d2b2-multiseed]
+permissions:
+  contents: read
+jobs:
+  natural-market:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [7, 2026]
+        market: [18, 128]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f383d24a6ae28c3def317db036a190d9fdecb13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --mode=focused --companies=500 --seed=${{ matrix.seed }} --market=${{ matrix.market }} --weeks=52 --verbose
