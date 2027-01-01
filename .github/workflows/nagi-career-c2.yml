@@ -1,0 +1,70 @@
+name: Nagi career C2
+on:
+  push:
+    branches: [nagi-verify-career-c2]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5892ad79b2ceeeffee53506d4d10cb030a235802
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5892ad79b2ceeeffee53506d4d10cb030a235802
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: BUILT=1 npm run test:browser
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5892ad79b2ceeeffee53506d4d10cb030a235802
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-c2-world
+          path: test-results/world-full.json
+  strategies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5892ad79b2ceeeffee53506d4d10cb030a235802
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-c2-strategies
+          path: test-results/strategies-full.json
