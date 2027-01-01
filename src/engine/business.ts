@@ -1,3 +1,9 @@
+import {
+  beginCareerWork,
+  finishCareerWork,
+  recordProductWork,
+  recordServiceWork,
+} from "./careerExperience";
 import { productionCoefficient } from "./productionCoefficients";
 import { retailCapacity, retailCoefficient } from "./retailCoefficients";
 import { shopUnits } from "./retailDemand";
@@ -679,6 +685,8 @@ export function transfer(
         }
       : {}),
   });
+  if (sellerUnit) recordProductWork(from, sellerUnit.ids, 2, x);
+  if (buyerUnit) recordProductWork(to, buyerUnit.ids, 6, target);
   return true;
 }
 function plan(c: Company) {
@@ -1082,6 +1090,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     }
   }
   for (const c of all) c.state.economy.profiles = g.economy.profiles;
+  if (week > 0) beginCareerWork(g);
   const contracts = contractRound(g, all, week);
   const plans = new Set<number>();
   const pool =
@@ -1237,6 +1246,8 @@ export function operate(g: Game, week: number, beforeFounding = false) {
                   operatingCost(a.items[t.item]),
               ),
             );
+          const progress = t.role === 0 ? (t.progress ?? 0) : 0;
+          const made = t.role === 1 ? (a.items[t.item].weekly?.made ?? 0) : 0;
           u.status = observeOrgOperation(a, u, () =>
             execute(
               a,
@@ -1247,6 +1258,11 @@ export function operate(g: Game, week: number, beforeFounding = false) {
               facilityAccess(schedule.facilities, u),
             ),
           );
+          if (
+            (t.role === 0 && (t.progress ?? 0) > progress) ||
+            (t.role === 1 && (a.items[t.item].weekly?.made ?? 0) > made)
+          )
+            recordProductWork(a, u.ids, t.role, a.items[t.item]);
         }
       });
     }
@@ -1344,6 +1360,8 @@ export function operate(g: Game, week: number, beforeFounding = false) {
   contracts.summarize();
   runMedia(all);
   clearMarkets(g, week, all, snapshots);
+  for (const c of all) recordServiceWork(c.state, week);
+  finishCareerWork(g);
   recordWeek(g, all, week);
   for (const c of all) {
     const a = c.state,

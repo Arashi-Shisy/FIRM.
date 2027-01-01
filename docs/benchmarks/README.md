@@ -22,3 +22,5 @@
 - [製品ライフサイクル・NPC発売判断の統合検証](product-lifecycle-d.md)
 
 - [生産品質の能力スケール修正と契約検証の分離](production-quality.md)
+
+- [初期職歴と実務習熟の基盤（⑦-B1）](career-experience-b1.md)

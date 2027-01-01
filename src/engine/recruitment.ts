@@ -1,3 +1,4 @@
+import { seedPriorCareer } from "./careerExperience";
 import { openingsByLoss, vacant } from "./workforce";
 import { fame, finished } from "./publicity";
 import { random, roles } from "./catalog";
@@ -263,6 +264,7 @@ function intake(g: Game, bids: Bid[], employed: number) {
     p.age = 22;
     p.experience = 0;
     p.graduation = 2026 + Math.floor(g.week / 52);
+    seedPriorCareer(g, i);
     p.knowledge = 20 + random(g, 31);
     p.management = 15 + random(g, 36);
     person.skills = person.skills.map(
@@ -363,6 +365,7 @@ export function recruitingRound(g: Game) {
     random(g, 4) === 0
   ) {
     entrant(g, null);
+    seedPriorCareer(g, g.people.length - 1);
     pool.push(g.people.length - 1);
   }
   const grads: Bid[] = [],

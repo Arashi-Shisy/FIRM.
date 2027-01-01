@@ -1,3 +1,4 @@
+import { seedPriorCareer } from "./careerExperience";
 import { legacyPersonName, retirementAgeForName } from "./personNaming";
 import type { Game } from "./types";
 import { entrant } from "./economy";
@@ -169,6 +170,7 @@ export function reviewExecutives(g: Game) {
         const p = e.profiles[id];
         p.age = Math.max(40, p.age);
         p.management = Math.max(60, p.management);
+        seedPriorCareer(g, id);
         g.people[id].salary = Math.max(g.people[id].salary, e.wage + 2);
       }
     } else {

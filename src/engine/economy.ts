@@ -1,3 +1,4 @@
+import { initializeCareerExperience } from "./careerExperience";
 import { isStandardWorld } from "./generation";
 import { reviewGroups } from "./groupPolicy";
 import { revoke, returns } from "./groupControl";
@@ -55,6 +56,9 @@ export interface Economy {
     genius?: boolean;
     /** Direct role/category experience; populated by the career learning stage. */
     familiarity?: import("./familiarity").Familiarity;
+    priorCareer?: import("./careerExperience").PriorCareer[];
+    productExperience?: import("./careerExperience").ProductExperience;
+    legacyCareer?: boolean;
     graduation?: number;
     executive?: number;
   })[];
@@ -304,6 +308,7 @@ export function initialize(
     )
       entrant(g, null);
   }
+  if (seedIndex) initializeCareerExperience(g);
   return g;
 }
 export const staffCount = (g: Game, i: number) => indexFor(g).staff[i].count;
