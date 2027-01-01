@@ -1,3 +1,4 @@
+import { changeSalary } from "./salaryReview";
 import { companyUnitCategories } from "./workSpecialization";
 import { applicantProductFit, recruiterAbility } from "./personnelKnowledge";
 import { lines } from "./portfolio";
@@ -234,9 +235,8 @@ export function personnel(g: Game, id: number, action: Action, value: number) {
     case "評価":
       throw Error("能力は実務を通して判明します");
     case "昇給":
-      person.salary++;
-      p.satisfaction = clamp(p.satisfaction + 10);
-      break;
+      changeSalary(g, id, person.salary + 1);
+      return;
     case "異動":
       if (g.units[value]?.ids.includes(id)) return;
       detach(g, id);

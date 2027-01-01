@@ -35,6 +35,11 @@ import {
 } from "./facilities";
 import { restoreExecutives } from "./executives";
 import { maxPerformance, restoreTechnology } from "./design";
+import {
+  changeSalary,
+  salaryReviewPlan,
+  type SalaryPolicy,
+} from "./salaryReview";
 import { matchesExperience } from "./recruitmentCriteria";
 import { migratePlans, recruitment, summary, seeking } from "./recruitment";
 import { commandNews } from "./news";
@@ -233,6 +238,11 @@ type LocalCommand =
     }
   | { type: "lender"; id: number }
   | { type: "person"; id: number; action: Action; value?: number }
+  | {
+      type: "salaryReview";
+      policy: SalaryPolicy;
+      expected: { id: number; before: number; after: number }[];
+    }
   | { type: "group"; index: number; group: Group }
   | { type: "orgPlan"; index: number; plan: OrgPlan; allocate?: boolean }
   | { type: "bank"; amount: number }
@@ -509,6 +519,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
   if (
     c.type === "team" ||
     c.type === "person" ||
+    c.type === "salaryReview" ||
     c.type === "hire" ||
     c.type === "group"
   ) {
@@ -522,7 +533,9 @@ function applyLocal(state: Game, c: LocalCommand): Game {
           ? [c.group.manager, state.economy.groups[c.index]?.manager].filter(
               (id): id is number => id != null,
             )
-          : [c.id];
+          : c.type === "salaryReview"
+            ? salaryReviewPlan(state, c.policy).map((row) => row.id)
+            : [c.id];
     for (const id of affected) {
       g.people[id] = { ...state.people[id] };
       g.economy.profiles[id] = structuredClone(state.economy.profiles[id]);
@@ -630,6 +643,23 @@ function applyLocal(state: Game, c: LocalCommand): Game {
     case "person":
       personnel(g, c.id, c.action, c.value ?? -1);
       break;
+    case "salaryReview": {
+      const plan = salaryReviewPlan(g, c.policy);
+      if (
+        !plan.length ||
+        !Array.isArray(c.expected) ||
+        c.expected.length !== plan.length ||
+        plan.some(
+          (row, i) =>
+            row.id !== c.expected[i]?.id ||
+            row.before !== c.expected[i]?.before ||
+            row.after !== c.expected[i]?.after,
+        )
+      )
+        throw Error("給与見直しの対象や金額が変わりました");
+      for (const row of plan) changeSalary(g, row.id, row.after, row.merit);
+      break;
+    }
     case "group":
       organize(g, c.index, c.group);
       break;

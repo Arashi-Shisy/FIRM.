@@ -62,6 +62,7 @@ export interface Economy {
     legacyCareer?: boolean;
     legacyNeutral?: import("./workSpecialization").LegacyNeutral;
     reviews?: import("./personnelReview").PersonnelReviews;
+    lastMeritRaise?: import("./salaryReview").MeritRaise;
     graduation?: number;
     executive?: number;
   })[];

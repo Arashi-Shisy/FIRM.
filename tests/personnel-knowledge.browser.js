@@ -122,6 +122,17 @@ try {
   await open("未観測社員");
   assert.match(await dialog.locator(".skills").innerText(), /生産\s*—/);
   await close();
+  await p.getByRole("button", { name: "給与見直し", exact: true }).click();
+  await dialog.getByLabel("見直し方針").selectOption("2");
+  assert.match(await dialog.innerText(), /週次給与増/);
+  assert.match(await dialog.innerText(), /104万円/);
+  assert.match(await dialog.innerText(), /次週の資金見通し/);
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
+  await dialog.getByRole("button", { name: "昇給を確定" }).click();
+  await p.setViewportSize({ width: 1180, height: 750 });
   await p.getByRole("button", { name: "採用・経歴", exact: true }).click();
   await p.getByLabel("氏名を検索").fill("採用検証応募者");
   await open("採用検証応募者");

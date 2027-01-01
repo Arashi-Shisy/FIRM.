@@ -1,3 +1,9 @@
+import {
+  salaryReviewPlan,
+  salaryPolicies,
+  maxWeeklySalary,
+  type SalaryPolicy,
+} from "../engine/salaryReview";
 import { quarterReview, reviewLabels } from "../engine/personnelReview";
 import {
   applicantAssessment,
@@ -24,6 +30,7 @@ import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { roles, roleOrder } from "../engine";
 import { minimum } from "../engine/careers";
+import { cashPlan } from "../engine/accounting";
 import { managerOf, limit, multiplier, calendar } from "../engine/economy";
 import {
   Panel,
@@ -60,6 +67,14 @@ export function Personnel() {
     g.people.some((p) => p.hired) ? 0 : 1,
   );
   const [setting, configure] = useState(false);
+  const [salaryOpen, setSalaryOpen] = useState(false);
+  const [policyIndex, setPolicyIndex] = useState(0);
+  const salaryPolicy: SalaryPolicy = (["market", "merit", "all"] as const)[
+    policyIndex
+  ];
+  const salaryPlan = salaryOpen ? salaryReviewPlan(g, salaryPolicy) : [];
+  const increase = salaryPlan.reduce((n, r) => n + r.after - r.before, 0);
+  const cashForecast = salaryOpen ? cashPlan(g).forecast : 0;
   const storage = "firm-person-columns-v1";
   const traits = [
     "性格",
@@ -252,13 +267,89 @@ export function Personnel() {
           </small>
         </Modal>
       )}
+      {salaryOpen && (
+        <Modal
+          title="給与見直し"
+          close={() => setSalaryOpen(false)}
+          ok={salaryPlan.length ? "昇給を確定" : undefined}
+          submit={() => {
+            if (!salaryPlan.length) throw Error("対象者がいません");
+            dispatch({
+              type: "salaryReview",
+              policy: salaryPolicy,
+              expected: salaryPlan.map(({ id, before, after }) => ({
+                id,
+                before,
+                after,
+              })),
+            });
+            setSalaryOpen(false);
+          }}
+        >
+          <Select
+            label="見直し方針"
+            name="payPolicy"
+            options={[...salaryPolicies]}
+            value={policyIndex}
+            onChange={setPolicyIndex}
+          />
+          <small>
+            {policyIndex === 0
+              ? "基準週給を下回る社員を市場相場まで引き上げます。"
+              : policyIndex === 1
+                ? "直近確定四半期の期待以上の社員を週給1万円昇給します。同じ評価では1回限りです。"
+                : "全従業員の週給を1万円引き上げます。"}
+          </small>
+          <Table
+            titles="対象人数 週次給与増 年間給与増"
+            rows={[
+              [
+                salaryPlan.length + "名",
+                increase + "万円",
+                increase * 52 + "万円",
+              ],
+            ]}
+          />
+          <p>
+            次週の資金見通し：{cashForecast.toLocaleString("ja-JP")}万円 →{" "}
+            {(cashForecast - increase).toLocaleString("ja-JP")}万円
+          </p>
+          {cashForecast - increase < 0 && (
+            <p>資金不足の見込みです。昇給額・運転資金を確認してください。</p>
+          )}
+          <small>
+            給与は次週の給与計算から反映。満足度は勤務環境と待遇により週次で変化し、昇給操作を繰り返しても即時には上がりません。
+          </small>
+          {salaryPlan.length ? (
+            <Directory
+              data={salaryPlan}
+              limit={10}
+              titles="氏名 現年俸 新年俸"
+              search={(row) => g.people[row.id].name}
+              row={(row) => [
+                g.people[row.id].name,
+                row.before * 52 + "万円",
+                row.after * 52 + "万円",
+              ]}
+            />
+          ) : (
+            <p>対象となる従業員はいません。</p>
+          )}
+        </Modal>
+      )}
       {view === 0 && (
         <Panel
           title={"従業員　" + g.people.filter((p) => p.hired).length + " 名"}
           action={
-            <button className="primary" onClick={() => open({ kind: "team" })}>
-              ユニット新設
-            </button>
+            <>
+              <button onClick={() => setSalaryOpen(true)}>給与見直し</button>
+              <button
+                className="primary"
+                onClick={() => open({ kind: "team" })}
+              >
+                ユニット新設
+              </button>
+            </>
           }
         >
           <small>
@@ -780,12 +871,16 @@ function Profile({ id, close }: { id: number; close: () => void }) {
               <>
                 <button
                   type="button"
+                  disabled={p.salary >= maxWeeklySalary}
                   onClick={() =>
                     dispatch({ type: "person", id, action: "昇給" })
                   }
                 >
                   昇給
                 </button>
+                <small>
+                  週給＋1万円（年俸＋52万円）。翌週以降、待遇・配属に応じ満足度が変化します。
+                </small>
                 <label>
                   異動先
                   <select
