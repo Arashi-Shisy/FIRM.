@@ -1,0 +1,19 @@
+name: Nagi career C2 advice verification
+on:
+  push:
+    branches: [nagi-verify-career-c2-advice]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c8add81fc1796e2aef48afe267dc36d72132e7d6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
