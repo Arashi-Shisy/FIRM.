@@ -16,7 +16,7 @@ import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
 import { publicize } from "./publicity";
 import { forecast, throughput, stage, learn } from "./design";
-import { recordProjectResearch, finishProfitProject } from "./productProfitCapture";
+import { recordProjectResearch, finishProfitProject, recordProfitMaterial } from "./productProfitCapture";
 import { A, playerPost, withdraw } from "./accounting";
 import type { Game, Task } from "./types";
 import { capacity, materials, inputIds, inputQty } from "./catalog";
@@ -207,7 +207,9 @@ function produce(
         input.quality ?? input.q,
       );
       const margin = input.deferred ?? 0;
-      cost += withdraw(input, used) / n;
+      const actual = withdraw(input, used);
+      cost += actual / n;
+      recordProfitMaterial(g,t.item,source,used,actual);
       if (margin)
         p.deferred = (p.deferred ?? 0) + margin - (input.deferred ?? 0);
       quality += inputQuality * used;

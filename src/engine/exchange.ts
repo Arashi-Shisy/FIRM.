@@ -8,6 +8,7 @@ import {
   type ProductSelection,
 } from "./productTrade";
 import { specificSelection } from "./productSelection";
+import { recordProfitSale } from "./productProfitCapture";
 import { recordOrgSale } from "./orgManagement";
 import { saleable, preparing } from "./lifecycle";
 import { launchChoiceBonus } from "./launchPlanning";
@@ -901,6 +902,7 @@ export function clearMarkets(
                 sold * price,
                 before - carrying(x),
               );
+              recordProfitSale(a,item,"retail",sold,sold*price,before-carrying(x));
               if (sold) {
                 recordUse(
                   a.book!,

@@ -1,3 +1,4 @@
+import { remapProductProfitAfterReorganization } from "./productProfitCapture";
 import { remapSelection, remapStoreSelections } from "./productSelection";
 import { A, openBook, post, carrying, withdraw } from "./accounting";
 import { firmState } from "./business";
@@ -454,6 +455,8 @@ export function reorganize(
           ].filter((i) => i !== l.company && i !== id);
       }
   }
+  remapProductProfitAfterReorganization(s.productProfit,s.items,moved,kept,
+    absorb ? [] : view(g,src).units,g.week,absorb);
   if (!absorb) {
     const x = e.exchange![dst];
     x.holders[src].cost += inKind;

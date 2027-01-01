@@ -1,5 +1,5 @@
 import { recordProductionMetric } from "./careerMetrics";
-import { beginProductProfitWeek, recordProfitMaintenance, finishProductProfitWeek, allocateProfitFacilities } from "./productProfitCapture";
+import { beginProductProfitWeek, recordProfitMaintenance, finishProductProfitWeek, allocateProfitFacilities, recordProfitSale } from "./productProfitCapture";
 import {
   recordReviewExecution,
   recordReviewTrade,
@@ -657,6 +657,7 @@ export function transfer(
     selection ? { selection, ownRef } : undefined,
   );
   recordOrgSale(from, sellerUnit, sku, n, amount, cost - carrying(x));
+  recordProfitSale(from, sku, "wholesale", n, amount, cost-carrying(x));
   recordOrgPurchase(to, buyerUnit, amount);
   const ls = from.group,
     home = from.companies.length;
