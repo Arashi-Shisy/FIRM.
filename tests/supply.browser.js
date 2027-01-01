@@ -753,7 +753,7 @@ try {
   await click("資本政策");
   await p.getByText("上場条件").first().waitFor();
   await click("株式市場");
-  const company = p.locator(".content table:visible tbody button").nth(1);
+  const company = p.locator(".content table:visible tbody .stockNameActions > button:first-child").nth(1);
   const name = await company.innerText();
   await company.click();
   await click("企業実績");
