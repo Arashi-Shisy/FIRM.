@@ -1,0 +1,64 @@
+name: E independent baseline gzip replay
+on:
+  push:
+    branches: [nagi-company-value-e-baseline-replay-20270102]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {world,advance,restore} from './src/engine/index.ts';
+          import {encode,decode} from './src/storage/cloud.ts';
+          const sha=g=>createHash('sha256').update(JSON.stringify(g)).digest('hex');
+          function diff(A,B,label) {
+            // JSON is the actual saved state; serialize to compare structural values
+            const a=JSON.parse(JSON.stringify(A)),b=JSON.parse(JSON.stringify(B));
+            const examples=[],counts={},order=[];
+            const repr=x=>x===undefined?'[missing]':typeof x==='object'&&x!==null?'['+(Array.isArray(x)?'array '+x.length:'object '+Object.keys(x).length)+']':String(x).slice(0,180);
+            function walk(x,y,p) {
+              if(Object.is(x,y))return;
+              if(x&&y&&typeof x==='object'&&typeof y==='object'&&Array.isArray(x)===Array.isArray(y)) {
+                const kx=Object.keys(x),ky=Object.keys(y);
+                if(kx.length===ky.length&&kx.some((v,i)=>v!==ky[i])&&kx.every(v=>Object.hasOwn(y,v))&&order.length<10)order.push(p);
+                for(const k of new Set([...kx,...ky])) walk(x[k],y[k],p+'.'+k);
+              }else{
+                const group=p.split('.').slice(1,4).map(v=>/^\d+$/.test(v)?'*':v).join('.');
+                counts[group]=(counts[group]??0)+1;
+                if(examples.length<25)examples.push({path:p,A:repr(x),B:repr(y)});
+              }
+            }
+            walk(a,b,'$');
+            console.log(JSON.stringify({label,week:A.week,hashA:sha(A),hashB:sha(B),structuralEqual:!Object.keys(counts).length,counts,first:examples,keyOrderExamples:order}));
+          }
+          const seed=42,companies=500;
+          const b=world('最終経済一致',seed,'e-final-parity',{companies});
+          const start=b.week;
+          for(let t=0;t<13;t++){advance(b);assert.equal(b.week,start+t+1)}
+          // Match the E procedure including restoration and advancing the old raw.
+          const oldRaw=JSON.parse(JSON.stringify(b)),oldA=restore(oldRaw),oldB=restore(oldRaw);
+          advance(oldA);advance(oldB);
+          const encoded=await encode(b),decoded=await decode({state:encoded,revision:1});
+          const normal=restore({...b,rev:1});
+          const clean=restore({...JSON.parse(JSON.stringify(b)),rev:1});
+          diff(decoded,normal,'before-shallow');
+          diff(decoded,clean,'before-json-clone');
+          const w=decoded.week;advance(decoded);advance(normal);advance(clean);
+          assert.equal(decoded.week,w+1);assert.equal(normal.week,w+1);assert.equal(clean.week,w+1);
+          diff(decoded,normal,'after-shallow');
+          diff(decoded,clean,'after-json-clone');
+          console.log(JSON.stringify({seed,companies,start,final:decoded.week,saveBytes:encoded.gzip.length}));
+          JS
