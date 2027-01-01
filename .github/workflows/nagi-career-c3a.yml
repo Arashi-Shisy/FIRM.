@@ -1,0 +1,19 @@
+name: Nagi career C3a
+on:
+  push:
+    branches: [nagi-verify-career-c3a]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53bbe56a29d79197d4b53d437bed97d677465c75
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
