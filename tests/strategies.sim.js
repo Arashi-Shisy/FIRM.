@@ -7,6 +7,7 @@ import { productCategory } from "../src/engine/productAffinity.ts";
 import { minimum } from "../src/engine/careers.ts";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import assert from "node:assert/strict";
+import { checkNaturalMarketStrategies } from "./support/strategy-gates.js";
 import { world, advance, apply, restore } from "../src/engine/index.ts";
 import { offers } from "../src/engine/partners.ts";
 import { A } from "../src/engine/accounting.ts";
@@ -387,45 +388,37 @@ try {
       );
     }
 
-  // Natural-market viability: keep 16 as the production/sales goal, accept
-  // the buyer's genuine counteroffer and preserve the original desk criterion
-  // in the log. Exact 16-unit contract fulfilment is tested independently
-  // by large-contract.test.js, where real demand is known in advance.
+  // Exact 16-unit contract capacity remains covered by large-contract.test.js.
+  // Natural markets: same fixed strategy in each of the existing three seeds;
+  // a market need not offer exactly 16 units of demand in every world.
   if (options.companies.includes(500)) {
-    const seed = options.mode === "full" ? 42 : options.seeds[0];
-    context = { seed, companies: 500, phase: "large generation" };
-    const large = world("実需", seed, "fixed", { companies: 500 });
-    for (const market of options.largeMarkets) {
-      Object.assign(context, {
-        phase: "large strategy",
-        market,
-        mode: "専業メーカー",
-        week: null,
-      });
-      const row = simulate(
-        large,
-        "専業メーカー",
-        16,
-        market,
-        false,
-        weeks,
-        context,
-      );
-      report.row({
-        seed,
-        companies: 500,
-        volume: 16,
-        ...row,
-        fixed16ContractMet: row.contracts.some(
+    const largeResults = [];
+    for (const seed of options.seeds) {
+      context = { seed, companies: 500, phase: "large generation" };
+      const large = world("実需", seed, "fixed", { companies: 500 });
+      for (const market of options.largeMarkets) {
+        Object.assign(context, {
+          phase: "large strategy",
+          market,
+          mode: "専業メーカー",
+          week: null,
+        });
+        const row = {
+          seed,
+          companies: 500,
+          volume: 16,
+          ...simulate(large, "専業メーカー", 16, market, false, weeks, context),
+        };
+        row.fixed16ContractMet = row.contracts.some(
           (d) => d.count === 16 && d.delivered > 0,
-        ),
-      });
-      if (options.mode === "full") {
-        assert.ok(row.contracts.some((d) => d.count > 0 && d.delivered > 0));
-        assert.ok(row.survived && row.net > 0);
-        assert.ok(row.peak >= 16, "実市場の週販16個到達");
-        assert.ok(row.quantity > 0);
+        );
+        report.row(row);
+        largeResults.push(row);
       }
+    }
+    if (options.mode === "full") {
+      context = { phase: "natural market multi-seed gate", companies: 500 };
+      checkNaturalMarketStrategies(largeResults, options.seeds, options.largeMarkets);
     }
   }
   if (!options.verbose) {
