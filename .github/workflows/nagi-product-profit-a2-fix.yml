@@ -1,0 +1,22 @@
+name: Product actuals strict typecheck and unit verification
+on:
+  push:
+    branches: [nagi-product-profit-a2-buildfix]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0bbd9a295a5f71bb2b6adc1f55ee9c2fd040573d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node --import tsx --test tests/product-profit.test.js tests/product-profit-capture.test.js tests/product-profit-facilities.test.js
+      - run: npm test
