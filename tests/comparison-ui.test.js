@@ -7,7 +7,10 @@ import { SessionContext } from "../src/components/ui.tsx";
 import { Page } from "../src/components/navigation.tsx";
 import { Management } from "../src/features/Management.tsx";
 import { Organization } from "../src/features/Personnel.tsx";
-import { OfferComparison } from "../src/features/OfferComparison.tsx";
+import {
+  OfferComparison,
+  OfferDetails,
+} from "../src/features/OfferComparison.tsx";
 import { offers } from "../src/engine/partners.ts";
 import { world } from "../src/engine/index.ts";
 
@@ -87,6 +90,9 @@ test("取引先と人事の選択UIを実データで描画する", () => {
   assert.match(markup, /推計余力\(個\/週\)/);
   assert.match(markup, /新規取引候補/);
   assert.match(markup, /新規契約・担当目標/);
+  const productDetail = screen(OfferDetails, { offer: main });
+  assert.match(productDetail, /供給元の製品別実在庫/);
+  assert.match(productDetail, /閲覧用/);
   assert.match(
     markup,
     new RegExp('name="company" value="' + main.company + '"'),

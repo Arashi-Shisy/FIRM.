@@ -206,6 +206,7 @@ export function offers(
     .filter((company) => company !== g.controlledId)
     .map((company) => ({
       company,
+      category: id,
       name: g.companies[company].name,
       ...negotiate(g, { item, company, buy, count, margin }, skill),
       frequency:

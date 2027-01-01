@@ -1,3 +1,4 @@
+import type { StockFilter } from "./productSelection";
 import { facility, packageFor, upkeep, type Facility } from "./facilities";
 import type { Ref, Origin } from "./lifecycle";
 import {
@@ -189,11 +190,12 @@ export function withdraw(
   source?: Ref | null,
   taken?: Origin[],
   exact?: StockSlice,
+  filter?: StockFilter,
 ) {
   if (!Number.isSafeInteger(n) || n < 0 || n > (p.qty ?? 0))
     throw Error("対象在庫が不足しています");
   if (!n) return 0;
-  const slices = takeStock(p, n, source, exact);
+  const slices = takeStock(p, n, source, exact, filter);
   if (taken) taken.push(...transferredOrigins(slices));
   if (p.deferred) p.deferred -= Math.round((p.deferred * n) / p.qty!);
   const total = carrying(p);
@@ -211,11 +213,12 @@ export function sell(
   source?: Ref | null,
   taken?: Origin[],
   exact?: StockSlice,
+  filter?: StockFilter,
 ) {
   if (!n) return;
   if (!Number.isSafeInteger(amount) || amount < 0)
     throw Error("売上金額が不正です");
-  const cost = withdraw(p, n, source, taken, exact);
+  const cost = withdraw(p, n, source, taken, exact, filter);
   const summary = (p.weekly ??= { sold: 0, revenue: 0 });
   summary.sold += n;
   summary.revenue += amount;

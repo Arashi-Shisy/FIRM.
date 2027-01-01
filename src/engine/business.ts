@@ -1,3 +1,4 @@
+import { selectedStock, type ProductSelection } from "./productTrade";
 import {
   beginOrgWeek,
   finishOrgWeek,
@@ -547,6 +548,7 @@ export function transfer(
   credit: boolean,
   sellerUnit?: Unit,
   buyerUnit?: Unit,
+  selection?: ProductSelection,
 ) {
   const from = seller.state,
     to = buyer.state,
@@ -573,18 +575,31 @@ export function transfer(
     return false;
   const id = categoryOf(seller, sku);
   if (!to.items[id]) return false;
+  const ownRef = x.own ? { company: seller.id, sku } : undefined;
+  const parts = sliceRange(
+    selection ? selectedStock(x, selection, ownRef) : stockSlices(x, ownRef),
+    n,
+  );
+  // Reject insufficient selected product BEFORE mutating either side.
+  if (parts.reduce((sum, part) => sum + part.qty, 0) < n) return false;
   if (buyer.controller === "policy" && from.week > 0)
     activity(buyer, id).bought += n;
   const target = (to.items[id] = { ...to.items[id] });
-  const parts = sliceRange(
-    stockSlices(x, x.own ? { company: seller.id, sku } : undefined),
-    n,
-  );
   const lots = transferredOrigins(parts);
   const deliveredQuality = sliceQuality(parts, x.quality ?? x.q);
   const margin = x.deferred ?? 0,
     cost = carrying(x);
-  sell(from, x, n, amount, credit);
+  sell(
+    from,
+    x,
+    n,
+    amount,
+    credit,
+    undefined,
+    undefined,
+    undefined,
+    selection ? { selection, ownRef } : undefined,
+  );
   recordOrgSale(from, sellerUnit, sku, n, amount, cost - carrying(x));
   recordOrgPurchase(to, buyerUnit, amount);
   const ls = from.group,

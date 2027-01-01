@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Comparison, type Column } from "../components/Comparison";
-import { Rating, Table } from "../components/ui";
+import { Rating, Table, useGame } from "../components/ui";
+import { supplierProducts, type SupplierProduct } from "../engine/productTrade";
 import { CompanyLink } from "./Connections";
 import { contractTargetLabel, type offers } from "../engine/partners";
 
@@ -16,39 +17,85 @@ const condition = (c: Offer) =>
         ? "条件適合"
         : "先方担当不足";
 
+function SupplierProducts({ offer }: { offer: Offer }) {
+  const { g } = useGame();
+  const rows = supplierProducts(g, offer.company, offer.category);
+  const columns: Column<SupplierProduct>[] = [
+    { label: "製造元", left: true, value: (r) => r.maker },
+    { label: "製品", left: true, value: (r) => r.name },
+    { label: "実在庫(個)", value: (r) => r.qty },
+    {
+      label: "実在庫品質",
+      value: (r) => r.quality,
+      cell: (r) => (
+        <Rating value={r.quality == null ? undefined : Math.round(r.quality)} />
+      ),
+    },
+    {
+      label: "設計参考価格(万円/個)",
+      value: (r) => r.referencePrice,
+      cell: (r) =>
+        r.referencePrice == null ? "—" : Math.round(r.referencePrice * 10) / 10,
+    },
+  ];
+  return (
+    <section>
+      <h4>供給元の製品別実在庫</h4>
+      <Comparison
+        rows={rows}
+        columns={columns}
+        keyOf={(r) =>
+          r.sellerItem +
+          "/" +
+          (r.ref ? r.ref.company + "/" + r.ref.sku : "unknown")
+        }
+        search={(r) => r.maker + " " + r.name}
+        label="供給元の製品"
+        limit={8}
+      />
+      <small>
+        実在庫は現在の保有数量です。自社使用・既存契約・先行取引を差し引いた供給可能数や成約価格ではありません。この画面は閲覧用です。
+      </small>
+    </section>
+  );
+}
+
 export function OfferDetails({ offer: c }: { offer: Offer }) {
   const s = c.staffing;
   return (
-    <Table
-      titles="項目 値"
-      rows={[
-        [
-          "安定性（直近13週）",
-          pct(c.stability, "実績不足") + "（" + c.sample + "/13週）",
-        ],
-        ["契約履行率", pct(c.fulfillment, "実績なし")],
-        ["品質", <Rating value={c.quality} />],
-        ["信用", <Rating value={c.credit} />],
-        ["自社取引", c.history + "件"],
-        ["スポット継続", c.frequency + "週 / 13週"],
-        ["自社契約", c.contracted + "個/週"],
-        [
-          "先方の担当管理枠（全品目共有）",
-          s.points + "pt/週・前週使用" + s.used + "pt",
-        ],
-        [
-          s.role === 2 ? "先方営業" : "先方調達",
-          s.staffed + "/" + s.assigned + "組（" + s.people + "人）",
-        ],
-        ["欠員", s.vacant + "組"],
-        ["新規取引候補", s.candidates ? s.candidates + "組" : "なし"],
-        ["新規契約の担当候補", s.contractCandidates + "組"],
-        ["新規契約・単独担当目標（個/週）", contractTargetLabel(s)],
-        ["数量未設定の担当候補", s.contractUnset + "組"],
-        ["待機", s.idle + "組"],
-        ["契約専任", s.locked + "組"],
-      ]}
-    />
+    <>
+      <Table
+        titles="項目 値"
+        rows={[
+          [
+            "安定性（直近13週）",
+            pct(c.stability, "実績不足") + "（" + c.sample + "/13週）",
+          ],
+          ["契約履行率", pct(c.fulfillment, "実績なし")],
+          ["品質", <Rating value={c.quality} />],
+          ["信用", <Rating value={c.credit} />],
+          ["自社取引", c.history + "件"],
+          ["スポット継続", c.frequency + "週 / 13週"],
+          ["自社契約", c.contracted + "個/週"],
+          [
+            "先方の担当管理枠（全品目共有）",
+            s.points + "pt/週・前週使用" + s.used + "pt",
+          ],
+          [
+            s.role === 2 ? "先方営業" : "先方調達",
+            s.staffed + "/" + s.assigned + "組（" + s.people + "人）",
+          ],
+          ["欠員", s.vacant + "組"],
+          ["新規取引候補", s.candidates ? s.candidates + "組" : "なし"],
+          ["新規契約の担当候補", s.contractCandidates + "組"],
+          ["新規契約・単独担当目標（個/週）", contractTargetLabel(s)],
+          ["数量未設定の担当候補", s.contractUnset + "組"],
+          ["待機", s.idle + "組"],
+          ["契約専任", s.locked + "組"],
+        ]}
+      />
+      {s.role === 2 && <SupplierProducts offer={c} />}
+    </>
   );
 }
 

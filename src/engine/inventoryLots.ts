@@ -1,3 +1,4 @@
+import { matchesProduct, type StockFilter } from "./productSelection";
 import type { Item } from "./types";
 import type { Origin, Ref } from "./lifecycle";
 
@@ -163,8 +164,9 @@ export function takeStock(
   n: number,
   source?: Ref | null,
   exact?: StockSlice,
+  filter?: StockFilter,
 ) {
-  const slices = stockSlices(p);
+  const slices = stockSlices(p, filter?.ownRef);
   const matches = (s: StockSlice) =>
     exact
       ? exact.original
@@ -174,7 +176,12 @@ export function takeStock(
         ? source === undefined || s.kind !== "origin"
         : p.own ||
           (s.ref?.company === source.company && s.ref.sku === source.sku);
-  const chosen = sliceRange(slices.filter(matches), n);
+  const chosen = sliceRange(
+    slices.filter(
+      (s) => matches(s) && (!filter || matchesProduct(s, filter.selection)),
+    ),
+    n,
+  );
   if (chosen.reduce((sum, s) => sum + s.qty, 0) < n)
     throw Error("対象在庫が不足しています");
   const tracked = !!p.batches?.length || !!p.origins?.some((o) => o.revision);

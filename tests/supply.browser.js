@@ -277,6 +277,20 @@ try {
   assert.match(await p.innerText("dialog"), /新規取引候補/);
   assert.match(await p.innerText("dialog"), /新規契約・担当目標/);
   assert.match(await p.innerText("dialog"), /新規契約の単独担当目標/);
+  await offerTable
+    .getByRole("button", { name: "詳細", exact: true })
+    .first()
+    .click();
+  assert.ok(
+    await p
+      .getByRole("group", { name: "供給元の製品", exact: true })
+      .first()
+      .isVisible(),
+  );
+  await offerTable
+    .getByRole("button", { name: "詳細", exact: true })
+    .first()
+    .click();
   await sel("term", 13);
   assert.ok(+(await p.inputValue("[name=price]")) > 0);
   await sel("term", 0);
