@@ -154,9 +154,11 @@ try {
   );
   assert.ok(external, "競合製品の検証対象");
   await p
-    .getByRole("button", { name: external.name, exact: true })
+    .locator(".content button.entity")
+    .filter({ hasText: external.name })
     .first()
     .click();
+  assert.ok(await p.locator("dialog[open]").getByText(external.name, { exact: false }).first().isVisible());
   assert.equal(
     await p
       .locator("dialog[open]")
