@@ -1,0 +1,141 @@
+name: D2c2 and E integration
+on:
+  push:
+    branches: [nagi-verify-career-d2c2-e-fix]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: BUILT=1 npm run test:browser
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:scale
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-e
+          path: test-results/
+  strategy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strategies-e
+          path: test-results/
+  labor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx tests/recruitment-market.sim.js
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dce01adecad55be9cafdcc2d0f93ababe6375d41
+          fetch-depth: 5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          mkdir .parity-base
+          git archive 69b923d0a2a3f7ff2e0c50cde778f0bcab5608ab src | tar -x -C .parity-base
+          cat > d2c2-parity.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import * as a from './.parity-base/src/engine/index.ts';
+          import * as b from './src/engine/index.ts';
+          const normalize=(g)=>JSON.stringify(g,(key,value)=>{
+            if(key==='career' && Array.isArray(value))return value.filter(s=>typeof s!=='string'||!s.includes('［功績］'));
+            if(key==='news'||key==='milestoneMetric'||key==='achievements')return undefined;
+            if(value && typeof value==='object' && value.text==='発売' && Array.isArray(value.people)){
+              const {people,...rest}=value;return rest;
+            }
+            return value;
+          });
+          const hash=g=>createHash('sha256').update(normalize(g)).digest('hex');
+          for(const companies of [20,500]){
+            const x=a.world('功績比較',42,'parity',{companies}),y=b.world('功績比較',42,'parity',{companies});
+            for(let week=0;week<=13;week++){
+              if([0,1,13].includes(week)){
+                const hx=hash(x),hy=hash(y);assert.equal(x.seed,y.seed);
+                assert.equal(hx,hy,'economic state parity '+companies+' '+week);
+                console.log('Economic parity',companies,week,hx);
+              }
+              if(week<13){a.advance(x);b.advance(y);}
+            }
+          }
+          JS
+          node --import tsx d2c2-parity.mjs
