@@ -1,0 +1,24 @@
+name: Verify development advice
+on:
+  push:
+    branches: [nagi/verify-development-advice-7615a03]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7615a0398e783d57556ec81c042d86b8561e8a96
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: BUILT=1 node --import tsx tests/development-advice.browser.js
+      - run: BUILT=1 npm run test:browser:desk
