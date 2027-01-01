@@ -14,6 +14,7 @@ import {
 import { equityRelationship, ownershipGraph } from "../engine/ownership";
 import { cashPlan } from "../engine/accounting";
 import { Hint } from "./Guide";
+import { adviceText } from "./advice";
 import { fmt, weekName } from "./Stocks";
 
 export function Investors() {
@@ -226,14 +227,14 @@ function Proposal({ id }: { id: number }) {
       <Hint
         text={
           reason ||
-          "取得後の計画支出反映後は約" +
-            money(spare) +
-            "。" +
-            (spare < 0
-              ? "運転資金を確保できるまで見送りましょう。"
+          adviceText(
+            spare < 0
+              ? "運転資金を確保できるまで取得は見送りましょう。"
               : result!.ratio > 50
                 ? "過半数を確保できます。対象企業は独立して営業を続けます。"
-                : "子会社化には50%超が必要です。")
+                : "子会社化には50%超が必要です。",
+            "取得後の計画支出反映後は約" + money(spare) + "。",
+          )
         }
       />
       <button disabled={!!reason} onClick={() => dispatch(cmd)}>

@@ -3,7 +3,7 @@ import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { ContractFocus } from "./Guide";
 import { useContext } from "react";
-import { assignmentTip, investmentTip } from "./advice";
+import { adviceText, assignmentTip, investmentTip } from "./advice";
 import { Hint } from "./Guide";
 import { useState } from "react";
 import { Panel, Modal, Table, money, useGame } from "../components/ui";
@@ -511,20 +511,20 @@ export function Contracts() {
     <Panel title="継続契約・商談">
       {rows[0] && (
         <Hint
-          text={
+          text={adviceText(
+            "契約先の信用・履行率と資金余力を比較しましょう。",
             product(rows[0]) +
-            "は週" +
-            rows[0].count +
-            "個、" +
-            rows[0].term +
-            "週で総額" +
-            rows[0].price * rows[0].term * rows[0].count +
-            "万円の条件です。" +
-            (rows[0].due
-              ? "履行率は" + Math.round(100 * rateOf(rows[0])) + "%。"
-              : "まだ履行実績がありません。") +
-            "相手の信用と資金余力も確認しましょう。"
-          }
+              "は週" +
+              rows[0].count +
+              "個、" +
+              rows[0].term +
+              "週で総額" +
+              rows[0].price * rows[0].term * rows[0].count +
+              "万円の条件です。" +
+              (rows[0].due
+                ? "履行率は" + Math.round(100 * rateOf(rows[0])) + "%。"
+                : "まだ履行実績がありません。"),
+          )}
         />
       )}
       {message && (

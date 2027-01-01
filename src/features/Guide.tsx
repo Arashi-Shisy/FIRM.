@@ -50,6 +50,23 @@ export function Hint({ text }: { text: string }) {
   }, [set, text]);
   return null;
 }
+export function AdviceBody({ text }: { text: string }) {
+  const [decision, ...reasons] = text.split("\n");
+  return (
+    <>
+      <strong>凪</strong>
+      <p className="adviceDecision">{decision}</p>
+      {reasons.length > 0 && (
+        <div className="adviceReasons">
+          <small>根拠・補足</small>
+          {reasons.map((reason, i) => (
+            <p key={i}>{reason}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 export function Guide({ children, tip }: { children: ReactNode; tip: string }) {
   const [live, set] = useState("");
   return (
@@ -58,7 +75,7 @@ export function Guide({ children, tip }: { children: ReactNode; tip: string }) {
       <div className="guide">
         <Nagi />
         <div className="speech" aria-live="polite">
-          <strong>凪</strong>　{live || tip}
+          <AdviceBody text={live || tip} />
         </div>
       </div>
     </Advice.Provider>

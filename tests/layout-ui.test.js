@@ -152,3 +152,23 @@ test("工程ノードの開閉を保持し、折り畳んでも実際の在庫�
   );
   assert.equal(JSON.stringify(g), before);
 });
+
+import { AdviceBody } from "../src/features/Guide.tsx";
+test("凪の推奨値を独立表示し、根拠をその後に表示する", () => {
+  const html = render(
+    h(AdviceBody, {
+      text: "週30個・在庫60個を推奨します。\n前週販売は25個。\n取引は確約ではありません。",
+    }),
+  );
+  assert.match(
+    html,
+    /class="adviceDecision">週30個・在庫60個を推奨します。<\/p>/,
+  );
+  assert.ok(html.indexOf("adviceDecision") < html.indexOf("adviceReasons"));
+  assert.match(html, /根拠・補足/);
+  assert.match(html, /取引は確約ではありません/);
+  const plain = render(
+    h(AdviceBody, { text: "品目を選んでください。" }),
+  );
+  assert.doesNotMatch(plain, /adviceReasons/);
+});

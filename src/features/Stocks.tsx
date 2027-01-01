@@ -1,6 +1,7 @@
 import { plannedGuidance } from "../engine/forecastDraft";
 import { StockOutlookView } from "./StockOutlookView";
 import { Hint } from "./Guide";
+import { adviceText } from "./advice";
 import { cashPlan } from "../engine/accounting";
 import { gameDate } from "./display";
 import { Crest, Delta } from "../components/Visual";
@@ -143,14 +144,16 @@ export function Order({
       <Hint
         text={
           after
-            ? "実行後の現預金は" +
-              after.現預金 +
-              "、今週の確定支払い・計画支出反映後は約" +
-              money(cashPlan(g).forecast + delta) +
-              "の見込みです。" +
-              (issue
-                ? "調達額と創業者の持株比率を見比べましょう。"
-                : "投資を急ぐ場合でも給与と事業資金を確保しましょう。")
+            ? adviceText(
+                issue
+                  ? "調達額と創業者の持株比率を見比べましょう。"
+                  : "給与と事業資金を確保してから投資しましょう。",
+                "実行後の現預金は" +
+                  after.現預金 +
+                  "、今週の確定支払い・計画支出反映後は約" +
+                  money(cashPlan(g).forecast + delta) +
+                  "の見込みです。",
+              )
             : error
         }
       />

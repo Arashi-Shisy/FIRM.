@@ -567,7 +567,10 @@ function Actions({
                 titles="実在庫(個) 販売枠目安(個/週) 初期在庫目安(個)"
                 rows={[[p.qty ?? 0, ready.weekly, ready.target]]}
               />
-              <p>凪の助言：{ready.message}</p>
+              <p>
+                <b>凪の助言：{ready.message.split("\n")[0]}</b>
+              </p>
+              <p>{ready.message.split("\n").slice(1).join(" ")}</p>
             </>
           )}
           {l.launch!.announced != null && (

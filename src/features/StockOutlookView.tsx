@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Hint } from "./Guide";
+import { adviceText } from "./advice";
 import { Modal, Panel, Table, money, useGame } from "../components/ui";
 import {
   actualPeriod,
@@ -174,17 +175,18 @@ export function StockOutlookView({
           </p>
         )}
       <Hint
-        text={
+        text={adviceText(
+          "実績と事前予想の差を確認しましょう。",
           (surprise
             ? "直近決算の純利益は事前予想比" +
               signed(surprise.difference.net) +
               "。"
             : "") +
-          (gap != null
-            ? "通期の会社予想は市場予想比" + signed(gap) + "。"
-            : "") +
-          "増益でも期待を下回れば売られ、赤字でも予想より損失が小さければ買われることがあります。"
-        }
+            (gap != null
+              ? "通期の会社予想は市場予想比" + signed(gap) + "。"
+              : "") +
+            "増益でも期待を下回れば売られ、赤字でも予想より損失が小さければ買われることがあります。",
+        )}
       />
       <div className="tabs" aria-label="業績予想の表示切替">
         {["予想比較", "予想推移", "決算サプライズ・信頼度"].map((name, i) => (
@@ -399,14 +401,17 @@ function GuidanceForm({
     (draft.sales ?? -1) >= 0;
   const tip = !valid
     ? "売上高は0以上、利益は赤字も含め、万円単位の整数で入力してください。"
-    : (market
-        ? "純利益は市場予想比" + signed(draft.net! - market.net) + "。"
-        : "市場予想はまだありません。") +
-      (draft.sales! < sample.actual.sales
-        ? "売上高が確定累計を下回っています。"
-        : draft.net! > sample.expected.net
-          ? "試算を上回る利益には、販売増や原価低減の裏付けが必要です。"
-          : "期末直前の大幅修正は信頼度を下げます。計画が変わった時点で見直しましょう。");
+    : adviceText(
+        draft.sales! < sample.actual.sales
+          ? "売上高を確定累計以上に見直しましょう。"
+          : draft.net! > sample.expected.net
+            ? "試算を上回る利益には、販売増や原価低減の裏付けが必要です。"
+            : "計画が変わった時点で業績予想を見直しましょう。",
+        market
+          ? "純利益は市場予想比" + signed(draft.net! - market.net) + "。"
+          : "市場予想はまだありません。",
+        "期末直前の大幅修正は信頼度を下げます。",
+      );
   return (
     <Panel title="IR・業績予想（社内試算）">
       <Hint text={tip} />

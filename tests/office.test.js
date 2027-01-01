@@ -70,9 +70,16 @@ test("凪は契約・在庫・設備枠に応じて週産を調整し、設備�
   g.economy.markets[5].supply = 100;
   const tip = () => assignmentTip(g, 5, 1, 4, 0, 0, false, 0, 0, 0);
   assert.match(tip(), /週産上限0個/); // no crew
-  g.people[0].skills[1]=96;
-  g.units = [{role:1,name:"第一班",ids:[0],task:{role:1,item:5,label:"生産"}}];
-  assert.match(tip(), /目標在庫8個、週産上限5個/);
+  g.people[0].skills[1] = 96;
+  g.units = [
+    {
+      role: 1,
+      name: "第一班",
+      ids: [0],
+      task: { role: 1, item: 5, label: "生産" },
+    },
+  ];
+  assert.match(tip(), /^目標在庫8個、週産上限5個/);
   g.economy.contracts.push({
     seller: g.companies.length,
     buyer: 0,
@@ -96,10 +103,10 @@ test("凪は開発予測、広告在庫と資金余力から投資と見送り�
   g.items[5].qty = 0;
   assert.match(ad(), /見送り/);
   g.items[5].qty = 6;
-  assert.match(ad(), /週3万円で6週/);
+  assert.match(ad(), /^週3万円で6週/);
   assert.match(dev(12), /60万円/);
   assert.match(dev(18), /90万円/);
-  assert.match(hiring(g, 10, 2), /1人を目安/);
+  assert.match(hiring(g, 10, 2).split("\n")[0], /1人を目安/);
   assert.match(bankTip(g, 0), /追加借入は見送り/);
   g.cash = 1;
   const before = structuredClone(g);
@@ -130,7 +137,7 @@ test("新規・編集中の単独仕入は予定数量から在庫と入荷契�
       index: 0,
       task,
     });
-  assert.match(tip(), /万円で週3個/);
+  assert.match(tip(), /^[^\n]+万円で週3個/);
   g.units[0].task = { ...task, count: 1 };
   g.items[id].qty = 1;
   g.economy.contracts.push({
@@ -141,7 +148,7 @@ test("新規・編集中の単独仕入は予定数量から在庫と入荷契�
     count: 1,
   });
   const before = structuredClone(g);
-  assert.match(tip(), /万円で週1個/);
+  assert.match(tip(), /^[^\n]+万円で週1個/);
   assert.deepEqual(g, before);
   g.items[id].qty = 2;
   assert.match(tip(), /見送り/);
@@ -174,15 +181,15 @@ test("週産は編集中の設備取得・人員・共有配分・在庫目標�
       { index: 0, task: { ...task, ...changes }, install },
     );
   const before = structuredClone(g);
-  const max = throughput(x, skill(g, g.units[0])*0.85, 0);
+  const max = throughput(x, skill(g, g.units[0]) * 0.85, 0);
   assert.match(tip(""), /週産上限0個/);
-  assert.match(tip("small"), new RegExp("週産上限"+Math.min(10,max)+"個"));
+  assert.match(tip("small"), new RegExp("週産上限" + Math.min(10, max) + "個"));
   assert.match(tip("large"), new RegExp("週産上限" + max + "個"));
   assert.match(tip("large", { stock: 2 }), /週産上限2個/);
   assert.match(tip("large", { target: 1 }), /週産上限1個/);
   assert.deepEqual(g, before);
-  install(g,facility(x));
-  g.units[0].task = {...task}; // legacy shared allocation
+  install(g, facility(x));
+  g.units[0].task = { ...task }; // legacy shared allocation
   assert.match(tip(""), /週産上限5個/);
 });
 
@@ -191,15 +198,16 @@ test("引き抜きの目安は提示額や未評価能力から独立し、現�
   g.people[0].salary = 10;
   g.economy.profiles[0].preference = 1;
   const tip = (pay) => hiring(g, pay, 1, 0, 1);
-  assert.match(tip(90), /未評価.*から週給11万円/);
+  assert.match(tip(90), /^週給11万円/);
+  assert.match(tip(90), /未評価/);
   g.people[0].skills[1] = 100;
   const before = structuredClone(g);
-  assert.match(tip(5), /から週給11万円/);
+  assert.match(tip(5), /^週給11万円/);
   assert.deepEqual(g, before);
   g.people[0].salary = 12;
-  assert.match(tip(5), /から週給13万円/);
+  assert.match(tip(5), /^週給13万円/);
   g.cash = 120;
-  assert.match(tip(5), /から週給12万円/);
+  assert.match(tip(5), /^週給12万円/);
   g.cash = 119;
   assert.match(tip(5), /見送り/);
 });
