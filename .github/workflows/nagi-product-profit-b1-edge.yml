@@ -1,0 +1,32 @@
+name: Product profitability browser verification (Edge)
+on:
+  push:
+    branches: [nagi-product-profit-b1-edge]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: aa41a7ebaf80d4f60d638fa7859920b0aaf655e6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - shell: pwsh
+        run: |
+          $env:BUILT='1'
+          npm run test:browser:profit
+      - shell: pwsh
+        run: |
+          $env:BUILT='1'
+          npm run test:browser:launch
+      - shell: pwsh
+        run: |
+          $env:BUILT='1'
+          npm run test:browser:supply
