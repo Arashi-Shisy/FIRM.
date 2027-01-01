@@ -137,7 +137,9 @@ try {
         await shot("profile" + width);
         const dialog = p.locator("dialog[open]");
         const bounds = await dialog.boundingBox();
-        await dialog.getByRole("button", { name: "経歴", exact: true }).click();
+        await dialog
+          .getByRole("button", { name: "経歴・功績", exact: true })
+          .click();
         const careerBounds = await dialog.boundingBox();
         assert.equal(careerBounds.height, bounds.height);
         assert.equal(careerBounds.y, bounds.y);

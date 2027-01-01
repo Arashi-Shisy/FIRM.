@@ -61,6 +61,7 @@ export interface Economy {
     productExperience?: import("./careerExperience").ProductExperience;
     legacyCareer?: boolean;
     legacyNeutral?: import("./workSpecialization").LegacyNeutral;
+    reviews?: import("./personnelReview").PersonnelReviews;
     graduation?: number;
     executive?: number;
   })[];

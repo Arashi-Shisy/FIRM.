@@ -32,6 +32,16 @@ for (const [i, name, weeks] of [
         },
       ]
     : [];
+  if (weeks)
+    profile.reviews = [
+      {
+        company,
+        quarterEnd: g.week - 1,
+        lastWeek: g.week - 1,
+        counts: { exceeded: 0, met: 9, below: 0, blocked: 4, unobserved: 0 },
+        constraints: { "素材・供給": 4 },
+      },
+    ];
   profile.sense = 99;
   profile.growth = 100;
 }
@@ -103,6 +113,11 @@ try {
     await dialog.getByRole("button", { name: "評価", exact: true }).count(),
     0,
   );
+  await dialog.getByRole("button", { name: "評価・待遇", exact: true }).click();
+  assert.match(await dialog.innerText(), /期待通り/);
+  assert.match(await dialog.innerText(), /素材・供給 4週/);
+  await dialog.getByRole("button", { name: "経歴・功績", exact: true }).click();
+  await dialog.getByText("担当履歴", { exact: true }).waitFor();
   await close();
   await open("未観測社員");
   assert.match(await dialog.locator(".skills").innerText(), /生産\s*—/);

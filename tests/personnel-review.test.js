@@ -102,3 +102,32 @@ test("同じ人の同週重複を除外し、企業・四半期を分け、旧�
   assert.ok(data.every((r) => r.quarterEnd > 130 - 8 * 13));
   assert.equal(quarterReview(undefined, 1, 100).length, 0);
 });
+
+test("実務観測を週次処理から記録し、旧セーブにない実績は作らない", async () => {
+  const { world, apply, advance, restore } =
+    await import("../src/engine/index.ts");
+  let g = world("四半期評価", 42, "review-test", { companies: 20 });
+  const id = 0;
+  assert.equal(g.economy.profiles[id].reviews, undefined);
+  g = apply(g, { type: "bank", amount: 1000 });
+  g = apply(g, { type: "hire", id, job: 1, salary: 14 });
+  g = apply(g, { type: "team", role: 1, name: "素材生産", ids: [id] });
+  g = apply(g, {
+    type: "assign",
+    index: 0,
+    task: { role: 1, item: 0, label: "素材", target: 5, stock: 999 },
+    install: "small",
+  });
+  for (let i = 0; i < 13; i++) advance(g);
+  const company = g.controlledId ?? g.companies.length;
+  const rows = quarterReview(g.economy.profiles[id].reviews, company, g.week);
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].counts.met >= 4);
+  assert.equal(rows[0].grade, "met");
+  assert.deepEqual(
+    restore(g).economy.profiles[id].reviews,
+    g.economy.profiles[id].reviews,
+  );
+  delete g.economy.profiles[id].reviews;
+  assert.equal(restore(g).economy.profiles[id].reviews, undefined);
+});

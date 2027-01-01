@@ -573,7 +573,7 @@ try {
     .first()
     .click();
   await p.locator("dialog .portrait").first().click();
-  await click("担当歴・功績");
+  await click("経歴・功績");
   await p.getByText("担当履歴", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
   await p.getByText("ユニット詳細", { exact: false }).first().waitFor();
@@ -692,6 +692,7 @@ try {
     0,
   );
   assert.doesNotMatch(await p.innerText("dialog"), /センス|成長性/);
+  await click("評価・待遇");
   await click("昇給");
   await click("×");
   await click("組織・管理職");

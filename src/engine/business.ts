@@ -1,4 +1,10 @@
 import {
+  recordReviewExecution,
+  recordReviewTrade,
+  recordPersonnelReviewWeek,
+} from "./personnelReviewEvidence";
+import { operationConstraint } from "./personnelReview";
+import {
   beginCareerWork,
   finishCareerWork,
   recordProductWork,
@@ -687,6 +693,8 @@ export function transfer(
   });
   if (sellerUnit) recordProductWork(from, sellerUnit.ids, 2, x);
   if (buyerUnit) recordProductWork(to, buyerUnit.ids, 6, target);
+  recordReviewTrade(sellerUnit, from.week, n);
+  recordReviewTrade(buyerUnit, to.week, n);
   return true;
 }
 function plan(c: Company) {
@@ -1045,6 +1053,8 @@ function* tradeRound(
     if (result.reason === "取引管理能力不足") break;
   }
   if (!results.length) return;
+  if (results.every((r) => !r.count))
+    recordReviewTrade(u, a.week, 0, results[0].reason);
   if (!contract && c.controller === "policy" && results[0].reason)
     t.review = a.week + (results[0].count ? 4 : 1);
   const qty = results.reduce((n, x) => n + x.count, 0);
@@ -1248,6 +1258,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
             );
           const progress = t.role === 0 ? (t.progress ?? 0) : 0;
           const made = t.role === 1 ? (a.items[t.item].weekly?.made ?? 0) : 0;
+          const recruitmentWeeks = t.role === 4 ? (t.campaign?.weeks ?? 0) : 0;
           u.status = observeOrgOperation(a, u, () =>
             execute(
               a,
@@ -1263,6 +1274,36 @@ export function operate(g: Game, week: number, beforeFounding = false) {
             (t.role === 1 && (a.items[t.item].weekly?.made ?? 0) > made)
           )
             recordProductWork(a, u.ids, t.role, a.items[t.item]);
+          const constraint = operationConstraint(u.status);
+          if (t.role === 1) {
+            const actual = Math.max(
+              0,
+              (a.items[t.item].weekly?.made ?? 0) - made,
+            );
+            recordReviewExecution(u, week, {
+              executed: actual > 0,
+              actual,
+              expected: limit,
+              comparable: limit != null && actual >= limit,
+              constraint:
+                constraint ??
+                (limit != null && actual < limit
+                  ? "素材・設備・資金"
+                  : undefined),
+            });
+          } else if (t.role === 0) {
+            recordReviewExecution(u, week, {
+              executed: (t.progress ?? 0) > progress,
+              constraint,
+            });
+          } else if (t.role === 4) {
+            recordReviewExecution(u, week, {
+              executed: t.campaign
+                ? t.campaign.weeks > recruitmentWeeks
+                : /^([1-9]\d*) 名を調査/.test(u.status ?? ""),
+              constraint,
+            });
+          }
         }
       });
     }
@@ -1371,6 +1412,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     const result = closeBook(b, week, a === g ? PLAYER_BOOK_WEEKS : undefined);
     a.cash = b.balance[A.Cash];
     finishOrgWeek(a, b.weeks.at(-1)!, week);
+    if (week > 0) recordPersonnelReviewWeek(a, c.id, week);
 
     results(a, result.sales, b.weeks.at(-1)![A.Ads], a === g);
     if (a.economy.announcement) {

@@ -1,3 +1,4 @@
+import { recordReviewTrade } from "./personnelReviewEvidence";
 import {
   chooseSellerItem,
   matchRoute,
@@ -1055,6 +1056,8 @@ export function contractRound(g: Game, all: Company[], week: number) {
             : stock <= done
               ? "供給不足"
               : "資金不足";
+    recordReviewTrade(desk?.unit, week, done, d.reason);
+    recordReviewTrade(remote?.unit, week, done, d.reason);
     const history = (d.history ??= []);
     history.push({
       week,

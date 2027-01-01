@@ -1,3 +1,4 @@
+import { quarterReview, reviewLabels } from "../engine/personnelReview";
 import {
   applicantAssessment,
   directoryObservation,
@@ -23,7 +24,7 @@ import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { roles, roleOrder } from "../engine";
 import { minimum } from "../engine/careers";
-import { managerOf, limit, multiplier } from "../engine/economy";
+import { managerOf, limit, multiplier, calendar } from "../engine/economy";
 import {
   Panel,
   Modal,
@@ -515,6 +516,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
   const company = viewerCompany(g),
     hr = recruiterAbility(g, company);
   const required = minimum(g, id, job);
+  const reviews = quarterReview(a.reviews, company, g.week);
   const recruiters = g.units.flatMap((u, i) =>
     u.role === 4 &&
     u.ids.length &&
@@ -597,7 +599,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         </div>
       </div>
       <div className="tabs">
-        {["能力・人事", "担当歴・功績", "経歴"].map((label, i) => (
+        {["能力・習熟度", "評価・待遇", "経歴・功績"].map((label, i) => (
           <button
             type="button"
             key={label}
@@ -681,36 +683,7 @@ function Profile({ id, close }: { id: number; close: () => void }) {
               ]}
             />
           )}
-          {p.hired ? (
-            <>
-              <button
-                type="button"
-                onClick={() => dispatch({ type: "person", id, action: "昇給" })}
-              >
-                昇給
-              </button>
-              <label>
-                異動先
-                <select value={unit} onChange={(e) => setUnit(+e.target.value)}>
-                  <option value={-1}>未配属</option>
-                  {g.units.map((u, i) => (
-                    <option key={i} value={i}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  dispatch({ type: "person", id, action: "異動", value: unit });
-                  close();
-                }}
-              >
-                異動
-              </button>
-            </>
-          ) : (
+          {!p.hired &&
             !a.retired &&
             !a.founder &&
             a.executive == null &&
@@ -757,60 +730,150 @@ function Profile({ id, close }: { id: number; close: () => void }) {
                   採用
                 </button>
               </>
-            ))
-          )}
+            ))}
         </>
       )}
       {section === 1 && (
         <>
-          <ProductLinks person={id} leave={close} />
-          <h3>ゲーム開始以前の職歴</h3>
-          {(a.priorCareer ?? []).length ? (
+          <h3>四半期の担当実績評価</h3>
+          <small>
+            自社で観測した担当チームの実績です。素材・資金・設備・市場などの制約は本人の低評価にしません。
+          </small>
+          {reviews.length ? (
             <Table
-              titles="期間 職種 品目 実務相当週"
-              rows={(a.priorCareer ?? []).map((r) => [
-                `${r.from}〜${r.to}週`,
-                roles[r.role],
-                r.category ?? "—",
-                r.effectiveWeeks,
+              titles="四半期 評価 遂行/目標達成(週) 改善余地(週) 外部制約(週)"
+              rows={reviews.map((r) => [
+                calendar(r.quarterEnd),
+                reviewLabels[r.grade],
+                r.counts.met + r.counts.exceeded,
+                r.counts.below,
+                <>
+                  {r.counts.blocked}
+                  {Object.entries(r.constraints ?? {}).length > 0 && (
+                    <small>
+                      {Object.entries(r.constraints ?? {})
+                        .map(([reason, n]) => reason + " " + n + "週")
+                        .join("・")}
+                    </small>
+                  )}
+                </>,
               ])}
             />
           ) : (
-            <small>
-              {a.legacyCareer ? "以前の経歴は不明" : "以前の職歴なし"}
-            </small>
+            <p>
+              判断材料不足。四半期終了後に評価が表示されます。旧セーブに存在しない実績は推測しません。
+            </p>
           )}
-          <h3>担当履歴</h3>
-          <Directory
-            data={a.assignments.slice().reverse()}
-            limit={8}
-            titles="期間 所属 業務 稼働・在任"
-            search={(r) =>
-              r.place + r.job + (g.companies[r.company]?.name ?? g.name)
-            }
-            row={(r) => [
-              r.from + "〜" + r.to + "週",
+          {p.hired && (
+            <>
+              <h3>待遇・配属</h3>
+              <Table
+                titles="項目 現在"
+                rows={[
+                  ["年俸", <Salary weekly={p.salary} />],
+                  ["労働市場の基準年俸", <Salary weekly={g.economy.wage} />],
+                  ["相場差", (p.salary - g.economy.wage) * 52 + "万円/年"],
+                  ["満足度", <Rating value={a.satisfaction} />],
+                  ["志向", roles[a.preference]],
+                ]}
+              />
               <>
-                <CompanyLink id={r.company} />
-                <br />
-                {r.place}
-              </>,
-              r.job,
-              <>
-                {r.active}週{r.size != null && "・最大" + r.size + "名"}
-              </>,
-            ]}
-          />
+                <button
+                  type="button"
+                  onClick={() =>
+                    dispatch({ type: "person", id, action: "昇給" })
+                  }
+                >
+                  昇給
+                </button>
+                <label>
+                  異動先
+                  <select
+                    value={unit}
+                    onChange={(e) => setUnit(+e.target.value)}
+                  >
+                    <option value={-1}>未配属</option>
+                    {g.units.map((u, i) => (
+                      <option key={i} value={i}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch({
+                      type: "person",
+                      id,
+                      action: "異動",
+                      value: unit,
+                    });
+                    close();
+                  }}
+                >
+                  異動
+                </button>
+              </>
+            </>
+          )}
         </>
       )}
       {section === 2 && (
-        <Directory
-          limit={10}
-          titles="経歴"
-          data={a.career.slice().reverse()}
-          search={(s) => s}
-          row={(s) => [s]}
-        />
+        <>
+          <ProductLinks person={id} leave={close} />
+          <details>
+            <summary>ゲーム開始以前の職歴</summary>
+            {(a.priorCareer ?? []).length ? (
+              <Table
+                titles="期間 職種 品目 実務相当週"
+                rows={(a.priorCareer ?? []).map((r) => [
+                  `${r.from}〜${r.to}週`,
+                  roles[r.role],
+                  r.category ?? "—",
+                  r.effectiveWeeks,
+                ])}
+              />
+            ) : (
+              <small>
+                {a.legacyCareer ? "以前の経歴は不明" : "以前の職歴なし"}
+              </small>
+            )}
+          </details>
+          <details open>
+            <summary>担当履歴</summary>
+            <Directory
+              data={a.assignments.slice().reverse()}
+              limit={8}
+              titles="期間 所属 業務 稼働・在任"
+              search={(r) =>
+                r.place + r.job + (g.companies[r.company]?.name ?? g.name)
+              }
+              row={(r) => [
+                r.from + "〜" + r.to + "週",
+                <>
+                  <CompanyLink id={r.company} />
+                  <br />
+                  {r.place}
+                </>,
+                r.job,
+                <>
+                  {r.active}週{r.size != null && "・最大" + r.size + "名"}
+                </>,
+              ]}
+            />
+          </details>
+          <details open>
+            <summary>経歴・功績</summary>
+            <Directory
+              limit={10}
+              titles="経歴"
+              data={a.career.slice().reverse()}
+              search={(s) => s}
+              row={(s) => [s]}
+            />
+          </details>
+        </>
       )}
     </Modal>
   );
