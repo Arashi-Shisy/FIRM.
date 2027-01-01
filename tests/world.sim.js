@@ -3,7 +3,7 @@ import { cohort } from "./cohort.js";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
 import { workforce } from "./workforce.js";
 import assert from "node:assert/strict";
-import { seedWorld, startWorld } from "../src/engine/catalog.ts";
+import { seedWorld, startWorld, field } from "../src/engine/catalog.ts";
 import { advance } from "../src/engine/index.ts";
 import { A, carrying, statements } from "../src/engine/accounting.ts";
 import { indexFor } from "../src/engine/indexes.ts";
@@ -207,12 +207,8 @@ try {
         for (const row of observations) {
           if (row.week < g.week - 13) continue;
           for (const [id, line] of Object.entries(row.lines)) {
-            const item = g.items[id] ?? f.business.inventory[id];
-            const key = !item ? '分類外' : item.mat
-              ? item.component
-                ? "部品"
-                : "素材"
-              : item.group ?? "分類外";
+            const item = f.business.inventory[id] ?? g.items[id];
+            const key = item ? field(item) : "分類外";
             const totals = (industry[key] ??= {
               revenue: 0,
               gross: 0,

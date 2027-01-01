@@ -6,6 +6,7 @@ import { offers } from "../src/engine/partners.ts";
 import { cashPlan, playerPost, A, carrying } from "../src/engine/accounting.ts";
 import { facility, install } from "../src/engine/facilities.ts";
 import { productionPlan, purchaseRoom } from "../src/engine/planning.ts";
+import { lines, pack } from "../src/engine/portfolio.ts";
 
 const start = () => world("取引網", 42, "fixed", { companies: 20 });
 const initial = start();
@@ -198,6 +199,23 @@ test("分納時は契約履行数だけを控除し、補完2社目でも当初�
   const d = pending(g);
   stop(g, primary);
   stop(g, second);
+  // Isolate the delivery logic from competing NPC orders for this particular
+  // SKU. Other scenarios cover management contention; here the third supplier
+  // must be able to serve the remaining three units.
+  for (const [id, firm] of g.economy.firms.entries()) {
+    if ([primary, second, third].includes(id)) continue;
+    for (const u of firm.business.units) {
+      if (u.role !== 6) continue;
+      const rows = lines(u.task);
+      if (!rows.some((t) => t.item === 0)) continue;
+      u.task = pack(rows.filter((t) => t.item !== 0));
+      if (!u.task) {
+        delete u.vacancy;
+        delete u.inbound;
+        u.ids = [];
+      }
+    }
+  }
   const f = g.economy.firms[primary];
   const x = f.business.inventory[0];
   Object.assign(x, { qty: 2, book: 4, value: 2, cost: 2 });
@@ -800,7 +818,6 @@ test("NPCが自発的に販路を開拓し、実績を基に売り手から商�
   );
 });
 
-import { lines } from "../src/engine/portfolio.ts";
 function append(g, item, extra = {}, terms) {
   const company = offers(g, item, true, 60).find((q) => q.accepted)?.company;
   return apply(g, {

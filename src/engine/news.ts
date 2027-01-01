@@ -150,7 +150,10 @@ function editor(g: Game, week = g.week) {
         ? 5
         : a.relations.includes("その他")
           ? 0
-          : 2);
+          : 2) +
+      // Keep genuine business decisions visible even when a quarter produces
+      // many contract announcements. This stays within the existing news cap.
+      (a.key.startsWith("business:") && a.importance === 2 ? 3 : 0);
     const selected = candidates
       .sort((a, b) => score(b) - score(a))
       .filter((a) => {
@@ -419,7 +422,7 @@ export function weeklyNews(g: Game, staff: Int32Array) {
         ...(event.sku == null
           ? {}
           : { product: { company: id, sku: event.sku } }),
-        ...(/創業|撤退|方針を|へ成長|代表交代/.test(event.text)
+        ...(/創業|参入|撤退|方針を|へ成長|代表交代|増設|大型化/.test(event.text)
           ? { importance: 2 as const }
           : {}),
       });
