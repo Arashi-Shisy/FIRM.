@@ -1,3 +1,9 @@
+import {
+  invalidateProposals,
+  delegationCommand,
+  delegateWeek,
+  type DelegationCommand,
+} from "./delegation";
 import { setOrgPlan, type OrgPlan } from "./orgManagement";
 import { guidanceOrder, type GuidanceCommand } from "./disclosure";
 import {
@@ -233,7 +239,11 @@ function relocate(
 }
 // Project the selected company's roster only on interactive commands.
 export type Command =
-  GuidanceCommand | LocalCommand | StockCommand | GroupCommand;
+  | DelegationCommand
+  | GuidanceCommand
+  | LocalCommand
+  | StockCommand
+  | GroupCommand;
 function financial(c: Command): c is StockCommand {
   return [
     "acquire",
@@ -282,7 +292,15 @@ export function apply(state: Game, c: Command): Game {
   }
   return next;
 }
-function executeCommand(state: Game, c: LocalCommand | StockCommand): Game {
+export function planDelegation(g: Game) {
+  delegateWeek(g, executeCommand);
+}
+function executeCommand(
+  state: Game,
+  c: LocalCommand | StockCommand | DelegationCommand,
+): Game {
+  if (c.type === "delegation" || c.type === "orgReview")
+    return delegationCommand(state, c, executeCommand);
   if (financial(c)) return stockOrder(state, c);
   if (c.type === "hire" && state.industrial && !seeking(state, c.id))
     throw Error("在籍者は採用ユニットで交渉してください");
@@ -686,7 +704,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       u.facilityLine = c.install;
     } else if (key && c.type === "assign") u.facilityLine = automaticSize(g, u);
   }
-  return g;
+  return invalidateProposals(state, g);
 }
 export function restore(value: unknown): Game {
   const g = structuredClone(value) as Game;

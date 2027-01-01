@@ -1,3 +1,4 @@
+import { reviewOrganization } from "./npcOrganization";
 import { enter, type Entry } from "./entry";
 import { lines, pack } from "./portfolio";
 import { tradePoints, isTrade } from "./types";
@@ -544,7 +545,12 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   return true;
 }
 
-export function decide(c: Company, pool: number[], plans: Set<number>) {
+export function decide(
+  c: Company,
+  pool: number[],
+  plans: Set<number>,
+  beforeFounding = false,
+) {
   const g = c.state,
     f = g.economy.firms[c.id],
     info = g.companies[c.id],
@@ -665,6 +671,9 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
       sku,
     );
   }
+  // Preserve the opening order book while the new-game markets are seeded.
+  if (!beforeFounding)
+    reviewOrganization(c, tight, profit, rule.reserve, record);
   staffPlan(c, tight);
   let spare = availableCash(c, rule.reserve);
   if (!tight && spare >= 100)
@@ -902,6 +911,7 @@ function adjustOperations(
       inputs.get(id) ?? 0,
       shortage,
     );
+    const previous = t.target;
     t.stock = plan.goalStock;
     t.target = plan.target;
     const goal = g.economy.firms[c.id].business!.management?.targets?.[id];
@@ -933,6 +943,22 @@ function adjustOperations(
           );
       }
     }
+    // Keep a staffed department's existing pace on minor fluctuations.
+    const lead = g.economy.groups.find(
+      (a) => a.npcRole === 1 && a.children.includes(g.units.indexOf(u)),
+    )?.manager;
+    if (
+      lead != null &&
+      previous &&
+      t.target &&
+      !committed &&
+      !tight &&
+      !shortage &&
+      (!goal || goal.action === "維持") &&
+      Math.abs(previous - t.target) === 1 &&
+      g.economy.profiles[lead].personality === "協調型"
+    )
+      t.target = previous;
     surplus ||= !t.target;
     busy ||=
       shortage &&

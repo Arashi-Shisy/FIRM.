@@ -544,7 +544,66 @@ export function assignmentTip(
     productTip(g, id)
   );
 }
+import { limit } from "../engine/economy";
+import { orgForecast, orgUnits } from "../engine/orgManagement";
+import { policyOf } from "../engine/delegation";
+export function organizationTip(g: Game) {
+  const groups = g.economy.groups;
+  for (const [i, a] of groups.entries()) {
+    const prefix = a.name + "は";
+    if (a.proposal)
+      return (
+        a.name +
+        "から提案があります。経営管理の「委任・提案」で今週中に費用と効果を確認しましょう。"
+      );
+    if (a.manager == null && a.children.length)
+      return prefix + "管理職が不在です。担当者を任命してから委任しましょう。";
+    if (
+      a.manager != null &&
+      a.children.length > limit(g.economy.profiles[a.manager])
+    )
+      return (
+        prefix + "管理範囲を超えています。配下を分けて責任者を増やしましょう。"
+      );
+    const f = orgForecast(g, i);
+    if (f.activity + f.wages > (a.plan?.budget ?? Infinity))
+      return (
+        prefix + "運営予算を超えます。活動費と追加支出の権限を見直しましょう。"
+      );
+    if (
+      orgUnits(g, i).some(
+        (j) => g.units[j].vacancy || g.units[j].status === "人員不足",
+      )
+    )
+      return (
+        prefix + "欠員があります。同職種の配置余力と異動権限を確認しましょう。"
+      );
+    if (
+      a.actual &&
+      (a.actual.sales < (a.plan?.revenue ?? 0) ||
+        a.plan?.production?.some(
+          (r) => (a.actual!.production[r.item] ?? 0) < r.quantity,
+        ))
+    )
+      return (
+        prefix +
+        "目標未達です。" +
+        (policyOf(g, i).mode === "manual"
+          ? "提案モードで部署長の改善案を確認しましょう。"
+          : "人員・材料の不足と委任上限を確認しましょう。")
+      );
+  }
+  const assigned = new Set(
+    groups.filter((a) => !a.division).flatMap((a) => a.children),
+  );
+  if (g.units.length - assigned.size >= 5)
+    return "本社直轄のユニットが増えています。同じ職種を部署にまとめ、日常の調整を提案モードで任せてみましょう。";
+}
 export function screenTip(g: Game, page: number) {
+  if (page === 2) {
+    const tip = organizationTip(g);
+    if (tip) return tip;
+  }
   const available = cashPlan(g).forecast;
   const plant = holdings(g.book).keys().next().value;
   return [

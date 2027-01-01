@@ -123,6 +123,12 @@ export function leaveFirm(g: Game, id: number, employer: number) {
   for (const a of b.groups)
     if (a.manager === id) {
       log(g, id, a.name + " 管理職退任");
+      if (a.npcRole != null)
+        b.management?.events.push({
+          week: g.week,
+          text: a.name + "の責任者を退任：" + g.people[id].name,
+          people: [id],
+        });
       a.manager = null;
     }
 }

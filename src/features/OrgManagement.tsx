@@ -1,3 +1,4 @@
+import { Delegation } from "./Delegation";
 import { useState } from "react";
 import { Modal, Table, money, useGame } from "../components/ui";
 import {
@@ -190,7 +191,15 @@ export function OrganizationManagement({
                 生産計画
               </button>
             )}
+            <button
+              type="button"
+              className={tab === 3 ? "on" : ""}
+              onClick={() => setTab(3)}
+            >
+              委任・提案{group.proposal ? " (1)" : ""}
+            </button>
           </div>
+          {tab === 3 && <Delegation index={index!} close={close} />}
           {tab === 0 && (
             <>
               <Table

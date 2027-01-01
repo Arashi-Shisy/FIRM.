@@ -67,6 +67,13 @@ try {
     await dialog.getByLabel("電子部品 部署週産目標").inputValue(),
     "60",
   );
+  const height = await dialog.evaluate((el) => el.clientHeight);
+  await dialog.getByRole("button", { name: "委任・提案" }).click();
+  assert.equal(await dialog.getByLabel("委任モード").inputValue(), "manual");
+  await dialog.getByLabel("委任モード").selectOption("auto");
+  await dialog.getByLabel("採用目標上限（名）").fill("1");
+  await dialog.getByLabel("生産ライン1").check();
+  assert.equal(await dialog.evaluate((el) => el.clientHeight), height);
   for (const width of [1180, 390]) {
     await p.setViewportSize({ width, height: 844 });
     assert.ok(
@@ -78,7 +85,15 @@ try {
       await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     );
   }
-  await dialog.getByRole("button", { name: "×", exact: true }).click();
+  await dialog.getByLabel("委任モード").selectOption("proposal");
+  await dialog.getByRole("button", { name: "委任設定を保存" }).click();
+  await head.getByText(/提案/).first().waitFor();
+  await head.getByRole("button", { name: "経営管理" }).click();
+  await dialog.getByRole("button", { name: "委任・提案" }).click();
+  assert.ok(await dialog.getByLabel("生産ライン1").isChecked());
+  await dialog.getByRole("button", { name: "目標・予算" }).click();
+  await dialog.getByLabel("電子部品 部署週産目標").fill("1");
+  await dialog.getByRole("button", { name: "目標を保存" }).click();
   await p.setViewportSize({ width: 1180, height: 750 });
   await p.getByRole("button", { name: "次週へ", exact: true }).click();
   await p
@@ -91,6 +106,11 @@ try {
   await dialog.getByText(/第1週の実績/).waitFor();
   await dialog.getByRole("button", { name: "生産計画" }).click();
   assert.match(await dialog.innerText(), /前週生産/);
+  await dialog.getByRole("button", { name: /委任・提案/ }).click();
+  await dialog.getByRole("button", { name: "承認", exact: true }).click();
+  await head.getByRole("button", { name: "経営管理" }).click();
+  await dialog.getByRole("button", { name: /委任・提案/ }).click();
+  assert.match(await dialog.innerText(), /承認 ・ 生産ライン2/);
   await dialog.getByRole("button", { name: "×", exact: true }).click();
   await p.getByRole("button", { name: "組織収益" }).click();
   await dialog.getByText("本社直轄・未配賦", { exact: true }).waitFor();

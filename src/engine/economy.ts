@@ -31,6 +31,10 @@ import { handles } from "./partners";
 import type { Executive, FormerExecutive } from "./executives";
 import { installInvestorUniverse, type Investor } from "./investors";
 export interface Group {
+  npcRole?: number;
+  delegation?: import("./delegation").Policy;
+  proposal?: import("./delegation").Proposal;
+  decisions?: import("./delegation").Decision[];
   plan?: import("./orgManagement").OrgPlan;
   actual?: import("./orgManagement").OrgActual;
   name: string;

@@ -1,3 +1,4 @@
+import { planDelegation } from "./commands";
 import { consumerMarketMetrics } from "./marketDiagnostics";
 import { closeVoluntarily } from "./closure";
 import { recruitingRound } from "./recruitment";
@@ -71,6 +72,7 @@ export function advance(g: Game) {
     log: active.map((u) => u.name + "　" + u.status).concat(events),
   });
   recruitingRound(g);
+  planDelegation(g);
   weeklyNews(g, staff);
 }
 export function nextWeek(state: Game): Game {

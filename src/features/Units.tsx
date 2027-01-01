@@ -1,4 +1,5 @@
 import { OrganizationManagement } from "./OrgManagement";
+import { status as delegationStatus } from "../engine/delegation";
 import { contribution } from "../engine/orgManagement";
 import { tradeLineReport } from "./tradeReport";
 import { lines } from "../engine/portfolio";
@@ -582,8 +583,9 @@ export function Units() {
           <small>{a.division ? "事業部" : "部署"}</small>
           <b>{a.name}</b>
           <small>
-            {manager == null ? "管理職未配置" : <PersonLink id={manager} />}
-            　配下 {a.children.length}
+            {manager == null ? "管理職未配置" : <PersonLink id={manager} />}　
+            {delegationStatus(g, id)}
+            {a.proposal && "・承認待ち"}　配下 {a.children.length}
             {manager != null && " / " + limit(g.economy.profiles[manager])}
           </small>
           <span className={bonus < 100 ? "warn" : bonus > 100 ? "enough" : ""}>

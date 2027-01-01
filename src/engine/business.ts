@@ -956,7 +956,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
     a.cash = b.balance[A.Cash];
     if (c.controller === "policy" && week > 0 && a !== g) {
       if (week % 13 === 0) rebalanceStores(a);
-      decide(c, pool, plans);
+      decide(c, pool, plans, beforeFounding);
       if (week % 13 === 0)
         updateStaffing(
           c,

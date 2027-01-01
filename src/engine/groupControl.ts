@@ -172,7 +172,14 @@ export function revoke(g: Game) {
     const b = f.business;
     if (!b?.direct && b?.reserve == null) continue;
     const a = access(g, i);
-    if (!a.mayDirect) delete b.direct;
+    if (!a.mayDirect && b.direct) {
+      delete b.direct;
+      b.groups = b.groups.map((a) => ({
+        ...a,
+        proposal: undefined,
+        delegation: undefined,
+      }));
+    }
     if (!a.maySupervise) delete b.reserve;
   }
   if (
@@ -418,6 +425,12 @@ export function groupAction(state: Game, c: GroupCommand) {
       case "mode":
         ensure(a.mayDirect && typeof c.direct === "boolean");
         b.direct = c.direct;
+        if (!c.direct)
+          b.groups = b.groups.map((a) => ({
+            ...a,
+            proposal: undefined,
+            delegation: undefined,
+          }));
         if (c.direct) ls.focus = id;
         else if (ls.focus === id) delete ls.focus;
         message = c.direct ? "直接経営に変更" : "自律経営に変更";
