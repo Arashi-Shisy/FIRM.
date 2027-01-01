@@ -5,10 +5,14 @@ import type { WorkObservation } from "./personnelReview";
 export const achievementTag = "［功績］";
 export const isCareerAchievement = (line: string) =>
   line.includes(achievementTag);
+export function careerAchievements(p: { career: string[]; achievements?: string[] }) {
+  return [...new Set([...(p.achievements ?? []), ...p.career.filter(isCareerAchievement)])];
+}
 
 /** Persist a factual career event, not a hidden stat, reward or individual's
- * sole claim to a team's results. The existing career list preserves it for
- * older saves and the existing people UI. No event is invented at load time. */
+ * sole claim to a team's results. Keep the factual achievement list separate
+ * so existing employment and development history retains its meaning and order.
+ * Old saves have no added achievements until an event actually occurs. */
 export function recordCareerFact(
   g: Game,
   ids: readonly number[],
@@ -21,15 +25,15 @@ export function recordCareerFact(
   const line = `第${week}週 ${achievementTag}${company} ${text}`;
   const unique = [...new Set(ids)].filter((id) => {
     const p = g.economy.profiles[id];
-    return p && !p.career.includes(line);
+    return p && !(p.achievements ?? []).includes(line) && !p.career.includes(line);
   });
   if (!unique.length) return;
   if (immutable) g.economy.profiles = g.economy.profiles.slice();
   for (const id of unique) {
     const p = g.economy.profiles[id];
     if (immutable)
-      g.economy.profiles[id] = { ...p, career: [...p.career, line] };
-    else p.career.push(line);
+      g.economy.profiles[id] = { ...p, achievements: [...(p.achievements ?? []), line] };
+    else (p.achievements ??= []).push(line);
   }
 }
 

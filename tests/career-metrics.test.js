@@ -5,10 +5,10 @@ import {
   recordProductionMetric,
   recordRetailMetric,
 } from "../src/engine/careerMetrics.ts";
-import { isCareerAchievement } from "../src/engine/careerMilestones.ts";
+import { careerAchievements } from "../src/engine/careerMilestones.ts";
 const initial = world("功績計測", 42, "metrics", { companies: 20 });
 const rows = (g, id = 0) =>
-  g.economy.profiles[id].career.filter(isCareerAchievement);
+  careerAchievements(g.economy.profiles[id]);
 test("実際の製造ロット品質は同じ製品・版・担当者の隣接13週で数量加重比較", () => {
   const g = restore(initial),
     u = {

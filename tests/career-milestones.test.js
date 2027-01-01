@@ -6,7 +6,7 @@ import {
   recordAssignmentMilestone,
   recordManagementScale,
   recordRecruitmentMilestone,
-  isCareerAchievement,
+  careerAchievements,
 } from "../src/engine/careerMilestones.ts";
 const initial = world("功績", 42, "milestones", { companies: 20 });
 test("実イベントに参加した人物のみを記録し、旧状態の直接変更・重複・乱数消費をしない", () => {
@@ -24,14 +24,16 @@ test("実イベントに参加した人物のみを記録し、旧状態の直�
   );
   recordCareerFact(g, [0], g.name, "製品の発売（開発参加者）", g.week, true);
   assert.deepEqual(prior[0].career, before);
+  assert.deepEqual(g.economy.profiles[0].career, before);
+  assert.deepEqual(careerAchievements(prior[0]), []);
   assert.equal(
-    g.economy.profiles[0].career.filter(isCareerAchievement).length,
+    careerAchievements(g.economy.profiles[0]).length,
     1,
   );
   assert.equal(g.seed, seed);
   assert.deepEqual(
-    restore(g).economy.profiles[0].career,
-    g.economy.profiles[0].career,
+    careerAchievements(restore(g).economy.profiles[0]),
+    careerAchievements(g.economy.profiles[0]),
   );
 });
 test("長期担当は実働の節目・観測された実行・所属を一致させ、公表前製品を漏らさない", () => {
@@ -51,13 +53,13 @@ test("長期担当は実働の節目・観測された実行・所属を一致�
   ];
   recordAssignmentMilestone(g, company, 0, 100, { outcome: "blocked" });
   recordAssignmentMilestone(g, company - 1, 0, 100, { outcome: "met" });
-  assert.equal(p.career.filter(isCareerAchievement).length, 0);
+  assert.equal(careerAchievements(p).length, 0);
   p.assignments[0].job = "生産 / 未発表製品";
   recordAssignmentMilestone(g, company, 0, 100, { outcome: "met" });
-  assert.equal(p.career.filter(isCareerAchievement).length, 0);
+  assert.equal(careerAchievements(p).length, 0);
   p.assignments[0].job = "生産 / 商品";
   recordAssignmentMilestone(g, company, 0, 100, { outcome: "met" });
-  assert.match(p.career.at(-1), /実働52週/);
+  assert.match(careerAchievements(p).at(-1), /実働52週/);
 });
 test("管理規模の実測境界を越えた時だけ管理担当本人に記録し、全社売上は付与しない", () => {
   const g = restore(initial);
@@ -65,12 +67,12 @@ test("管理規模の実測境界を越えた時だけ管理担当本人に記�
   recordManagementScale(g, 0, g.name, "生産部", 10, 10);
   recordManagementScale(g, 0, g.name, "生産部", 9, 10);
   assert.equal(
-    g.economy.profiles[0].career.filter(isCareerAchievement).length,
+    careerAchievements(g.economy.profiles[0]).length,
     1,
   );
-  assert.match(g.economy.profiles[0].career.at(-1), /10名規模/);
+  assert.match(careerAchievements(g.economy.profiles[0]).at(-1), /10名規模/);
   assert.equal(
-    g.economy.profiles[1].career.filter(isCareerAchievement).length,
+    careerAchievements(g.economy.profiles[1]).length,
     0,
   );
 });
@@ -86,10 +88,10 @@ test("中途の採用実績は候補者数ではなく実入社数にのみ基�
     };
   recordRecruitmentMilestone(g, unit, c, g.name);
   assert.equal(
-    g.economy.profiles[0].career.filter(isCareerAchievement).length,
+    careerAchievements(g.economy.profiles[0]).length,
     0,
   );
   c.hires.push(5);
   recordRecruitmentMilestone(g, unit, c, g.name);
-  assert.match(g.economy.profiles[0].career.at(-1), /累計5名.*到達時/);
+  assert.match(careerAchievements(g.economy.profiles[0]).at(-1), /累計5名.*到達時/);
 });
