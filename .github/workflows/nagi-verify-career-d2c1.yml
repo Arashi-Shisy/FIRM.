@@ -1,0 +1,103 @@
+name: D2c1 career milestones verification
+on:
+  push:
+    branches: [nagi-verify-career-d2c1]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f3bc62da09e9bf7f20bf041a4f6c1fd397bd07a
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f3bc62da09e9bf7f20bf041a4f6c1fd397bd07a
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: BUILT=1 npm run test:browser
+  focused-world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f3bc62da09e9bf7f20bf041a4f6c1fd397bd07a
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --mode=focused --companies=500 --seed=42 --weeks=260 --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-d2c1
+          path: test-results/
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f3bc62da09e9bf7f20bf041a4f6c1fd397bd07a
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          mkdir .parity-base
+          git archive 69b923d0a2a3f7ff2e0c50cde778f0bcab5608ab src | tar -x -C .parity-base
+          cat > d2c1-parity.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import * as a from './.parity-base/src/engine/index.ts';
+          import * as b from './src/engine/index.ts';
+          const normalize=(g)=>JSON.stringify(g,(key,value)=>{
+            if(key==='career' && Array.isArray(value))return value.filter(s=>typeof s!=='string'||!s.includes('［功績］'));
+            if(key==='news')return undefined;
+            if(value && typeof value==='object' && value.text==='発売' && Array.isArray(value.people)){
+              const {people,...rest}=value;return rest;
+            }
+            return value;
+          });
+          const hash=g=>createHash('sha256').update(normalize(g)).digest('hex');
+          for(const companies of [20,500]){
+            const x=a.world('功績比較',42,'parity',{companies}),y=b.world('功績比較',42,'parity',{companies});
+            for(let week=0;week<=13;week++){
+              if([0,1,13].includes(week)){
+                const hx=hash(x),hy=hash(y);assert.equal(x.seed,y.seed);
+                if(hx!==hy){
+                  const first=(a,b,path='root')=>{
+                    if(a===b)return null;if(typeof a!==typeof b||a==null||b==null||typeof a!=='object')return {path,a,b};
+                    for(const k of new Set([...Object.keys(a),...Object.keys(b)])){const d=first(a[k],b[k],path+'.'+k);if(d)return d}
+                    return null
+                  };
+                  console.log(JSON.stringify(first(JSON.parse(normalize(x)),JSON.parse(normalize(y)))).slice(0,2000));
+                }
+                assert.equal(hx,hy,'economic state parity '+companies+' '+week);
+                console.log('Economic parity',companies,week,hx);
+              }
+              if(week<13){a.advance(x);b.advance(y);}
+            }
+          }
+          JS
+          node --import tsx d2c1-parity.mjs
