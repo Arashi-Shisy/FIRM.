@@ -117,10 +117,11 @@ test("命名変更によって後継者の引退時期が変化しない", () =>
   const f = g.economy.firms[0];
   g.week = 52;
   f.ceo.age = f.ceo.retirementAge = 72;
-  for (const p of g.economy.profiles) if (p.employer === 0) p.management = 0;
+  for (const p of g.economy.profiles) if (p.employer === 0) p.age = 30;
   const id = f.business.units.find((u) => u.ids.length).ids[0];
   Object.assign(g.economy.profiles[id], {
     age: 45,
+    experience: 104,
     management: 100,
     knowledge: 95,
   });

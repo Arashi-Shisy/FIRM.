@@ -1,3 +1,7 @@
+import {
+  careerExperienceWeeks,
+  executiveCandidateScore,
+} from "./careerAspiration";
 import { seedPriorCareer } from "./careerExperience";
 import { legacyPersonName, retirementAgeForName } from "./personNaming";
 import type { Game } from "./types";
@@ -62,8 +66,7 @@ function suitable(g: Game, id: number) {
     !g.people[id].hired &&
     p.age >= 35 &&
     p.age <= 60 &&
-    p.management >= 60 &&
-    p.knowledge >= 45
+    careerExperienceWeeks(g, id) >= 52
   );
 }
 
@@ -119,16 +122,9 @@ export function reviewExecutives(g: Game) {
     if (p.employer != null) staff[p.employer].push(id);
     else if (suitable(g, id)) pool.push(id);
   }
-  const rank = (id: number) => {
-    const p = e.profiles[id];
-    return (
-      p.management * 2 +
-      p.knowledge +
-      p.sense * 0.5 +
-      Math.min(20, p.experience / 26)
-    );
-  };
-  pool.sort((a, b) => rank(b) - rank(a) || a - b);
+  const rank = (id: number) => executiveCandidateScore(g, -1, id, false);
+  const externalScores = new Map(pool.map((id) => [id, rank(id)]));
+  pool.sort((a, b) => externalScores.get(b)! - externalScores.get(a)! || a - b);
   for (const [i, f] of e.firms.entries()) {
     if (i === g.controlledId || f.book.failed != null) continue;
     const old = f.ceo;
@@ -143,7 +139,8 @@ export function reviewExecutives(g: Game) {
       b.groups.flatMap((a) => (a.manager == null ? [] : [a.manager])),
     );
     const eligible = staff[i].filter((id) => suitable(g, id));
-    const score = (id: number) => rank(id) + (managers.has(id) ? 60 : 0);
+    const score = (id: number) =>
+      executiveCandidateScore(g, i, id, true) + (managers.has(id) ? 30 : 0);
     eligible.sort((a, b) => score(b) - score(a) || a - b);
     let id = eligible[0];
     let source = "社内昇格";

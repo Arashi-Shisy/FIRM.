@@ -1,3 +1,5 @@
+import { A } from "./accounting";
+import { upkeep } from "./facilities";
 import type { Game } from "./types";
 import { quarterReview } from "./personnelReview";
 import { viewerCompany } from "./personnelKnowledge";
@@ -80,4 +82,84 @@ export function changeSalary(
   // No instant satisfaction bonus: the actual weekly wage/role/environment
   // determines morale through the existing career simulation.
   p.career.push(`第${g.week}週 昇給：週給${before}→${after}万円`);
+}
+
+/** NPC companies review pay after the quarter closes. Both cash and sustained
+ * earnings cap the recurring cost; no automatic raises for direct control. */
+export function reviewNpcPay(
+  g: Game,
+  company: number,
+  ids: number[],
+  payroll: number,
+  commitments: number,
+): number {
+  const f = g.economy.firms[company];
+  if (
+    g.week < 1 ||
+    g.week % 13 ||
+    company === g.controlledId ||
+    !f?.business ||
+    f.business.direct ||
+    f.book.failed != null
+  )
+    return 0;
+  const history = f.history.slice(-13);
+  if (history.length < 13) return 0;
+  const profit = history.reduce((n, h) => n + h.profit, 0);
+  const fixed =
+    payroll +
+    upkeep(f.book) +
+    Math.ceil((Math.max(0, -f.book.balance[A.Loan]) * g.economy.rate) / 10000);
+  const reserve = Math.max(13 * fixed, f.business.reserve ?? 0);
+  const cash =
+    f.book.balance[A.Cash] +
+    f.book.balance[A.Payable] +
+    f.book.balance[A.Unpaid] -
+    commitments -
+    reserve;
+  const budget = Math.max(
+    0,
+    Math.floor(Math.min(cash / 13, (profit * 0.15) / 13)),
+  );
+  if (!budget) return 0;
+  const candidates = ids
+    .flatMap((id) => {
+      const person = g.people[id],
+        p = g.economy.profiles[id];
+      if (
+        p.employer !== company ||
+        p.retired ||
+        p.executive != null ||
+        person.salary >= maxWeeklySalary
+      )
+        return [];
+      const r = quarterReview(p.reviews, company, g.week + 1)[0];
+      const merit =
+        r?.quarterEnd === g.week &&
+        r.grade === "exceeded" &&
+        !(
+          p.lastMeritRaise?.company === company &&
+          p.lastMeritRaise.quarterEnd === g.week
+        );
+      const gap = g.economy.wage - person.salary;
+      // Market correction first; a demonstrated strong quarter may justify a
+      // modest premium, but not unlimited quarterly compounding.
+      if (gap <= 0 && (!merit || person.salary >= g.economy.wage + 2))
+        return [];
+      return [{ id, gap, merit }];
+    })
+    .sort(
+      (a, b) =>
+        b.gap - a.gap || Number(b.merit) - Number(a.merit) || a.id - b.id,
+    );
+  let count = 0;
+  for (const { id, merit } of candidates.slice(0, budget)) {
+    const person = g.people[id],
+      p = g.economy.profiles[id];
+    const before = person.salary++;
+    if (merit) p.lastMeritRaise = { company, quarterEnd: g.week };
+    p.career.push(`第${g.week}週 昇給：週給${before}→${person.salary}万円`);
+    count++;
+  }
+  return count;
 }

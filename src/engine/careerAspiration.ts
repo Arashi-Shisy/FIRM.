@@ -88,3 +88,65 @@ export function managerCandidateScore(
     Math.min(104, p.experience) / 26
   );
 }
+
+/** Public working history, including the explicitly generated pre-world CV.
+ * No retrospective career is invented for legacy saves. */
+export function careerExperienceWeeks(g: Game, id: number) {
+  const p = g.economy.profiles[id];
+  return (
+    p.experience +
+    (p.priorCareer ?? []).reduce((n, r) => n + r.effectiveWeeks, 0)
+  );
+}
+
+/** The applicant's publicly recorded CV, not their hidden management aptitude. */
+export function executiveCandidateScore(
+  g: Game,
+  company: number,
+  id: number,
+  internal: boolean,
+) {
+  return (
+    managerCandidateScore(g, internal ? company : -1, id) +
+    Math.min(520, careerExperienceWeeks(g, id)) / 26 +
+    Math.min(260, managementHistoryWeeks(g, id)) / 13
+  );
+}
+
+/** A small periodic adjustment, in addition to ordinary pay and work fit.
+ * Only actual assignments can establish stability, opportunity or frustration. */
+export function aspirationAdjustment(
+  g: Game,
+  id: number,
+  working: boolean,
+  manager: boolean,
+  roleFit: boolean,
+): number {
+  if (g.week < 1 || g.week % 4 || !working) return 0;
+  const p = g.economy.profiles[id];
+  const rows = p.assignments ?? [];
+  const current = rows.at(-1);
+  if (!current || current.to !== g.week || !current.active) return 0;
+  const duration = current.to - current.from + 1;
+  switch (careerAspiration(g, id)) {
+    case "specialist":
+      return !manager && roleFit && current.active >= 4 ? 1 : 0;
+    case "manager":
+      return manager ? 1 : duration >= 52 && current.active >= 39 ? -1 : 0;
+    case "challenge": {
+      const previous = rows.at(-2);
+      return previous &&
+        duration <= 13 &&
+        previous.active >= 4 &&
+        (previous.company !== current.company || previous.job !== current.job)
+        ? 1
+        : 0;
+    }
+    case "stability":
+      return duration >= 13 &&
+        current.active >= 10 &&
+        g.people[id].salary >= g.economy.wage
+        ? 1
+        : 0;
+  }
+}

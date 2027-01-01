@@ -14,11 +14,12 @@ function fixture() {
   f.ceo.retirementAge = 72;
   f.ceo.tenure = { from: 1, to: 52, peak: 12 };
   g.week = 52;
-  for (const p of g.economy.profiles) if (p.employer === 0) p.management = 0;
+  for (const p of g.economy.profiles) if (p.employer === 0) p.age = 30;
   const unit = f.business.units.find((u) => u.ids.length === 1 && u.task);
   const id = unit.ids[0];
   Object.assign(g.economy.profiles[id], {
     age: 45,
+    experience: 104,
     management: 95,
     knowledge: 90,
     preference: 0,
@@ -132,7 +133,7 @@ test("旧セーブには経営者の架空履歴を作らず、既存の創業�
 test("社内・市場に適任者がいない場合も社外招へいは実在NPCと給与を持ち、別業務を兼務しない", () => {
   const { g, f } = fixture();
   for (const p of g.economy.profiles)
-    if (p.employer === 0 || p.employer == null) p.management = 0;
+    if (p.employer === 0 || p.employer == null) p.age = 30;
   const before = g.people.length;
   reviewExecutives(g);
   assert.equal(g.people.length, before + 1);

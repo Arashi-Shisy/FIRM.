@@ -1,3 +1,6 @@
+import { managerCandidateScore } from "./careerAspiration";
+import { employeeRoleFit } from "./personnelKnowledge";
+import type { Role } from "./types";
 import type { Company } from "./business";
 import { roles } from "./catalog";
 import { limit, type Group } from "./economy";
@@ -74,18 +77,20 @@ export function reviewOrganization(
         if (
           taken.has(i) ||
           p.executive != null ||
-          p.management < 55 ||
+          p.retired ||
           person.salary * 13 > profit ||
           (team && ((!replaceable && team.ids.length < 2) || team.role === 0))
         )
           continue;
         const score =
-          p.management +
-          p.aptitude +
-          Math.min(52, p.experience) +
-          (person.skills[role] ?? p.sense) -
+          managerCandidateScore(
+            g,
+            c.id,
+            i,
+            role < 0 ? undefined : (role as Role),
+          ) -
           person.salary -
-          (team ? person.skills[team.role] : 0);
+          (team ? employeeRoleFit(g, c.id, i, team.role, []) * 0.5 : 0);
         if (score > best) {
           best = score;
           manager = i;

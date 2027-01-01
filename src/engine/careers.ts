@@ -1,4 +1,5 @@
-import { changeSalary } from "./salaryReview";
+import { changeSalary, reviewNpcPay } from "./salaryReview";
+import { aspirationAdjustment } from "./careerAspiration";
 import { companyUnitCategories } from "./workSpecialization";
 import { applicantProductFit, recruiterAbility } from "./personnelKnowledge";
 import { lines } from "./portfolio";
@@ -338,6 +339,19 @@ export function careers(g: Game) {
     g.industrial ? 14 : 9,
   );
   if (g.week % 4 === 0) e.wage += Math.sign(target - e.wage);
+  if (g.week > 0 && g.week % 13 === 0) {
+    const staff = e.firms.map(() => [] as number[]);
+    for (const [id, p] of e.profiles.entries())
+      if (p.employer != null) staff[p.employer].push(id);
+    for (const [company, ids] of staff.entries())
+      payroll[company] += reviewNpcPay(
+        g,
+        company,
+        ids,
+        payroll[company],
+        commitments[company],
+      );
+  }
   // Rotate first choice across employers. Unfilled jobs compete for the same pool.
   for (let offset = 0; offset < e.firms.length && available.length; offset++) {
     const company = (vacancy + offset) % e.firms.length,
@@ -461,7 +475,11 @@ export function careers(g: Game) {
     const fit = p.preference === p.job;
     const environment =
       person.salary - e.wage + (fit ? 2 : 0) + (working ? 0 : -2);
-    p.satisfaction = clamp(p.satisfaction + Math.sign(environment));
+    p.satisfaction = clamp(
+      p.satisfaction +
+        Math.sign(environment) +
+        aspirationAdjustment(g, id, !!working, !!office, fit),
+    );
     p.loyalty = clamp(p.loyalty + Math.sign(p.satisfaction - 55));
     p.motivation = Math.round((p.satisfaction + p.diligence) / 2);
     if (working) {
