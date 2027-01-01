@@ -1,3 +1,5 @@
+import { shopUnits } from "./retailDemand";
+import { retailTicksPerPoint, retailUnitTicks } from "./retailCoefficients";
 import {
   chooseSellerItem,
   selectedStock,
@@ -480,7 +482,23 @@ export function negotiate(
     Math.round(t.buy ? wholesale : sellPrice),
   );
   const { state, plan, available, ...details } = seller;
-  const exact = t.buy ? available : purchaseRoom(state, plan, id, price);
+  const exact = t.buy
+    ? available
+    : purchaseRoom(
+        state,
+        plan,
+        id,
+        price,
+        base.own
+          ? {
+              kind: "product",
+              ref: {
+                company: t.owner ?? g.controlledId ?? g.companies.length,
+                sku: t.item,
+              },
+            }
+          : selection,
+      );
   // Conservative public estimate. Settlement always checks actual stock and cash.
   const capacity = peer
     ? exact
@@ -786,18 +804,12 @@ export function clearMarkets(
             ]),
           )
         : undefined;
-      const quota = new Map<number, number>();
-      let slots = cap;
-      while (slots) {
-        const before = slots;
-        for (const i of items) {
-          const used = quota.get(i) ?? 0;
-          if (used >= (eligible?.get(i) ?? remaining[i])) continue;
-          quota.set(i, used + 1);
-          if (!--slots) break;
-        }
-        if (before === slots) break;
-      }
+      const quota = shopUnits(
+        a.items,
+        items,
+        cap,
+        (i) => eligible?.get(i) ?? remaining[i],
+      );
       for (const item of items) {
         const x = a.items[item],
           id = category(a, item);
@@ -893,7 +905,7 @@ export function clearMarkets(
                 recordUse(
                   a.book!,
                   retail,
-                  sold,
+                  (sold * retailUnitTicks(x)) / retailTicksPerPoint,
                   facilityAccess(plan.facilities, u),
                 );
                 if (c.controller === "policy") activity(c, id).retail += sold;
@@ -1007,7 +1019,7 @@ export function clearMarkets(
       m.products.push(x);
     }
     m.deferred = Math.min(demand, supply) - sold;
-    if (sold) m.average = round(amount / sold);
+    if (sold) m.average = Math.round((100 * amount) / sold) / 100;
     if (previous) {
       const total = previous.products.reduce((v, x) => v + x.sold, 0);
       const sorted = previous.products.slice().sort((a, b) => b.sold - a.sold);

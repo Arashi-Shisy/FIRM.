@@ -1,3 +1,4 @@
+import { shopUnits } from "./retailDemand";
 import type { Company } from "./business";
 import { capacity } from "./catalog";
 import { estimate, operatingCost } from "./facilities";
@@ -63,7 +64,7 @@ export function reviewLaunches(c: Company, m: Management, reserve: number) {
     for (const [u, slots] of plan.shops) {
       const t = u.task;
       if (t?.role === 3 && t.list.includes(item))
-        salesCapacity += Math.floor(slots / new Set(t.list).size);
+        salesCapacity += shopUnits(g.items, t.list, slots).get(item) ?? 0;
     }
     for (const u of g.units) {
       if (u.role !== 2 || !u.ids.length) continue;

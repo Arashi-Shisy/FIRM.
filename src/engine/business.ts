@@ -1,5 +1,9 @@
+import { productionCoefficient } from "./productionCoefficients";
+import { retailCapacity, retailCoefficient } from "./retailCoefficients";
+import { shopUnits } from "./retailDemand";
 import {
   chooseSellerItem,
+  matchRoute,
   selectedQuantity,
   selectedStock,
   type ProductSelection,
@@ -37,7 +41,7 @@ import { PLAYER_BOOK_WEEKS } from "./history";
 import { npcProductName } from "./naming";
 import { contractRound, type Desk } from "./contracts";
 import { fitOpening, operatingCost, facilityAccess } from "./facilities";
-import { runMedia, results } from "./publicity";
+import { awareness, runMedia, results } from "./publicity";
 import { decide, type Management } from "./management";
 import { productionPlan, purchaseRoom, type Plan } from "./planning";
 import { recordAssignments } from "./careers";
@@ -239,7 +243,12 @@ export function initializeBusinesses(g: Game, seed = false, standard = false) {
           : linesPerProduct(f.plants) +
             Math.ceil(required[id] / Math.max(1, sellers[id]) / 10);
       if (standard && !p.mat)
-        for (let j = 0; j < Math.ceil(lines * 0.72); j++) storeLines.push(sku);
+        for (
+          let j = 0;
+          j < Math.ceil((lines * 0.72) / retailCoefficient(p));
+          j++
+        )
+          storeLines.push(sku);
       for (let j = 0; j < lines; j++)
         add({ role: 1, item: sku, label: p.name + " 生産" });
       for (const m of materials(p))
@@ -305,7 +314,7 @@ export function initializeBusinesses(g: Game, seed = false, standard = false) {
       for (const id of list) {
         // Concentrate the first retail route, then add independent outlets.
         const slots = !anchors.has(id)
-          ? Math.max(1, Math.ceil(output[id] / 23))
+          ? Math.max(1, Math.ceil(output[id] / retailCapacity(23, base[id])))
           : 1;
         anchors.add(id);
         for (let j = 0; j < slots; j++) storeLines.push(id);
@@ -326,7 +335,14 @@ export function initializeBusinesses(g: Game, seed = false, standard = false) {
               )
             : 0,
           storeLines.length ||
-            Math.ceil(owned.length * 0.7 * linesPerProduct(f.plants)),
+            Math.ceil(
+              owned.reduce(
+                (n, id) => n + 1 / retailCoefficient(b.inventory[id]),
+                0,
+              ) *
+                0.7 *
+                linesPerProduct(f.plants),
+            ),
         ),
       },
       () => [] as number[],
@@ -343,7 +359,17 @@ export function initializeBusinesses(g: Game, seed = false, standard = false) {
         (peer) => peer.channel === "卸売" && peer.buys?.includes(f.products[0]),
       );
     if (contractOnly) contracted.add(f.products[0]);
-    else
+    else if (!standard && owned.length && list.length > stores.length) {
+      const load = stores.map(() => 0);
+      const work = (id: number) =>
+        (b.inventory[id]?.own ? productionCoefficient(b.inventory[id]) : 1) /
+        retailCoefficient(b.inventory[id] ?? base[id]);
+      for (const id of [...list].sort((a, z) => work(z) - work(a))) {
+        const j = load.indexOf(Math.min(...load));
+        stores[j].push(id);
+        load[j] += work(id);
+      }
+    } else
       for (
         let j = 0;
         j < Math.max(list.length, stores.length) && list.length;
@@ -365,7 +391,12 @@ export function initializeBusinesses(g: Game, seed = false, standard = false) {
                     (100 * (g.economy.wage + 2)) /
                       (Math.max(
                         1,
-                        Math.min(...items.map((id) => base[id].price)),
+                        Math.min(
+                          ...items.map(
+                            (id) =>
+                              base[id].price * retailCoefficient(base[id]),
+                          ),
+                        ),
                       ) *
                         5),
                   ),
@@ -381,7 +412,10 @@ export function initializeBusinesses(g: Game, seed = false, standard = false) {
         if (t?.role === 6)
           t.count = Math.min(
             999,
-            10 * stores.filter((items) => items.includes(t.item)).length || 10,
+            stores.reduce(
+              (n, items) => n + (shopUnits(base, items, 10).get(t.item) ?? 0),
+              0,
+            ) || 1,
           );
       }
     for (const [key, [qty, book]] of Object.entries(f.book.stock)) {
@@ -738,7 +772,16 @@ function reviewPartners(
       )
     )
       continue;
-    const q = negotiate(g, { ...t, company: j }, ability, g.week, peer);
+    const q = negotiate(
+      g,
+      { ...t, company: j, owner: c.id },
+      ability,
+      g.week,
+      peer,
+    );
+    const product = t.buy
+      ? peer.state.items[peer.output.get(id) ?? id]
+      : undefined;
     if (
       !t.buy &&
       (q.price <= (g.items[t.item].cost ?? 0) ||
@@ -752,6 +795,9 @@ function reviewPartners(
       q.quality * (style === "技術重視" ? 0.2 : 0.05) +
       ((q.stability ?? 45) + (q.fulfillment ?? 70)) *
         (style === "堅実経営" ? 0.09 : 0.025) +
+      (product?.own
+        ? awareness(product) * (style === "販路重視" ? 0.06 : 0.02)
+        : 0) +
       q.credit * 0.02 -
       q.delivery +
       Math.min(13, q.history) * 0.1 +
@@ -784,16 +830,26 @@ function* order(
   if (!t.buy && preparing(g.items[t.item])) return miss("発売準備中");
   if (!peer?.plan || peer === c) return miss("取引先なし");
   const [seller, buyer] = t.buy ? [peer, c] : [c, peer];
-  const selection = specificSelection(t.selection);
-  const sku = t.buy
-    ? selection
-      ? chooseSellerItem(seller.state, seller.id, id, selection)
+  const original = specificSelection(t.selection);
+  const key = t.buy
+    ? original
+      ? chooseSellerItem(seller.state, seller.id, id, original)
       : seller.output.get(id)
     : t.item;
+  const { sku, selection } = matchRoute(
+    seller.state,
+    seller.id,
+    id,
+    key,
+    original,
+    t.buy,
+    peer.state,
+    buyer.plan!.assortment.get(id)?.flatMap((r) => r.filters),
+  );
   if (selection && sku == null) return miss("指定製品の供給なし");
   const offer = negotiate(
     g,
-    { ...t, company, count: limit, owner: c.id },
+    { ...t, company, count: limit, owner: c.id, selection, sourceSku: sku },
     s,
     g.week,
     peer,
@@ -817,7 +873,13 @@ function* order(
       : (seller.state.items[sku].qty ?? 0);
 
   const room = Math.min(
-    purchaseRoom(buyer.state, buyer.plan!, id, offer.price),
+    purchaseRoom(
+      buyer.state,
+      buyer.plan!,
+      id,
+      offer.price,
+      proposed ?? { kind: "category" },
+    ),
     t.credit
       ? Infinity
       : Math.floor(
@@ -836,6 +898,7 @@ function* order(
     seller: seller.id,
     buyer: buyer.id,
     item: id,
+    sku,
     stock,
     want,
     ...customer(seller, buyer, id, sku, offer.price),
@@ -843,7 +906,13 @@ function* order(
   const available = Math.min(
     cap,
     desk.remaining - desk.held,
-    purchaseRoom(buyer.state, buyer.plan!, id, offer.price),
+    purchaseRoom(
+      buyer.state,
+      buyer.plan!,
+      id,
+      offer.price,
+      proposed ?? { kind: "category" },
+    ),
     t.credit
       ? Infinity
       : Math.floor((buyer.state.cash - buyer.plan!.reservedCash) / offer.price),
@@ -860,7 +929,7 @@ function* order(
     id,
     offer.price,
     proposed,
-    t.buy && selection ? sku : undefined,
+    t.buy ? sku : undefined,
   );
   if (!match.other) return miss(match.reason ?? "取引管理能力不足");
   const count = Math.min(available, match.room);
@@ -931,10 +1000,7 @@ function* tradeRound(
     return;
   }
   if (t.buy) {
-    left = Math.min(
-      left,
-      (c.plan!.needs.get(t.item) ?? 0) - (a.items[t.item].qty ?? 0),
-    );
+    left = Math.min(left, purchaseRoom(a, c.plan!, t.item, 1, t.selection));
     if (left <= 0) {
       if (!contract) u.status = "在庫充足";
       return;

@@ -1,3 +1,4 @@
+import { retailCapacity } from "./retailCoefficients";
 import { materials } from "./catalog";
 import { forecast, throughput } from "./design";
 import {
@@ -122,6 +123,7 @@ export function candidates(
       const reserve = Math.ceil(6 * (roles.length * wage + fixed));
       let volume = Math.min(
         small ? 4 : 8,
+        direct ? retailCapacity(8, p) : Infinity,
         make ? throughput(p, 51, 0) : 8,
         Math.ceil(
           demand /

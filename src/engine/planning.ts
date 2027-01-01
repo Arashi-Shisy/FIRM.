@@ -1,7 +1,9 @@
+import { shopUnits, demandRoom, type Assortment } from "./retailDemand";
+import type { ProductSelection } from "./productSelection";
 import { saleable } from "./lifecycle";
 import { productionCoefficient } from "./productionCoefficients";
 import { tradeViews } from "./portfolio";
-import { materials, inputQty } from "./catalog";
+import { materials } from "./catalog";
 import {
   holdings,
   loadFor,
@@ -78,7 +80,12 @@ export function productionPlan(
     planned = new Map<number, number>();
   const add = (id: number, n: number) =>
     needs.set(id, (needs.get(id) ?? 0) + n);
-  const retailSlots = new Map<number, number>();
+  const assortment: Assortment = new Map();
+  const storeUnits = new Map<Unit, Map<number, number>>();
+  const incoming = deals.filter(
+    (d) =>
+      d.buyer === company && (d.status === "pending" || d.status === "active"),
+  );
   for (const u of g.units) {
     const t = u.task;
     if (!u.ids.length || !t) continue;
@@ -98,19 +105,19 @@ export function productionPlan(
       const slots = allocate(u);
       shops.set(u, slots);
       const active = t.list.filter((id) => saleable(g.items[id]));
-      for (const [i, id] of active.entries()) {
-        const x = g.items[id];
-        if (x.own) continue;
-        const share =
-          Math.floor(slots / active.length) + Number(i < slots % active.length);
-        add(id, share);
-        retailSlots.set(id, (retailSlots.get(id) ?? 0) + slots);
+      const qty = shopUnits(g.items, active, slots);
+      storeUnits.set(u, qty);
+      for (const [id, count] of qty) {
+        if (g.items[id].own) continue;
+        add(id, count);
+        const filters = t.selections?.[id];
+        if (filters?.length) {
+          const rows = assortment.get(id) ?? [];
+          rows.push({ count, filters });
+          assortment.set(id, rows);
+        }
       }
     }
-  }
-  for (const [id, slots] of retailSlots) {
-    const recent = Math.ceil((g.items[id].weekly?.sold ?? 0) * 1.5);
-    needs.set(id, Math.min(slots, Math.max(needs.get(id) ?? 0, recent)));
   }
   // Plan downstream lines first so contracted output pulls inputs through the chain.
   const depths = new Map<number, number>();
@@ -210,6 +217,10 @@ export function productionPlan(
   for (const [id, n] of safety) add(id, n);
   for (const [id, n] of buys) needs.set(id, Math.max(n, needs.get(id) ?? 0));
   const orders = new Map<number, number>();
+  const ordered = new Map<
+    number,
+    { count: number; selection?: ProductSelection }[]
+  >();
   const assigned = new Map(
     deals
       .filter(
@@ -223,20 +234,36 @@ export function productionPlan(
     const t = u.task;
     if (!u.ids.length || t?.role !== 6 || !t.buy) continue;
     const id = t.item;
-    const room = Math.max(
-      0,
-      (needs.get(id) ?? 0) - inputQty(g, id) - (buys.get(id) ?? 0),
-    );
-    const price = g.economy.markets[id]?.average ?? g.items[id].price;
-    orders.set(
-      id,
-      Math.min(
-        room,
-        Math.floor(Math.max(0, g.cash - reservedCash) / price),
-        (orders.get(id) ?? 0) +
-          Math.max(0, t.count - (assigned.get(t.contractId ?? -1) ?? 0)),
+    const total = needs.get(id) ?? 0;
+    const prior = orders.get(id) ?? 0;
+    const promises = ordered.get(id) ?? [];
+    const room = Math.min(
+      demandRoom(g, id, total, assortment, incoming) - prior,
+      demandRoom(
+        g,
+        id,
+        total,
+        assortment,
+        incoming,
+        t.selection,
+        false,
+        promises,
       ),
     );
+    const price = g.economy.markets[id]?.average ?? g.items[id].price;
+    const count = Math.max(
+      0,
+      Math.min(
+        room,
+        Math.floor(Math.max(0, g.cash - reservedCash) / price) - prior,
+        t.count - (assigned.get(t.contractId ?? -1) ?? 0),
+      ),
+    );
+    if (count && assortment.has(id)) {
+      promises.push({ count, selection: t.selection });
+      ordered.set(id, promises);
+    }
+    orders.set(id, prior + count);
   }
   return {
     facilities,
@@ -259,12 +286,21 @@ export function productionPlan(
     maintenance: upkeep(g.book),
     orders,
     shops,
+    storeUnits,
+    assortment,
+    incoming,
     sales,
     buys,
   };
 }
 export type Plan = ReturnType<typeof productionPlan>;
-export function purchaseRoom(g: Game, plan: Plan, id: number, price: number) {
+export function purchaseRoom(
+  g: Game,
+  plan: Plan,
+  id: number,
+  price: number,
+  selection?: ProductSelection,
+) {
   const cash =
     g.cash -
     plan.reservedCash +
@@ -273,9 +309,14 @@ export function purchaseRoom(g: Game, plan: Plan, id: number, price: number) {
   return Math.max(
     0,
     Math.min(
-      (plan.needs.get(id) ?? 0) -
-        inputQty(g, id) -
-        (plan.pendingBuys.get(id) ?? 0),
+      demandRoom(
+        g,
+        id,
+        plan.needs.get(id) ?? 0,
+        plan.assortment,
+        plan.incoming,
+        selection,
+      ),
       Math.floor(cash / price),
     ),
   );

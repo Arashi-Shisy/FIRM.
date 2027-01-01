@@ -1,3 +1,4 @@
+import { shopUnits } from "../engine/retailDemand";
 import {
   consumerMarketMetrics,
   marketStage,
@@ -29,7 +30,7 @@ import {
   requirement,
   keyFor,
 } from "../engine/facilities";
-import { roles, skill, inputQty } from "../engine/catalog";
+import { roles, skill } from "../engine/catalog";
 import type { briefing } from "./briefing";
 export function expression(r: ReturnType<typeof briefing>[number]) {
   if (
@@ -418,15 +419,14 @@ export function assignmentTip(
           ? "資金を優先するなら在庫目標を抑えましょう。"
           : "納入が不安定な場合の欠品に備えられます。");
     }
-    const incoming = plan.buys.get(id) ?? 0;
+    const trade = draft && isTrade(draft.task) ? draft.task : undefined;
     const room = buy
       ? Math.min(
           Math.floor(f.spare / price),
           allowance,
           state.book
-            ? purchaseRoom(state, plan, id, price)
+            ? purchaseRoom(state, plan, id, price, trade?.selection)
             : Math.floor(state.cash / price),
-          need - inputQty(state, id) - incoming,
         )
       : Math.min(allowance, stock + (plan.planned.get(id) ?? 0) - committed);
     const volume = Math.min(qty, room);
@@ -441,7 +441,6 @@ export function assignmentTip(
           ? "追加需要と資金余力が確認できるまで仕入れは見送りましょう。"
           : "既存契約後の在庫に余裕がなく、新規販売は見送りましょう。")
       );
-    const trade = draft && isTrade(draft.task) ? draft.task : undefined;
     const bound = trade?.priceLimit;
     const matching = offers(
       g,
@@ -520,7 +519,7 @@ export function assignmentTip(
       : "補完先は未確認です。";
     return (
       current +
-      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。先方の新規取引候補は${partner.staffing.candidates}組（確約なし）。新規契約は${partner.staffing.contractCandidates ? (partner.staffing.maxContractTarget ? `設定済みの単独担当目標が最大週${partner.staffing.maxContractTarget}個${partner.staffing.contractUnset ? "、数量未設定の担当もあり" : ""}` : "数量未設定の担当のみ") : "担当候補なし"}。${sourcing}${diversify}${stable ? `安定性が高く、週${contractCount}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
+      `能力${ability}の参考候補は${partner.name}、単価${partner.price}万円で週${count}個。先方の新規取引候補は${partner.staffing.candidates}組（確約なし）。新規契約は${partner.staffing.contractCandidates ? (partner.staffing.maxContractTarget ? `既契約を引いた単独担当の余力が最大週${partner.staffing.maxContractTarget}個${partner.staffing.contractUnset ? "、数量未設定の担当もあり" : ""}` : "数量未設定の担当のみ") : "担当候補なし"}。${sourcing}${diversify}${stable ? `安定性が高く、週${contractCount}個を13週契約に、残りはスポットを検討できます。需要減でも約定分は受け渡すので、資金と在庫に余裕を残しましょう。` : "履行と採算を確かめるまでスポットを推奨します。"}`
     );
   }
   const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;
@@ -682,7 +681,7 @@ export function launchAdvice(g: Game, sku: number) {
     return (
       n +
       (t?.role === 3 && t.list.includes(sku)
-        ? Math.floor(slots / Math.max(1, new Set(t.list).size))
+        ? (shopUnits(g.items, t.list, slots).get(sku) ?? 0)
         : 0)
     );
   }, 0);

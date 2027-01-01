@@ -333,7 +333,7 @@ export function Units() {
                     "個/週 ・ 計画 " +
                     (plan.limits.get(u) ?? 0) +
                     "個"
-                  : " 店舗販売枠 " + (plan.shops.get(u) ?? 0) + "個/週"}
+                  : " 店舗販売枠 " + (plan.shops.get(u) ?? 0) + "pt/週"}
                 {u.facilityLine && (
                   <>
                     {" "}

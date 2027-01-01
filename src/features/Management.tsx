@@ -1,3 +1,4 @@
+import { retailCoefficient } from "../engine/retailCoefficients";
 import {
   selectableProducts,
   selectionKey,
@@ -1317,7 +1318,7 @@ function Assignment({
                 pt/週（商談3・契約1・スポット1社2） ・{" "}
                 {buy ? "推計供給余力" : "推計購入余力"} {deal.capacity}個/週
                 <br />
-                新規契約の単独担当目標（個/週）{" "}
+                新規契約の単独担当目標（既契約控除後・個/週）{" "}
                 {contractTargetLabel(deal.staffing)}
                 <br />
                 {term > 0 && !deal.staffing.contractCandidates ? (
@@ -1384,7 +1385,7 @@ function Assignment({
           </label>
           <p>
             店舗販売能力（全商品合計）{3 + Math.floor(skill(g, unit) / 12)}
-            個/週。在庫のある商品に販売枠を均等に配分します。
+            pt/週。品目ごとに販売作業量を配分し、余りは在庫のある商品に回します。
           </p>
           <p>取扱商品と適用売価（複数選択可・製品の直販価格優先）</p>
           <ChoiceTable
@@ -1403,6 +1404,7 @@ function Assignment({
             onChange={(ids) => setStoreItems(ids.map(Number))}
             columns={[
               { label: "商品", left: true, value: (r) => r.p.name },
+              { label: "個/pt", value: (r) => retailCoefficient(r.p) },
               { label: "在庫(個)", value: (r) => r.p.qty || 0 },
               {
                 label: "適用売価(万円/個)",

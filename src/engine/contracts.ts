@@ -1,5 +1,6 @@
 import {
   chooseSellerItem,
+  matchRoute,
   selectedQuantity,
   type ProductSelection,
 } from "./productTrade";
@@ -8,7 +9,7 @@ import {
   satisfiesSelection,
   specificSelection,
 } from "./productSelection";
-import { productionCoefficient } from "./productionCoefficients";
+import { demandRoom } from "./retailDemand";
 import { lines, pack, tradeViews, ownerOf } from "./portfolio";
 import { blocked } from "./workforce";
 import { isTrade, tradePoints, loadPoints } from "./types";
@@ -19,7 +20,6 @@ import { negotiate } from "./exchange";
 import { firmState, transfer, type Company } from "./business";
 import { note, preparing } from "./lifecycle";
 import { A } from "./accounting";
-
 export type Terms = { price: number; term: number; count?: number };
 export interface Contract extends Terms {
   internal?: boolean;
@@ -235,12 +235,27 @@ export function propose(g: Game, u: Unit, terms: Terms) {
         })?.task?.item
     : t.item;
   if (sku == null) throw Error("相手に稼働中の生産・卸売部門がありません");
+  const peer = firmState(g, t.company);
+  const owner = g.controlledId ?? g.companies.length;
+  const filters = (t.buy ? g : peer).units.flatMap((u) =>
+    u.task?.role === 3 ? (u.task.selections?.[item] ?? []) : [],
+  );
+  const route = matchRoute(
+    t.buy ? peer : g,
+    t.buy ? t.company : owner,
+    item,
+    sku,
+    selection,
+    t.buy,
+    peer,
+    filters,
+  );
   const d = create(
     g,
-    g.controlledId ?? g.companies.length,
-    t,
+    owner,
+    { ...t, selection: route.selection },
     terms,
-    sku,
+    route.sku ?? sku,
     item,
   );
   u.task = { ...t, contractId: d.id };
@@ -350,6 +365,9 @@ export function contractRound(g: Game, all: Company[], week: number) {
       usage[id] = (usage[id] ?? 0) + cost;
     }
   }
+  const proposed = new Map<Desk, number>();
+  const futurePoints = new Map<Unit, number>();
+  const available = (s: Desk) => s.remaining - s.held - (proposed.get(s) ?? 0);
   function counterpart(
     id: number,
     role: 2 | 6,
@@ -358,38 +376,43 @@ export function contractRound(g: Game, all: Company[], week: number) {
     cost: number,
     selection?: ProductSelection,
     sellerItem?: number,
+    requested = 0,
   ) {
-    return desks[id]?.find((s) => {
+    let best: Desk | undefined;
+    for (const s of desks[id] ?? []) {
+      if (
+        requested &&
+        cost !== loadPoints.contract &&
+        s.left < 1 + (futurePoints.get(ownerOf(s.unit)) ?? 0)
+      )
+        continue;
       if (
         s.unit.role !== role ||
         s.left < cost ||
-        s.remaining <= s.held ||
-        (s.item != null && s.item !== item)
+        (s.item != null && s.item !== item) ||
+        (!s.peers.has(peer) && s.peers.size >= 3)
       )
-        return false;
+        continue;
       const t = s.unit.task;
-      if (isTrade(t) && !satisfiesSelection(t.selection, selection))
-        return false;
-      if (
-        role === 2 &&
-        sellerItem != null &&
-        isTrade(t) &&
-        t.item !== sellerItem
-      )
-        return false;
-      if (
-        isTrade(t) &&
-        t.contractId &&
-        (cost !== loadPoints.spot || !activeIds.has(t.contractId))
-      )
-        return false;
+      if (isTrade(t)) {
+        if (
+          !satisfiesSelection(t.selection, selection) ||
+          (role === 2 && sellerItem != null && t.item !== sellerItem)
+        )
+          continue;
+        if (t.contractId && !activeIds.has(t.contractId)) continue;
+      }
       if (
         all[id].controller === "human" &&
         (!isTrade(t) || ![t.company, ...(t.backups ?? [])].includes(peer))
       )
-        return false;
-      return s.peers.has(peer) || s.peers.size < 3;
-    });
+        continue;
+      const room = requested ? available(s) : s.remaining - s.held;
+      if (room <= 0) continue;
+      if (room >= requested) return s;
+      if (!best || available(best) < room) best = s;
+    }
+    return best;
   }
   function capacityMiss(id: number, role: 2 | 6, item: number, cost: number) {
     if (
@@ -456,8 +479,12 @@ export function contractRound(g: Game, all: Company[], week: number) {
   // Incoming commitments provide stock for a wholesaler's outgoing commitments.
   const reserved = new Map<string, number>();
   const pendingCash = all.map(() => 0);
+  const pendingDeals = all.map(() => [] as Contract[]);
   const reservation = (d: Contract, id: number) =>
-    (id === d.buyer ? "b/" : "s/") + id + "/" + d.item;
+    (id === d.buyer ? "b/" : "s/") +
+    id +
+    "/" +
+    (id === d.buyer ? d.item : d.sku);
   function commit(d: Contract) {
     for (const id of [d.buyer, d.seller]) {
       const key = reservation(d, id);
@@ -507,7 +534,8 @@ export function contractRound(g: Game, all: Company[], week: number) {
       d.owner,
       cost,
       contractSelection(d),
-      d.owner === d.buyer && specificSelection(d.selection) ? d.sku : undefined,
+      d.owner === d.buyer ? d.sku : undefined,
+      d.count,
     );
   function answer(d: Contract) {
     const a = all[d.owner],
@@ -525,8 +553,33 @@ export function contractRound(g: Game, all: Company[], week: number) {
     const wait = week - d.opened < (s >= 80 ? 1 : 2);
     if (d.negotiated && wait) return;
     const cost = d.negotiated ? 0 : loadPoints.talk;
-    const remote = free(d, cost);
-    if (desk.left < cost || !remote) {
+    let remote = free(d, cost);
+    if (!remote && !d.internal) {
+      const route = matchRoute(
+        all[d.seller].state,
+        d.seller,
+        d.item,
+        d.sku,
+        d.selection,
+        t.buy,
+        peer.state,
+        all[d.buyer].plan?.assortment.get(d.item)?.flatMap((r) => r.filters),
+      );
+      if (
+        route.selection &&
+        route.sku != null &&
+        satisfiesSelection(t.selection, route.selection)
+      ) {
+        d.sku = route.sku;
+        d.selection = route.selection;
+        remote = free(d, cost);
+      }
+    }
+    if (
+      desk.left <
+        Math.max(cost, 1 + (futurePoints.get(ownerOf(desk.unit)) ?? 0)) ||
+      !remote
+    ) {
       d.status = "rejected";
       const role = d.owner === d.buyer ? 6 : 2;
       blocked(a, d.item, role, desk.left >= cost);
@@ -547,6 +600,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
           {
             ...t,
             owner: d.owner,
+            selection: d.selection,
             ...(d.selection && t.buy ? { sourceSku: d.sku } : {}),
           },
           s,
@@ -589,40 +643,24 @@ export function contractRound(g: Game, all: Company[], week: number) {
       else if (!x.own)
         supply = Math.min(supply, selectedQuantity(x, d.selection));
     }
-    let demand = buyer.plan!.needs.get(d.item) ?? 0;
-    // A single slow week at a mixed shop should not set a long-term
-    // replenishment limit. Bound recent needs by actual staffed shop slots.
-    if (
-      d.owner === d.seller &&
-      buyer.controller === "policy" &&
-      demand > 0 &&
-      demand < d.count &&
-      x &&
-      productionCoefficient(x) > 1
-    ) {
-      const stores = [...buyer.plan!.shops].filter(
-        ([u]) => u.task?.role === 3 && u.task.list.includes(d.item),
-      );
-      const history =
-        buyer.state.economy.firms[
-          d.buyer
-        ]?.business?.management?.observations?.slice(-3);
-      if (stores.length > 1 && history?.length === 3) {
-        const recent = Math.ceil(
-          history.reduce((n, w) => n + (w.lines[d.item]?.need ?? 0), 0) / 3,
-        );
-        const slots = stores.reduce((n, [, s]) => n + s, 0);
-        demand = Math.max(demand, Math.min(recent, slots));
-      }
-    }
+    const demand = demandRoom(
+      buyer.state,
+      d.item,
+      buyer.plan!.needs.get(d.item) ?? 0,
+      buyer.plan!.assortment,
+      [...buyer.plan!.incoming, ...pendingDeals[d.buyer]],
+      contractSelection(d) ?? { kind: "category" },
+      true,
+    );
     const balance = buyer.state.book!.balance;
     const funds = buyer.state.cash + balance[A.Payable] + balance[A.Receivable];
     const spare = (id: number, n: number) =>
       n - (reserved.get(reservation(d, id)) ?? 0);
     const room = Math.min(
-      remote.remaining - remote.held,
+      available(remote),
+      available(desk),
       spare(d.seller, supply),
-      spare(d.buyer, demand),
+      demand,
       Math.floor(
         Math.max(
           0,
@@ -690,6 +728,17 @@ export function contractRound(g: Game, all: Company[], week: number) {
       if (ownerOf(desk.unit) !== desk.unit) Object.assign(t, desk.unit.task);
       commit(d);
       pendingCash[d.buyer] += d.count * d.price;
+      pendingDeals[d.buyer].push(d);
+      for (const s of [desk, remote]) {
+        proposed.set(s, (proposed.get(s) ?? 0) + d.count);
+        const team = ownerOf(s.unit);
+        futurePoints.set(
+          team,
+          (futurePoints.get(team) ?? 0) + loadPoints.contract,
+        );
+        s.peers.add(s === desk ? peer.id : a.id);
+        s.item = d.item;
+      }
     }
   }
   function review() {
@@ -907,6 +956,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
         if (local) blocked(all[d.owner], d.item, local.unit.role === 2 ? 2 : 6);
         continue;
       }
+      if (!local.peers.has(other(d)) && local.peers.size >= 3) continue;
       charge(local, loadPoints.contract, d.item, other(d));
       if (!remote) {
         blocked(all[d.owner], d.item, d.owner === d.buyer ? 6 : 2, true);
@@ -950,6 +1000,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
         : (x?.qty ?? 0);
     // Release this reservation only; earlier spot orders cannot spend it.
     if (buyer.plan) {
+      buyer.plan.incoming = buyer.plan.incoming.filter((r) => r.id !== d.id);
       buyer.plan.reservedCash -= d.price * d.count;
       buyer.plan.pendingBuys.set(
         d.item,

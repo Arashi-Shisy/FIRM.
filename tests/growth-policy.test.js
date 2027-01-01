@@ -1,3 +1,4 @@
+import { reviewTradeTargets } from "../src/engine/growth.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -26,6 +27,38 @@ const base = {
   unitCost: 5,
   equipment,
 };
+test("調達と営業は継続需要で増枠し、過剰在庫時も契約分を守る", () => {
+  for (const buy of [true, false]) {
+    const rows = [{ count: 6, contractId: 2 }, { count: 4 }];
+    const w = {
+      sold: 10,
+      retail: buy ? 10 : 0,
+      stock: 0,
+      gross: 30,
+      need: 20,
+      bought: buy ? 10 : 0,
+      capacity: 20,
+      slots: buy ? 20 : 0,
+      funds: 0,
+      due: 0,
+    };
+    reviewTradeTargets(rows, [w], buy, 500, 10, 6);
+    assert.equal(rows[1].count, 4);
+    reviewTradeTargets(rows, Array(8).fill(w), buy, 500, 10, 6);
+    assert.equal(rows[1].count, 9);
+    reviewTradeTargets(
+      rows,
+      Array(8).fill({ ...w, stock: 60 }),
+      buy,
+      500,
+      10,
+      6,
+    );
+    assert.equal(rows[1].count, 6);
+    assert.equal(rows[0].count, 6);
+  }
+});
+
 test("追加需要は販売実績に比例し、固定6個の制約を設けない", () => {
   assert.equal(growthOpportunity(10, true, 10), 5);
   assert.equal(growthOpportunity(100, true, 100), 50);

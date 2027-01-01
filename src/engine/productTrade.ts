@@ -7,6 +7,8 @@ import type { Game, Item } from "./types";
 import {
   categorySelection,
   matchesProduct,
+  satisfiesSelection,
+  specificSelection,
   type ProductSelection,
 } from "./productSelection";
 export type { ProductSelection } from "./productSelection";
@@ -163,6 +165,57 @@ export function chooseSellerItem(
           state.items[a].own ? { company: seller, sku: a } : undefined,
         ) || a - b,
   )[0];
+}
+
+// Narrow a broad request only when the other desk or shop specifies an origin.
+// A reseller must hold the selected lot. A maker can quote its saleable design.
+export function matchRoute(
+  seller: Game,
+  company: number,
+  category: number,
+  sku: number | undefined,
+  requested: ProductSelection | undefined,
+  buy: boolean,
+  other: Game,
+  filters: ProductSelection[] = [],
+) {
+  const own = sku != null && seller.items[sku]?.own;
+  const exact =
+    own && !buy
+      ? { kind: "product" as const, ref: { company, sku: sku! } }
+      : undefined;
+  const constraints = tradeViews(other.units).flatMap((u) => {
+    const t = u.task;
+    if (
+      !u.ids.length ||
+      t?.role !== (buy ? 2 : 6) ||
+      !specificSelection(t.selection)
+    )
+      return [];
+    return t.item === category ||
+      other.items[t.item]?.category === other.items[category].name
+      ? [t.selection!]
+      : [];
+  });
+  for (const s of [...constraints, ...filters]) {
+    const proposed =
+      exact ?? (satisfiesSelection(s, requested) ? requested : s);
+    if (
+      !proposed ||
+      !satisfiesSelection(requested, proposed) ||
+      !satisfiesSelection(s, proposed)
+    )
+      continue;
+    const key = buy
+      ? chooseSellerItem(seller, company, category, proposed)
+      : sku;
+    if (key == null) continue;
+    const x = seller.items[key];
+    if (!x || !saleable(x) || (!x.own && !selectedQuantity(x, proposed)))
+      continue;
+    return { sku: key, selection: proposed };
+  }
+  return { sku, selection: requested };
 }
 
 export function selectionLabel(g: Game, selection?: ProductSelection) {

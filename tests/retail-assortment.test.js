@@ -1,3 +1,6 @@
+import { productionPlan, purchaseRoom } from "../src/engine/planning.ts";
+import { shopUnits } from "../src/engine/retailDemand.ts";
+import { retailUnitTicks } from "../src/engine/retailCoefficients.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, apply, restore } from "../src/engine/index.ts";
@@ -44,6 +47,103 @@ function stock(g, ref, qty, version) {
     },
   ]);
 }
+test("8ptの混載は同品目の複数SKUをまとめ、販売実績を設備ptへ戻す", () => {
+  const g = setup();
+  const ids = ["セダン", "洗濯洗剤"].map((name) =>
+    g.items.findIndex((x) => x.name === name),
+  );
+  const [car, soap] = ids;
+  const models = [...g.items, { name: "別モデル", category: "セダン" }];
+  assert.deepEqual(
+    [...shopUnits(models, [car, soap, g.items.length], 8).values()],
+    [1, 24, 1],
+  );
+  for (const id of ids) {
+    playerPost(g, A.Inventory, A.Cash, 50);
+    receive(g.items[id], 50, 1, 70);
+  }
+  g.people[0].skills[3] = 60;
+  g.economy.profiles[0].experience = 0;
+  const u = {
+    role: 3,
+    ids: [0],
+    name: "混載",
+    task: { role: 3, list: ids, name: "混載", rate: 100 },
+  };
+  g.units = [u];
+  const plan = productionPlan(g);
+  assert.equal(plan.shops.get(u), 8);
+  assert.deepEqual(
+    ids.map((i) => plan.needs.get(i)),
+    [2, 24],
+  );
+  const all = companiesForWeek(g, g.week);
+  for (const c of all) if (c.state !== g) c.state.units = [];
+  clearMarkets(g, g.week, all);
+  assert.deepEqual(
+    ids.map((i) => g.economy.markets[i].supply),
+    [2, 24],
+  );
+  const ticks = ids.reduce(
+    (n, i) => n + u.retailSales.items[i].qty * retailUnitTicks(g.items[i]),
+    0,
+  );
+  assert.equal(
+    Math.round(
+      24 * g.book.equipment.reduce((n, [, , s]) => n + (s?.used ?? 0), 0),
+    ),
+    ticks,
+  );
+  assert.equal(
+    g.book.balance[A.Inventory],
+    g.items.reduce((n, p) => n + carrying(p), 0),
+  );
+  assert.equal(
+    g.book.balance.reduce((n, x) => n + x, 0),
+    0,
+  );
+});
+
+test("指定外の余剰は一般枠だけを満たし、指定と入荷予約は各1回だけ充当", () => {
+  const g = setup();
+  stock(g, b, 50, 1);
+  stock(g, a, 3, 1);
+  g.units = [
+    { role: 3, ids: [0], name: "専門", task: task("専門", [maker(a), sku(a)]) },
+    { role: 3, ids: [1], name: "全体", task: task("全体") },
+    {
+      role: 6,
+      ids: [2],
+      name: "調達",
+      task: {
+        role: 6,
+        buy: true,
+        item,
+        count: 20,
+        company: 11,
+        selection: sku(a),
+      },
+    },
+  ];
+  const d = {
+    id: 99,
+    status: "active",
+    count: 2,
+    price: 1,
+    seller: a.company,
+    buyer: g.companies.length,
+    sku: a.sku,
+    item,
+  };
+  const plan = productionPlan(g, [d]);
+  const shortage = plan.shops.get(g.units[0]) - 5;
+  assert.ok(shortage > 0);
+  assert.equal(purchaseRoom(g, plan, item, 1, sku(a)), shortage);
+  assert.equal(purchaseRoom(g, plan, item, 1, sku(b)), 0);
+  assert.equal(plan.orders.get(item), shortage);
+  assert.equal(purchaseRoom(g, plan, item, 1), shortage);
+});
+
 test("選択店舗・品目全体店舗で実在庫を共有し、別メーカーを代替せず版別販売する", () => {
   const g = setup();
   // Put unrelated maker B first to catch category-offset mistakes.

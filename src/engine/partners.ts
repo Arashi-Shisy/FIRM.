@@ -1,5 +1,5 @@
-import type { ProductSelection } from "./productSelection";
-import { tradePoints } from "./types";
+import { satisfiesSelection, type ProductSelection } from "./productSelection";
+import { tradePoints, loadPoints, type Unit } from "./types";
 import { preparing } from "./lifecycle";
 import { skill as teamSkill } from "./catalog";
 import { customerKey } from "./indexes";
@@ -7,6 +7,8 @@ import { ownerOf, tradeViews } from "./portfolio";
 import { indexFor } from "./indexes";
 import { groups } from "./catalog";
 import { isTrade } from "./types";
+import { firmState } from "./business";
+import { matchRoute } from "./productTrade";
 import { negotiate } from "./exchange";
 import type { Game, Item } from "./types";
 
@@ -68,6 +70,7 @@ export function tradeStaffing(
   category: number,
   company: number,
   buy: boolean,
+  selection?: ProductSelection,
 ) {
   const role = buy ? 2 : 6;
   const b = g.economy.firms[company]?.business;
@@ -84,7 +87,40 @@ export function tradeStaffing(
   let contractCandidates = 0,
     contractUnset = 0,
     maxContractTarget = 0;
-  for (const u of tradeViews(b?.units ?? [])) {
+  const views = tradeViews(b?.units ?? []);
+  const deals = lookup.contracts[company] ?? [];
+  const held = new Map<Unit, number>(),
+    loads = new Map<Unit, number>(),
+    peers = new Map<Unit, Set<number>>();
+  for (const d of deals) {
+    if ((buy ? d.seller : d.buyer) !== company) continue;
+    const required =
+      d.sku === d.item
+        ? d.selection
+        : { kind: "product" as const, ref: { company: d.seller, sku: d.sku } };
+    const eligible = views.filter((u) => {
+      if (!u.ids.length || u.role !== role) return false;
+      const t = u.task;
+      if (d.owner === company || d.owner == null)
+        return isTrade(t) && t.contractId === d.id;
+      return isTrade(t)
+        ? t.item === (buy ? d.sku : d.item) &&
+            satisfiesSelection(t.selection, required)
+        : u.inbound == null || u.inbound === d.item;
+    });
+    const u =
+      eligible.find(
+        (u) => !isTrade(u.task) || u.task.count - (held.get(u) ?? 0) >= d.count,
+      ) ?? eligible[0];
+    if (!u) continue;
+    held.set(u, (held.get(u) ?? 0) + d.count);
+    const team = ownerOf(u);
+    loads.set(team, (loads.get(team) ?? 0) + loadPoints.contract);
+    const list = peers.get(u) ?? new Set<number>();
+    list.add(buy ? d.buyer : d.seller);
+    peers.set(u, list);
+  }
+  for (const u of views) {
     if (u.role !== role) continue;
     const task = u.task ?? u.vacancy;
     const p = isTrade(task)
@@ -119,34 +155,43 @@ export function tradeStaffing(
       continue;
     }
     const owner = ownerOf(u);
-    points += tradePoints(
+    const budget = tradePoints(
       teamSkill(
         { ...g, units: b!.units, economy: { ...g.economy, groups: b!.groups } },
         owner,
       ),
     );
+    points += budget;
     used += owner.managed ?? 0;
     staffed++;
     people += count;
-    // Existing owned contracts reserve that desk; other contracts and earlier
-    // trades may also consume candidates' points in the coming week.
-    if (isTrade(u.task) && u.task.contractId) {
-      const id = u.task.contractId;
-      const contract = lookup.contracts[company]?.find((d) => d.id === id);
-      if (contract && contract.count < u.task.count) candidates++;
-      else locked++;
-    } else if (!isTrade(u.task) || u.task.count > 0) {
-      candidates++;
-      // A new contract uses one counterpart desk, not the sum of all desks.
-      // Owned contracts block new negotiations even if spot capacity remains.
-      if (isTrade(u.task)) {
-        contractCandidates++;
-        maxContractTarget = Math.max(maxContractTarget, u.task.count);
-      } else if (u.inbound == null || u.inbound === category) {
-        contractCandidates++;
-        contractUnset++;
-      }
+    const t = u.task;
+    const existing =
+      isTrade(t) && t.contractId
+        ? deals.find((d) => d.id === t.contractId)
+        : undefined;
+    const left = budget - (loads.get(owner) ?? 0);
+    const room = isTrade(t) ? t.count - (held.get(u) ?? 0) : Infinity;
+    const partners = peers.get(u);
+    if (
+      (isTrade(t) &&
+        ((t.contractId && !existing) ||
+          (selection && !satisfiesSelection(t.selection, selection)))) ||
+      room <= 0 ||
+      left < loadPoints.spot ||
+      (partners &&
+        partners.size >= 3 &&
+        !partners.has(g.controlledId ?? g.companies.length))
+    ) {
+      locked++;
+      continue;
     }
+    candidates++;
+    if (left < loadPoints.talk || (existing && existing.owner == null))
+      continue;
+    contractCandidates++;
+    if (isTrade(t)) maxContractTarget = Math.max(maxContractTarget, room);
+    else contractUnset++;
   }
   return {
     role,
@@ -206,30 +251,77 @@ export function offers(
     : g.companies.flatMap((_, i) => (canTrade(g, item, i, buy) ? [i] : []));
   return ids
     .filter((company) => company !== g.controlledId)
-    .map((company) => ({
-      company,
-      category: id,
-      name: g.companies[company].name,
-      ...negotiate(g, { item, company, buy, count, margin, selection }, skill),
-      frequency:
-        lookup.regulars.get(
-          customerKey(
-            buy ? company : (g.controlledId ?? g.companies.length),
-            buy ? (g.controlledId ?? g.companies.length) : company,
-            id,
-          ),
-        )?.weeks ?? 0,
-      contracted:
-        lookup.contracts[company]
-          ?.filter(
-            (d) =>
-              d.item === id &&
-              (buy ? d.buyer : d.seller) ===
-                (g.controlledId ?? g.companies.length),
-          )
-          .reduce((n, d) => n + d.count, 0) ?? 0,
-      staffing: tradeStaffing(g, id, company, buy),
-    }))
+    .map((company) => {
+      const b = g.economy.firms[company].business!;
+      const owner = g.controlledId ?? g.companies.length;
+      const filters = (buy ? g.units : b.units).flatMap((u) =>
+        u.task?.role === 3 ? (u.task.selections?.[id] ?? []) : [],
+      );
+      const route =
+        filters.length ||
+        b.units.some((u) => isTrade(u.task) && u.task.selection)
+          ? matchRoute(
+              buy ? firmState(g, company) : g,
+              buy ? company : owner,
+              id,
+              buy ? undefined : item,
+              selection,
+              buy,
+              firmState(g, company),
+              filters,
+            )
+          : { selection, sku: undefined };
+      return {
+        company,
+        category: id,
+        name: g.companies[company].name,
+        ...negotiate(
+          g,
+          {
+            item,
+            company,
+            buy,
+            count,
+            margin,
+            selection: route.selection,
+            sourceSku: route.sku,
+          },
+          skill,
+        ),
+        frequency:
+          lookup.regulars.get(
+            customerKey(
+              buy ? company : (g.controlledId ?? g.companies.length),
+              buy ? (g.controlledId ?? g.companies.length) : company,
+              id,
+            ),
+          )?.weeks ?? 0,
+        contracted:
+          lookup.contracts[company]
+            ?.filter(
+              (d) =>
+                d.item === id &&
+                (buy ? d.buyer : d.seller) ===
+                  (g.controlledId ?? g.companies.length),
+            )
+            .reduce((n, d) => n + d.count, 0) ?? 0,
+        staffing: tradeStaffing(
+          g,
+          id,
+          company,
+          buy,
+          g.items[item].own
+            ? {
+                kind: "product",
+                ref: {
+                  company: g.controlledId ?? g.companies.length,
+                  sku: item,
+                },
+              }
+            : route.selection,
+        ),
+      };
+    })
     .sort((a, b) =>
       buy
         ? Number(b.capacity > 0 && b.staffing.candidates > 0) -

@@ -308,6 +308,90 @@ function round(g) {
   return { ...r, all };
 }
 
+test("既契約を優先し、同じ調達担当の残り数量だけ追加契約して履行する", async () => {
+  const { tradeStaffing } = await import("../src/engine/partners.ts");
+  const company = offers(initial, 5, false)[0].company;
+  const g = desk(
+    restore(initial),
+    { buy: false, company, item: 5, count: 8, backups: [] },
+    true,
+  );
+  const fresh = g.economy.contracts.at(-1);
+  fresh.price = 15;
+  g.people[0].skills[2] = 95;
+  playerPost(g, A.Inventory, A.Cash, 40);
+  Object.assign(g.items[5], { qty: 8, book: 40, cost: 5, value: 5 });
+  const b = g.economy.firms[company].business;
+  const ids = b.units.flatMap((u) => u.ids);
+  const existing = {
+    ...fresh,
+    id: ++g.economy.sequence,
+    owner: company,
+    seller: 11,
+    buyer: company,
+    count: 4,
+    status: "active",
+    start: g.week,
+    end: g.week + 12,
+    sku: 5,
+    misses: {},
+  };
+  g.economy.contracts.push(existing);
+  const seller = g.economy.firms[11].business;
+  const sale = {
+    role: 2,
+    ids: [seller.units.flatMap((u) => u.ids)[0]],
+    task: { role: 2, buy: false, item: 5, company, count: 4 },
+  };
+  seller.units = [sale];
+  seller.inventory[5] = { ...g.items[5] };
+  const purchase = {
+    role: 6,
+    ids: [ids.pop()],
+    task: {
+      role: 6,
+      buy: true,
+      item: 5,
+      count: 10,
+      company: 11,
+      contractId: existing.id,
+    },
+  };
+  b.units = [
+    purchase,
+    ...ids
+      .slice(0, 3)
+      .map((id) => ({
+        role: 3,
+        ids: [id],
+        task: { role: 3, list: [5], rate: 120 },
+      })),
+  ];
+  const buyer = firmState(g, company);
+  for (let i = 0; i < 3; i++) install(buyer, retail);
+  g.week++;
+  const first = round(g);
+  assert.equal(tradeStaffing(g, 5, company, false).maxContractTarget, 6);
+  assert.equal(fresh.status, "counter");
+  assert.equal(fresh.count, 6);
+  assert.equal(purchase.managed, 4);
+  first.fulfill(existing);
+  assert.equal(existing.last, 4);
+  fresh.status = "pending";
+  g.week++;
+  const next = round(g);
+  next.fulfill(existing);
+  next.fulfill(fresh);
+  assert.deepEqual([existing.last, fresh.last], [4, 6]);
+  assert.equal(next.budgets.get(purchase).remaining, 0);
+  assert.equal(purchase.managed, 2);
+  assert.equal(g.items[5].qty, 2);
+  assert.equal(
+    g.book.balance.reduce((a, b) => a + b, 0),
+    0,
+  );
+});
+
 test("10店舗の需要80個を営業1組で受注し、双方とも商談3pt・履行1pt。再処理しない", () => {
   const company = offers(initial, 5, false)[0].company;
   const g = desk(

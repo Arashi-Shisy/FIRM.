@@ -2,7 +2,7 @@
  * Independent retail productivity assumptions, not production coefficients.
  * One selling point represents the work to sell one typical phone. Low-touch
  * packaged goods cost less time; demonstrations, paperwork and vehicles more.
- * The figures are gameplay candidates pending the full economic integration.
+ * Used by staffed shop plans and actual listings.
  */
 export const retailCoefficients: Readonly<Record<string, number>> =
   Object.freeze({
@@ -118,7 +118,7 @@ export function retailCoefficient(item: { name: string; category?: string }) {
   return Object.hasOwn(retailCoefficients, key) ? retailCoefficients[key] : 1;
 }
 
-// All supported candidate coefficients divide 24 ticks exactly.
+// All supported coefficients divide 24 ticks exactly.
 export const retailTicksPerPoint = 24;
 export function retailUnitTicks(item: { name: string; category?: string }) {
   return retailTicksPerPoint / retailCoefficient(item);

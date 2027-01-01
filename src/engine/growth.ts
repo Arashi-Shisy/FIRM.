@@ -10,6 +10,75 @@ export function growthOpportunity(
   );
 }
 
+/** Quarterly review of one direction. Use the fourth strongest week so a
+ * single order cannot justify a permanent target or a new desk. */
+export function reviewTradeTargets(
+  rows: { count: number; contractId?: number }[],
+  weeks: {
+    sold: number;
+    retail: number;
+    stock: number;
+    gross: number;
+    need: number;
+    bought: number;
+    slots: number;
+    capacity: number;
+    made: number;
+    funds: number;
+    due: number;
+  }[],
+  buy: boolean,
+  spare: number,
+  price: number,
+  committed: number,
+) {
+  if (!rows.length || weeks.length < 4) return;
+  const current = rows.reduce((n, r) => n + r.count, 0);
+  const frequent = (fn: (w: (typeof weeks)[number]) => number) =>
+    weeks.map(fn).sort((a, b) => b - a)[3];
+  const sold = frequent((w) =>
+    buy ? w.sold : Math.max(w.due, w.sold - w.retail),
+  );
+  const needed = frequent((w) => w.need);
+  const capacity = frequent((w) =>
+    buy ? w.slots : Math.max(0, w.capacity + w.bought - w.retail),
+  );
+  const inputs = buy && !capacity && needed > 0;
+  const strained = weeks.filter((w) => w.funds).length >= 3 || spare <= 0;
+  const excess =
+    weeks.filter((w) => w.stock > 2 * Math.max(1, w.sold, buy ? w.need : 0))
+      .length >= 4;
+  const margin = weeks.reduce((n, w) => n + w.gross, 0);
+  const shortage =
+    weeks.filter((w) =>
+      buy ? w.stock <= 1 && w.need > w.bought : w.sold - w.retail >= current,
+    ).length >= 4;
+  let goal = current;
+  if (strained || excess || (!inputs && margin < 0)) {
+    goal = Math.max(
+      committed,
+      inputs ? needed : sold,
+      Math.ceil(current * 0.75),
+    );
+    let cut = current - goal;
+    for (const r of rows) {
+      if (cut <= 0) break;
+      if (r.contractId) continue;
+      const n = Math.min(cut, r.count - 1);
+      r.count -= n;
+      cut -= n;
+    }
+  } else if (shortage && (inputs || (sold > 0 && margin > 0))) {
+    goal = Math.min(
+      999,
+      inputs ? needed : capacity,
+      inputs ? needed : Math.ceil(sold * 1.5),
+      current + Math.floor(spare / (2 * Math.max(1, price))),
+    );
+    increaseTradeTargets(rows, goal);
+  }
+}
+
 interface ExpansionInput {
   requested: number;
   // Capacity of one additional staffed unit (0 if no staffing change).

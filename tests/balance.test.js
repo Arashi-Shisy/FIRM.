@@ -1,3 +1,7 @@
+import {
+  retailUnitTicks,
+  retailTicksPerPoint,
+} from "../src/engine/retailCoefficients.ts";
 import { install, keyFor } from "../src/engine/facilities.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -155,10 +159,15 @@ test("旧セーブの潜在需要は設備数に依存せず復元され、店�
   assert.ok(shops.length);
   for (const { i, u } of shops) {
     const name = a.companies[i].name + " / " + u.task.name;
-    const supply = a.economy.markets
-      .flatMap((m) => m.products)
-      .filter((p) => p.maker === name)
-      .reduce((s, p) => s + p.supply, 0);
+    const supply =
+      a.economy.markets.reduce(
+        (sum, m) =>
+          sum +
+          m.products
+            .filter((p) => p.maker === name)
+            .reduce((n, p) => n + p.supply * retailUnitTicks(a.items[m.id]), 0),
+        0,
+      ) / retailTicksPerPoint;
     const prior = g.economy.firms[i].business.units.find(
       (t) => t.name === u.name,
     );

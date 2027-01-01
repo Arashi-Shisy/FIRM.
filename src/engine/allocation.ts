@@ -29,6 +29,7 @@ export type Bid = {
   seller: number;
   buyer: number;
   item: number;
+  sku?: number;
   stock: number;
   want: number;
   regular: boolean;
@@ -46,7 +47,7 @@ export function allocateOrders(requests: Request[], week: number) {
     for (const { job, next } of pending) {
       if (next.done) continue;
       const bid = { ...next.value, job, cap: next.value.want };
-      const key = bid.seller + "/" + bid.item;
+      const key = bid.seller + "/" + (bid.sku ?? bid.item);
       const group = groups.get(key) ?? [];
       group.push(bid);
       groups.set(key, group);

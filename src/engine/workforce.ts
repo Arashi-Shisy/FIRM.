@@ -1,7 +1,9 @@
+import { retailCapacity } from "./retailCoefficients";
 import { productionCoefficient } from "./productionCoefficients";
 import {
   growthOpportunity,
   increaseTradeTargets,
+  reviewTradeTargets,
   planExpansion,
 } from "./growth";
 import { lines as tradeLines, pack } from "./portfolio";
@@ -113,15 +115,14 @@ export function observe(
     if (t?.role === 1) {
       items.add(t.item);
       const a = activity(c, market(t.item));
-      a.capacity += laborOutput(g, u, g.items[t.item]);
+      a.capacity += plan.output.get(u) ?? 0;
       a.planned += plan.limits.get(u) ?? 0;
       if (u.status === "操業資金不足") a.funds = 1;
     }
     if (t?.role === 3)
       for (const sku of t.list) {
         items.add(sku);
-        activity(c, market(sku)).slots +=
-          (plan.shops.get(u) ?? 0) / t.list.length;
+        activity(c, market(sku)).slots += plan.storeUnits.get(u)?.get(sku) ?? 0;
       }
     const d = desks.get(u);
     if (d?.item != null) {
@@ -466,17 +467,36 @@ export function quarterly(
       losses: 0,
     };
     targets[id] = target;
+    for (const [buy, teams] of [
+      [true, buys],
+      [false, sales],
+    ] as const) {
+      const staffed = teams.flatMap((u) =>
+        u.ids.length && route(u) ? [route(u)!] : [],
+      );
+      reviewTradeTargets(
+        staffed,
+        weeks,
+        buy,
+        spare,
+        market.average,
+        contracts.reduce(
+          (s, d) => s + ((buy ? d.buyer : d.seller) === c.id ? d.count : 0),
+          0,
+        ),
+      );
+    }
     // When several stores repeatedly exhaust incoming mass-produced stock,
     // let an existing desk order up to the observed selling slots. Keep
     // contracted rows intact and use another staffed portfolio for any gap.
     if (
       shops.length > 1 &&
-      productionCoefficient(x) > 1 &&
+      retailCapacity(1, x) > 1 &&
       g.companies[c.id].channel === "小売" &&
       sum.gross > 0 &&
       sum.funds < 3 &&
       weeks.filter((w) => w.retail > 0 && w.stock <= 1 && w.need > w.bought)
-        .length >= 3
+        .length >= 4
     ) {
       const rows = buys.flatMap((u) =>
         u.ids.length && route(u) ? [route(u)!] : [],
@@ -559,9 +579,9 @@ export function quarterly(
         (u) => u.task?.role === 3 && u.task.list.length < 3,
       )?.task;
       const pool = assets.get(retail);
-      const room = existing || spareLots(g, retail) ? 10 : 0;
+      const room = existing || spareLots(g, retail) ? retailCapacity(10, x) : 0;
       const volume = Math.min(
-        8,
+        retailCapacity(8, x),
         Math.floor(sum.stock / n),
         Math.floor(sum.capacity / n - avg),
         Math.ceil(
@@ -875,7 +895,10 @@ export function quarterly(
           role === 1
             ? laborOutput(g, upgrade, x) -
                 Math.floor(10 * productionCoefficient(x))
-            : loadFor(g, { ...upgrade, facilityLine: "large" }) - 10,
+            : retailCapacity(
+                loadFor(g, { ...upgrade, facilityLine: "large" }),
+                x,
+              ) - retailCapacity(10, x),
         );
         const budget = cost + choice.fee * reserve + unitCost * gain * 2;
         if (
@@ -943,7 +966,10 @@ export function quarterly(
         : role === 3
           ? Math.max(
               1,
-              Math.min(8, Math.floor(sum.slots / n / Math.max(1, peers))),
+              Math.min(
+                retailCapacity(8, x),
+                Math.floor(sum.slots / n / Math.max(1, peers)),
+              ),
             )
           : role === 2
             ? Math.max(1, Math.floor(avg / Math.max(1, peers)))

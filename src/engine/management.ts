@@ -1,3 +1,4 @@
+import { retailCapacity } from "./retailCoefficients";
 import { reviewOrganization } from "./npcOrganization";
 import { enter, type Entry } from "./entry";
 import { lines, pack } from "./portfolio";
@@ -81,6 +82,10 @@ export const policies: Record<
 function launch(c: Company, pool: number[], tasks: Task[]) {
   const g = c.state,
     busy = new Set(g.units.flatMap((u) => u.ids));
+  // Retain technical leadership for improvement when allocating a campaign.
+  const keepResearch =
+    g.economy.firms[c.id].ceo.strategy === "技術重視" &&
+    tasks.some((t) => t.role === 5);
   for (const a of g.economy.groups) if (a.manager != null) busy.add(a.manager);
   const free = c.employees.filter(
     (i) => !busy.has(i) && g.economy.profiles[i].executive == null,
@@ -90,7 +95,7 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
       ...u.ids.slice(
         u.inbound != null ||
           (u.task &&
-            !(u.task.role === 0 && u.task.done) &&
+            !(u.task.role === 0 && u.task.done && !keepResearch) &&
             !(u.task.role === 5 && finished(u.task)))
           ? 1
           : 0,
@@ -192,6 +197,9 @@ function routeVolume(c: Company, id: number) {
     : Math.max(orders, demand * 0.5);
   return Math.min(
     throughput(g.items[id], 60, 0),
+    g.items[id].mat || buyers.length
+      ? Infinity
+      : retailCapacity(8, g.items[id]),
     Math.ceil(potential / (sellers + 1)),
   );
 }
@@ -305,7 +313,7 @@ function expandDistribution(
     )
       continue;
     const volume = Math.min(
-      8,
+      resale ? 8 : retailCapacity(8, p),
       Math.floor(
         ready.reduce((s, r) => s + r.lines[id].stock, 0) / output.length,
       ),

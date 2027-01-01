@@ -81,13 +81,14 @@ export function plannedGuidance(
     capacity += n * p.price;
     cost += n * (p.cost ?? p.value ?? p.price);
   }
-  for (const [unit, slots] of plan.shops) {
+  for (const unit of plan.shops.keys()) {
+    const counts = plan.storeUnits.get(unit)!;
     const t = unit.task;
     if (t?.role !== 3) continue;
     for (const i of t.list) {
       const p = g.items[i];
       if (p.own) continue;
-      const qty = slots / t.list.length;
+      const qty = counts.get(i) ?? 0;
       capacity += (qty * p.price * t.rate) / 100;
       cost += qty * (p.value ?? p.cost ?? p.price);
     }
