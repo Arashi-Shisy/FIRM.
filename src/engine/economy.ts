@@ -62,6 +62,8 @@ export interface Economy {
     legacyCareer?: boolean;
     legacyNeutral?: import("./workSpecialization").LegacyNeutral;
     reviews?: import("./personnelReview").PersonnelReviews;
+    /** Sparse, factual achievements separate from employment/development career records. */
+    achievements?: string[];
     lastMeritRaise?: import("./salaryReview").MeritRaise;
     graduation?: number;
     executive?: number;
