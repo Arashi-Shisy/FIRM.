@@ -1,0 +1,24 @@
+name: B1 browser regression rerun
+on:
+  push:
+    branches: [nagi-product-profit-b1-browser-fix]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c208f410a7ba17a67e6b7b99ba843b85f2d4cf32
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 npm run test:browser:profit
+      - run: BUILT=1 npm run test:browser:launch
+      - run: BUILT=1 npm run test:browser:supply
