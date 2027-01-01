@@ -1,0 +1,22 @@
+name: Verify career B2 final tests and browser
+on:
+  push:
+    branches: [nagi/verify-career-b2-ui-25304c7]
+jobs:
+  unit-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 25304c7aeeae687c302ddc5661e54c07da717c21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+        env:
+          BUILT: "1"
