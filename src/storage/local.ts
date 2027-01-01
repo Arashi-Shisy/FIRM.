@@ -34,13 +34,32 @@ function complete(tx: IDBTransaction) {
     tx.onabort = () => reject(tx.error ?? Error("保存中断"));
   });
 }
+// Large JSON strings can exceed the IndexedDB per-value limit, especially if
+// serialized as UTF-16. Keep existing string records readable and store large
+// saves as gzip blobs. Compression happens before opening the transaction.
+const largeSaveChars = 32 * 1024 * 1024;
+async function encodeLocal(json: string): Promise<string | Blob> {
+  if (json.length < largeSaveChars) return json;
+  return new Response(
+    new Blob([json]).stream().pipeThrough(new CompressionStream("gzip")),
+  ).blob();
+}
+async function decodeLocal(value: unknown): Promise<string> {
+  if (typeof value === "string") return value;
+  if (value instanceof Blob)
+    return new Response(
+      value.stream().pipeThrough(new DecompressionStream("gzip")),
+    ).text();
+  throw Error("端末の保存データが見つかりません");
+}
 async function write(g: Game, json: string, legacy = false, meta?: Snapshot) {
+  const value = await encodeLocal(json);
   const db = await database();
   const tx = db.transaction(["slots", "states"], "readwrite");
   const { name, week, cash } = g;
   const id = meta?.id ?? g.id;
   function put() {
-    tx.objectStore("states").put(json, id);
+    tx.objectStore("states").put(value, id);
     tx.objectStore("slots").put(meta ?? { id, name, week, cash });
   }
   if (legacy) {
@@ -63,7 +82,7 @@ export async function read(id: string) {
   const tx = db.transaction("states");
   const req = tx.objectStore("states").get(id);
   await complete(tx);
-  return restore(JSON.parse(req.result));
+  return restore(JSON.parse(await decodeLocal(req.result)));
 }
 export async function list() {
   await tail;
@@ -81,7 +100,7 @@ export async function list() {
       const tx = db.transaction("states");
       const req = tx.objectStore("states").get(g.id);
       await complete(tx);
-      if (req.result === json && localStorage.getItem(key) === raw)
+      if ((await decodeLocal(req.result)) === json && localStorage.getItem(key) === raw)
         localStorage.removeItem(key);
     } catch {
       invalid++;

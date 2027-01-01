@@ -136,6 +136,7 @@ try {
   const late = await page.evaluate(async () => {
     const { run } = await import("/src/workers/simulation.ts");
     const { user, snapshot, persist } = await import("/src/storage/slots.ts");
+    const { read, list } = await import("/src/storage/local.ts");
     const owner = (await user()).id;
     const state = await (await fetch("/long-world.json")).json();
     const start = performance.now();
@@ -146,15 +147,28 @@ try {
       snapshot(next.state, owner),
       next.json,
     );
+    const savedAt = performance.now();
+    // A cloud success alone is not enough: the real local backup must exist
+    // and restore a five-year world, without depending on the network.
+    if (result.status !== "同期済み") throw Error(result.status);
+    const stored = (await list()).slots.find(s => s.id === result.saved.id);
+    if (!stored || stored.pending || stored.week !== next.state.week)
+      throw Error("長期セーブの確定端末バックアップなし");
+    const restored = await read(result.saved.id);
+    if (restored.id !== next.state.id || restored.week !== next.state.week ||
+        restored.cash !== next.state.cash ||
+        restored.economy.firms.length !== next.state.economy.firms.length)
+      throw Error("長期セーブの端末復元不一致");
     return {
       workerWithLoad: Math.round(shown - start),
-      save: Math.round(performance.now() - shown),
+      save: Math.round(savedAt - shown),
+      localRestore: Math.round(performance.now() - savedAt),
       status: result.status,
     };
   });
   console.log({ ...late, bytes: uploads.at(-1) });
   assert.equal(uploads.length, 15);
-  assert.match(late.status, /同期済み/);
+  assert.equal(late.status, "同期済み");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
