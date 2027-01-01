@@ -1,0 +1,54 @@
+name: E baseline replay diagnostic
+on: push
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e4103d8913e532b4870ac743c2eeaa9bf5e12c0f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+          path: baseline-copy
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import {world as bw,advance as ba,restore as br} from './baseline-copy/src/engine/index.ts';
+          import {encode as be,decode as bd} from './baseline-copy/src/storage/cloud.ts';
+          import {world as cw,advance as ca,restore as cr} from './src/engine/index.ts';
+          import {encode as ce,decode as cd} from './src/storage/cloud.ts';
+          const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+          const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+          function compare(a,b){
+           const rows=[], totals={},keyOrder=[];
+           let count=0, order=0;
+           function record(path,x,y,kind){
+             count++;const top=path.slice(0,3).join('.');totals[top]=(totals[top]??0)+1;
+             if(rows.length<35)rows.push({path:path.join('.'),a:typeof x==='object'?JSON.stringify(x)?.slice(0,250):x,b:typeof y==='object'?JSON.stringify(y)?.slice(0,250):y,kind});
+           }
+           function visit(x,y,path=[]){
+            if(Object.is(x,y))return;
+            if(x==null||y==null||typeof x!=='object'||typeof y!=='object'||Array.isArray(x)!==Array.isArray(y)){record(path,x,y,'value');return;}
+            const kx=Object.keys(x),ky=Object.keys(y),keys=new Set([...kx,...ky]);
+            if(kx.length===ky.length&&kx.every(k=>own(y,k))&&kx.some((k,i)=>k!==ky[i])){order++;if(keyOrder.length<20)keyOrder.push(path.join('.'));}
+            for(const k of keys){if(!own(x,k)||!own(y,k))record([...path,k],x[k],y[k],'missing');else visit(x[k],y[k],[...path,k]);}
+           }
+           visit(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)));
+           return {count,order,totals,rows,keyOrder};
+          }
+          for(const [label,w,advance,restore,encode,decode] of [['baseline',bw,ba,br,be,bd],['candidate',cw,ca,cr,ce,cd]]){
+           const x=w('最終経済一致',42,'e-final-parity',{companies:500});for(let t=0;t<13;t++)advance(x);
+           const encoded=await encode(x), loaded=await decode({state:encoded,revision:1}), normal=restore({...x,rev:1});
+           console.log(JSON.stringify({label,phase:'after_restore',hashes:[hash(loaded),hash(normal)],diff:compare(loaded,normal),alias:[loaded.book===loaded.economy.firms[loaded.controlledId]?.book,normal.book===normal.economy.firms[normal.controlledId]?.book]}));
+           advance(loaded);advance(normal);
+           console.log(JSON.stringify({label,phase:'after_next',hashes:[hash(loaded),hash(normal)],diff:compare(loaded,normal),market:[hash(loaded.economy.markets),hash(normal.economy.markets)],stock:[hash(loaded.economy.exchange),hash(normal.economy.exchange)],book:[hash(loaded.economy.firms.map(f=>f.book.balance)),hash(normal.economy.firms.map(f=>f.book.balance))],rng:[loaded.seed,normal.seed],person:[hash(loaded.economy.profiles),hash(normal.economy.profiles)]}));
+          }
+          
+          JS
