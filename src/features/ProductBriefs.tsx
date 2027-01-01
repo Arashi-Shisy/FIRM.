@@ -1,3 +1,5 @@
+import { Hint } from "./Guide";
+import { briefAdvice } from "./productProfitAdvice";
 import { useMemo, useState } from "react";
 import { Table } from "../components/ui";
 import { useView } from "../components/navigation";
@@ -104,6 +106,7 @@ export function ProductBriefs({ g, owner }: { g: Game; owner: string }) {
   const valid = validBriefFor(g, p);
   return (
     <div className="planInvestments">
+      <Hint text={briefAdvice(g, p, result)} />
       <div className="planTop">
         <div className="planInline">
           <b>独立商品企画書・本編未反映</b>

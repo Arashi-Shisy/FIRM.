@@ -1,3 +1,4 @@
+import { profitMaturity } from "./npcProductProfit";
 import {
   applicantProductFit,
   employeeRoleFit,
@@ -680,6 +681,7 @@ export function decide(
   quarterly(c, rule.reserve, record);
   const active = [...c.output].filter(([, sku]) => g.items[sku].own);
   const weak = active.find(([id, sku]) => {
+    if (profitMaturity(g.items[sku], week) === "先行投資") return false;
     if ((m.targets?.[id]?.losses ?? 0) < 2) return false;
     if (
       indexFor(g).contracts[c.id].some(
@@ -840,6 +842,22 @@ export function decide(
     return;
   }
   if (!research || profit <= 0) return;
+  // Prefer improvement of a product whose partial profitability has started
+  // to deteriorate, but only with observed unsold stock and a performance gap.
+  // Material, capacity and funding bottlenecks are handled by existing planning.
+  const improvementPriority = (id: number, sku: number) => {
+    const rows = (m.observations ?? []).flatMap((r) =>
+      r.lines[id] ? [r.lines[id]] : [],
+    );
+    return Number(
+      (m.targets?.[id]?.losses ?? 0) === 1 &&
+        rows.length >= 8 &&
+        rows.filter(
+          (r) => r.stock > r.sold && r.gross > 0 && !r.material && !r.funds,
+        ).length >= 4 &&
+        g.items[sku].q < (g.economy.markets[id]?.tech ?? 0),
+    );
+  };
   const targetSku = active
     .filter(
       ([id, sku]) =>
@@ -851,7 +869,11 @@ export function decide(
           members,
         ).q > g.items[sku].q,
     )
-    .sort(([, a], [, b]) => g.items[a].q - g.items[b].q)[0];
+    .sort(
+      ([ai, a], [bi, b]) =>
+        improvementPriority(bi, b) - improvementPriority(ai, a) ||
+        g.items[a].q - g.items[b].q,
+    )[0];
   if (targetSku) {
     const [id, item] = targetSku;
     if (

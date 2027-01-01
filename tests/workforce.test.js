@@ -393,3 +393,20 @@ test("大規模な生産ラインは採算と実能力に応じた複数の増�
     a.m.targets[a.id].volume,
   );
 });
+
+test("発売初期の赤字から既存縮小へ移るまでの猶予は13週、短期損失だけで縮小しない", () => {
+  for (const [launched, expected] of [
+    [14, 0],
+    [13, 1],
+  ]) {
+    const { s, m, sku, id, review } = setup("factory", {
+      gross: 0,
+      revenue: 0,
+      sold: 0,
+      stock: 0,
+    });
+    s.items[sku].launched = launched;
+    review();
+    assert.equal(m.targets[id]?.losses, expected);
+  }
+});

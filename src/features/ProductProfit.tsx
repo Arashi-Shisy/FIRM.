@@ -1,3 +1,5 @@
+import { Hint, AdviceBody } from "./Guide";
+import { profitAdvice } from "./productProfitAdvice";
 import { useState } from "react";
 import { Periods } from "../components/Periods";
 import { Directory } from "../components/Directory";
@@ -224,6 +226,9 @@ export function ProductProfitDetail({ id }: { id: number }) {
         longLabel="累計"
       />
       <PeriodStatus period={period} result={result} />
+      <article>
+        <AdviceBody text={profitAdvice(g, row.key)} />
+      </article>
       <ProfitBreakdown row={row} result={result} />
     </>
   );
@@ -269,6 +274,7 @@ export function ProductProfitPortfolio({
       />
       <PeriodStatus period={period} result={result} />
       <Reconciliation result={result} />
+      <Hint text={profitAdvice(g)} />
       <div className="tabs">
         <button
           type="button"
@@ -344,6 +350,9 @@ export function ProductProfitPortfolio({
             </button>
           )}
           <PeriodStatus period={period} result={result} />
+          <article>
+            <AdviceBody text={profitAdvice(g, selected.key)} />
+          </article>
           <ProfitBreakdown row={selected} result={result} />
         </Modal>
       )}

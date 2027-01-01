@@ -61,6 +61,7 @@ try {
   assert.match(await room.innerText(), /標準.*80%/s);
   assert.match(await room.innerText(), /楽観.*100%/s);
   assert.match(await room.innerText(), /損益分岐点/);
+  assert.match(await p.locator(".guide .adviceDecision").first().innerText(), /しましょう/);
   assert.match(await room.innerText(), /在庫拘束額/);
   assert.ok(
     await p.getByRole("button", { name: "次週へ", exact: true }).isDisabled(),

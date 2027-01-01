@@ -1,3 +1,4 @@
+import { observedProductProfit, profitMaturity } from "./npcProductProfit";
 import { employeeRoleFit } from "./personnelKnowledge";
 import { unitCategories } from "./workSpecialization";
 import { retailCapacity } from "./retailCoefficients";
@@ -444,11 +445,26 @@ export function quarterly(
     const contracts = lookup.contracts[c.id].filter((d) => d.item === id);
     const internal =
       x.mat &&
-      g.units.some(
-        (u) =>
-          u.task?.role === 1 &&
-          materials(g.items[u.task.item]).some((p) => p.id === id),
-      );
+      sum.need > 0 &&
+      g.units.some((u) => {
+        if (
+          u.task?.role !== 1 ||
+          !materials(g.items[u.task.item]).some((p) => p.id === id)
+        )
+          return false;
+        const downstream = g.items[u.task.item];
+        const category = downstream.own
+          ? lookup.categories.get(downstream.category!)
+          : u.task.item;
+        return (
+          category != null &&
+          rows.some(
+            (r) =>
+              (r.lines[category]?.planned ?? 0) > 0 ||
+              (r.lines[category]?.made ?? 0) > 0,
+          )
+        );
+      });
     const avg = sum.sold / n,
       margin = sum.gross / Math.max(1, sum.sold);
     const due = contracts.reduce(
@@ -626,11 +642,13 @@ export function quarterly(
         continue;
       }
     }
-    const weak =
-      !internal &&
-      !contracts.length &&
-      sum.gross < costs * n &&
-      weeks.filter((w) => w.gross < costs).length >= 7;
+    const profitability = observedProductProfit(
+      weeks,
+      costs,
+      internal || !!contracts.length,
+      profitMaturity(x, g.week) === "先行投資",
+    );
+    const weak = profitability.weak;
     if (weak) {
       target.losses = (m.targets?.[id]?.losses ?? 0) + 1;
       target.action = "縮小";
@@ -670,7 +688,10 @@ export function quarterly(
       if (redundant) {
         redundant.task = null;
         delete redundant.inbound;
-        record(x.name + "を縮小。粗利が担当者給与を下回り余剰ユニットを解除");
+        record(
+          x.name +
+            "を縮小。担当給与控除後粗利（部分採算）の不足が続き余剰ユニットを解除",
+        );
       }
       if (
         x.mat &&

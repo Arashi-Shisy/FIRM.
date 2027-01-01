@@ -125,6 +125,7 @@ try {
   await button(p, "NAGI 採算テスト").click();
   let d = p.locator("dialog[open]");
   assert.match(await d.innerText(), /実数量・販売経路/);
+  assert.match(await d.locator(".adviceDecision").first().innerText(), /保留/);
   assert.match(await d.innerText(), /3 個/);
   assert.match(await d.innerText(), /原材料・部品としての払出簿価/);
   await button(d, "品目詳細へ").click();

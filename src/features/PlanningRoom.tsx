@@ -136,13 +136,7 @@ export function PlanningRoom({ owner = "" }: { owner?: string }) {
         : "計画を比較して、無理のない編成を選びましょう。\nここでの変更は実際の経営に反映されません。";
   return (
     <div className="planningRoom">
-      <Hint
-        text={
-          tab === 4
-            ? "商品企画書は独立した机上試算です。市場情報と仮定を比較してから実際の経営を判断しましょう。"
-            : advice
-        }
-      />
+      {tab !== 4 && <Hint text={advice} />}
       {tab !== 4 && (
         <div className="planTop">
           <div className="planInline">
