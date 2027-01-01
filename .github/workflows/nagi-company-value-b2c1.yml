@@ -1,0 +1,47 @@
+name: Nagi company valuation B2 C1 verification
+on:
+  push:
+    branches: [nagi-company-value-b2c1]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f82dc7b7d7a98f16d10141093ad72d38dbe6563e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test tests/company-comparables.test.js tests/company-financials.test.js tests/company-segments.test.js tests/sector-index.test.js tests/stock-index.test.js tests/guidance.test.js
+      - run: npm run build
+      - run: npm test
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f82dc7b7d7a98f16d10141093ad72d38dbe6563e
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f4824e001ecec47d35cb32710aab370b7e14d23
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import {world as baseline,advance as nextBase} from './baseline/src/engine/index.ts';
+          import {world as candidate,advance as nextCandidate} from './src/engine/index.ts';
+          import {createHash} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const hash=g=>createHash('sha256').update(JSON.stringify(g)).digest('hex');
+          for(const companies of [20,500]){const a=baseline('経済一致',42,'b2c1-parity',{companies}),b=candidate('経済一致',42,'b2c1-parity',{companies});for(let t=0;t<=13;t++){if([0,1,13].includes(t)){const A=hash(a),B=hash(b);console.log(JSON.stringify({companies,t,A,B}));assert.equal(B,A);}if(t<13){nextBase(a);nextCandidate(b);}}}
+          JS
