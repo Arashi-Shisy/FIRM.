@@ -20,3 +20,5 @@
 - [初期流通品揃え・販路配分の検証](DISTRIBUTION_OPENING.md)
 
 - [製品ライフサイクル・NPC発売判断の統合検証](product-lifecycle-d.md)
+
+- [生産品質の能力スケール修正と契約検証の分離](production-quality.md)
