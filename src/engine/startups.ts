@@ -1,4 +1,4 @@
-import { remapSelection } from "./productSelection";
+import { remapSelection, remapStoreSelections } from "./productSelection";
 import { lines } from "./portfolio";
 import { openBook } from "./accounting";
 import { candidates, choosePlan } from "./entryPlan";
@@ -152,8 +152,21 @@ export function shiftHome(g: Game, count: number) {
         },
       );
   };
-  for (const u of g.units)
+  const updateStore = (t?: import("./types").Task | null) => {
+    if (t?.role === 3 && t.selections)
+      t.selections = remapStoreSelections(
+        t.selections,
+        (id) => (id === home ? next : id),
+        (ref) => {
+          if (ref.company === home) ref.company = next;
+        },
+      );
+  };
+  for (const u of g.units) {
+    updateStore(u.task);
+    updateStore(u.vacancy);
     for (const t of [...lines(u.task), ...lines(u.vacancy)]) updateSelection(t);
+  }
   for (const d of e.contracts) {
     updateSelection(d);
     if (d.buyer === home) d.buyer = next;
@@ -201,6 +214,8 @@ export function shiftHome(g: Game, count: number) {
     const b = f.business!;
     if (b.absorbed?.by === home) b.absorbed.by = next;
     for (const u of b.units) {
+      updateStore(u.task);
+      updateStore(u.vacancy);
       for (const t of [...lines(u.task), ...lines(u.vacancy)]) {
         updateSelection(t);
         if (t.company === home) t.company = next;

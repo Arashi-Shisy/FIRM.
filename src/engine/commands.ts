@@ -1,4 +1,4 @@
-import { validateSelection } from "./productTrade";
+import { validateSelection, selectionKey } from "./productTrade";
 import {
   invalidateProposals,
   delegationCommand,
@@ -151,7 +151,30 @@ export function assign(g: Game, u: Unit, t: Task) {
     throw Error("生産目標・目標在庫は0〜999個です");
   if (t.role === 1 && !g.items[t.item].mat && !g.items[t.item].own)
     throw Error("自社製品を指定してください");
-  if (t.role === 3 && !t.list.length) throw Error("商品を選択してください");
+  if (t.role === 3) {
+    if (!t.list.length) throw Error("商品を選択してください");
+    if (t.selections != null) {
+      if (typeof t.selections !== "object" || Array.isArray(t.selections))
+        throw Error("店舗の品揃えを確認してください");
+      for (const [key, filters] of Object.entries(t.selections)) {
+        const item = Number(key);
+        if (
+          !t.list.includes(item) ||
+          g.items[item]?.own ||
+          g.items[item]?.mat ||
+          !Array.isArray(filters) ||
+          !filters.length ||
+          filters.some(
+            (s) => !s || (s.kind !== "maker" && s.kind !== "product"),
+          )
+        )
+          throw Error("店舗の品揃えを確認してください");
+        for (const s of filters) validateSelection(g, item, s);
+        if (new Set(filters.map(selectionKey)).size !== filters.length)
+          throw Error("同じ製品・製造元は一度だけ指定してください");
+      }
+    }
+  }
   delete u.trades;
   delete u.vacancy;
   if (t.role === 4 && t.campaign) {
@@ -166,7 +189,15 @@ export function assign(g: Game, u: Unit, t: Task) {
           ...(t.backups ? { backups: t.backups.slice() } : {}),
           ...(t.selection ? { selection: structuredClone(t.selection) } : {}),
         }
-      : { ...t };
+      : t.role === 3
+        ? {
+            ...t,
+            list: [...t.list],
+            ...(t.selections
+              ? { selections: structuredClone(t.selections) }
+              : {}),
+          }
+        : { ...t };
   u.status = "次週から稼働";
 }
 type LocalCommand =

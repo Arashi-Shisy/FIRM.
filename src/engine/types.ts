@@ -63,7 +63,13 @@ export type Task = { label: string; item?: number } & (
       margin?: number;
       credit?: boolean;
     }
-  | { role: 3; name: string; list: number[]; rate: number }
+  | {
+      role: 3;
+      name: string;
+      list: number[];
+      rate: number;
+      selections?: import("./productSelection").StoreSelections;
+    }
   | { role: 4; campaign?: import("./recruitment").Campaign }
   | (import("./publicity").Campaign &
       (

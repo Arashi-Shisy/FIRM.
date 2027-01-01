@@ -345,8 +345,27 @@ try {
       await p.fill("[name=contractCount]", "2");
       assert.match(await p.innerText("dialog"), /スポット目標 1個/);
     }
-    if (text === "店舗") await p.fill("[name=name]", "東京店");
-    else if (
+    if (text === "店舗") {
+      await p.fill("[name=name]", "東京店");
+      const goods = p.getByRole("group", { name: "取扱商品", exact: true });
+      await goods.getByLabel("取扱商品を検索").fill("スマートフォン");
+      await goods.locator('input[type="checkbox"][value="5"]').check();
+      await p.getByText("製品別の品揃え（任意）", { exact: true }).click();
+      await p.getByText("スマートフォン：品目全体", { exact: true }).click();
+      const assortment = p.getByRole("group", {
+        name: "スマートフォンの品揃え",
+        exact: true,
+      });
+      await assortment
+        .locator('input[type="checkbox"][value^="p:"]')
+        .first()
+        .check();
+      await assortment
+        .locator('input[type="checkbox"][value^="m:"]')
+        .first()
+        .check();
+      await p.getByText("スマートフォン：2件指定", { exact: true }).waitFor();
+    } else if (
       text !== "企業広告" &&
       (await p.inputValue("[name=item]")) !== "150"
     )

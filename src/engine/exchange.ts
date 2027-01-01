@@ -1,6 +1,8 @@
 import {
   chooseSellerItem,
   selectedStock,
+  eligibleStoreStock,
+  reserveStoreStock,
   type ProductSelection,
 } from "./productTrade";
 import { specificSelection } from "./productSelection";
@@ -14,6 +16,7 @@ import {
   sliceQuality,
   sliceRange,
   shelfOffers,
+  type StockSlice,
 } from "./inventoryLots";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
@@ -139,7 +142,16 @@ export function upgradeCatalog(g: Game) {
     for (const { task } of g.units)
       if (task) {
         if (task.item != null) task.item = shift(task.item);
-        if (task.role === 3) task.list = task.list.map(shift);
+        if (task.role === 3) {
+          task.list = task.list.map(shift);
+          if (task.selections)
+            task.selections = Object.fromEntries(
+              Object.entries(task.selections).map(([i, s]) => [
+                shift(Number(i)),
+                s,
+              ]),
+            );
+        }
       }
     if (!e) return;
     for (const t of e.trades) t.item = shift(t.item);
@@ -726,6 +738,27 @@ export function clearMarkets(
     }
     if (a.book?.failed != null) continue;
     const remaining = a.items.map((x) => x.qty ?? 0);
+    // Keep the exact legacy path until a store explicitly specifies origins.
+    const selective = a.units.some(
+      (u) =>
+        u.ids.length &&
+        u.task?.role === 3 &&
+        u.task.list.some(
+          (i) => u.task?.role === 3 && u.task.selections?.[i]?.length,
+        ),
+    );
+    const pool = new Map<number, StockSlice[]>();
+    const stockPool = (i: number) => {
+      let stock = pool.get(i);
+      if (!stock) {
+        stock = stockSlices(
+          a.items[i],
+          a.items[i].own ? { company: c.id, sku: i } : undefined,
+        );
+        pool.set(i, stock);
+      }
+      return stock;
+    };
     for (const x of a.items)
       if (x.category && x.launched === week)
         launchCount.set(x.category, (launchCount.get(x.category) ?? 0) + 1);
@@ -742,13 +775,24 @@ export function clearMarkets(
         continue;
       }
       const items = [...new Set(t.list)].filter((i) => saleable(a.items[i]));
+      const eligible = selective
+        ? new Map(
+            items.map((i) => [
+              i,
+              eligibleStoreStock(stockPool(i), t.selections?.[i]).reduce(
+                (n, s) => n + s.qty,
+                0,
+              ),
+            ]),
+          )
+        : undefined;
       const quota = new Map<number, number>();
       let slots = cap;
       while (slots) {
         const before = slots;
         for (const i of items) {
           const used = quota.get(i) ?? 0;
-          if (used >= remaining[i]) continue;
+          if (used >= (eligible?.get(i) ?? remaining[i])) continue;
           quota.set(i, used + 1);
           if (!--slots) break;
         }
@@ -763,7 +807,11 @@ export function clearMarkets(
         remaining[item] -= n;
         const ownRef = x.own ? { company: c.id, sku: item } : undefined;
         const available = stockSlices(x, ownRef);
-        const parts = sliceRange(available, n, offset);
+        const parts = selective
+          ? reserveStoreStock(stockPool(item), n, t.selections?.[item])
+          : sliceRange(available, n, offset);
+        // An explicitly selected store never advertises a different SKU at zero supply.
+        if (!parts.length && t.selections?.[item]?.length) continue;
         if (!parts.length)
           parts.push(
             available[0]

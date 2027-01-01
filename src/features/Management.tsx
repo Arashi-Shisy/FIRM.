@@ -472,6 +472,12 @@ function Assignment({
   );
   const store = current?.role === 3 ? current : undefined;
   const [storeRate, setStoreRate] = useState(String(store?.rate ?? 130));
+  const [storeItems, setStoreItems] = useState<number[]>(
+    store?.list ?? (step ? [step.target] : []),
+  );
+  const [storeSelections, setStoreSelections] = useState<
+    Record<number, ProductSelection[]>
+  >(store?.selections ?? {});
   const ad = current?.role === 5 ? current : undefined;
   const dev = current?.role === 0 ? current : undefined;
   const predecessor = dev?.predecessor ?? step?.predecessor;
@@ -671,12 +677,22 @@ function Assignment({
       case 3: {
         const list = ids(f);
         if (!list.some(matches)) throw Error("対象商品を選択してください");
+        const selections = Object.fromEntries(
+          list
+            .filter((i) => !items[i].own && storeSelections[i]?.length)
+            .map((i) => [i, storeSelections[i]]),
+        );
         return {
           role,
           name,
           list,
+          ...(Object.keys(selections).length ? { selections } : {}),
           rate: Number(f.get("rate")),
-          label: name + " / " + list.map((i) => items[i].name).join("・"),
+          label:
+            name +
+            " / " +
+            list.map((i) => items[i].name).join("・") +
+            (Object.keys(selections).length ? "（製品指定あり）" : ""),
         };
       }
       case 4:
@@ -1383,7 +1399,8 @@ function Assignment({
             ownLabel="自社製品のみ"
             groupBy={(r) => field(r.p)}
             multiple
-            initial={store?.list ?? (step ? [step.target] : [])}
+            selected={storeItems}
+            onChange={(ids) => setStoreItems(ids.map(Number))}
             columns={[
               { label: "商品", left: true, value: (r) => r.p.name },
               { label: "在庫(個)", value: (r) => r.p.qty || 0 },
@@ -1398,6 +1415,29 @@ function Assignment({
               { label: "平均原価(万円/個)", value: (r) => r.p.cost },
             ]}
           />
+          {storeItems.some(
+            (i) => items[i] && !items[i].own && !items[i].mat,
+          ) && (
+            <details>
+              <summary>製品別の品揃え（任意）</summary>
+              <p>
+                指定なしは品目全体。製造元・製品を複数選べます。指定した実在庫のみ販売します。調達の指定も合わせてください。
+              </p>
+              {storeItems
+                .filter((i) => items[i] && !items[i].own && !items[i].mat)
+                .map((i) => (
+                  <StoreAssortment
+                    key={i}
+                    g={g}
+                    item={i}
+                    selected={storeSelections[i] ?? []}
+                    onChange={(filters) =>
+                      setStoreSelections((prev) => ({ ...prev, [i]: filters }))
+                    }
+                  />
+                ))}
+            </details>
+          )}
         </>
       )}
 
@@ -1505,5 +1545,72 @@ function BankAmount({ loan, max }: { loan: boolean; max: number }) {
       <Hint text={bankTip(g, loan ? amount : -amount)} />
       <Field label={"金額（万円） 上限 " + max} name="amount" max={max} />
     </div>
+  );
+}
+
+function StoreAssortment({
+  g,
+  item,
+  selected,
+  onChange,
+}: {
+  g: import("../engine/types").Game;
+  item: number;
+  selected: ProductSelection[];
+  onChange: (v: ProductSelection[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const choices = open
+    ? [
+        ...new Map(
+          [
+            ...selectableProducts(g, item, true),
+            ...selectableProducts(g, item, false),
+            ...selected.map((selection) => ({
+              key: selectionKey(selection),
+              selection,
+              label: selectionLabel(g, selection),
+            })),
+          ].map((r) => [r.key, r]),
+        ).values(),
+      ]
+    : [];
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {g.items[item].name}：
+        {selected.length ? selected.length + "件指定" : "品目全体"}
+      </summary>
+      {open && (
+        <>
+          <button type="button" onClick={() => onChange([])}>
+            指定なし（品目全体）
+          </button>
+          <ChoiceTable
+            rows={choices}
+            keyOf={(r) => r.key}
+            search={(r) => r.label}
+            label={g.items[item].name + "の品揃え"}
+            multiple
+            selected={selected.map(selectionKey)}
+            onChange={(keys) =>
+              onChange(
+                choices
+                  .filter((r) => keys.includes(r.key))
+                  .map((r) => r.selection),
+              )
+            }
+            columns={[
+              { label: "指定対象", left: true, value: (r) => r.label },
+              {
+                label: "種類",
+                value: (r) =>
+                  r.selection.kind === "maker" ? "製造元" : "製品",
+              },
+            ]}
+          />
+        </>
+      )}
+    </details>
   );
 }

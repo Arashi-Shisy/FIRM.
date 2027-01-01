@@ -1,4 +1,4 @@
-import { remapSelection } from "./productSelection";
+import { remapSelection, remapStoreSelections } from "./productSelection";
 import { A, openBook, post, carrying, withdraw } from "./accounting";
 import { firmState } from "./business";
 import {
@@ -120,8 +120,13 @@ function organization(
 function mapTask(t: Task, map: (i: number) => number) {
   if (isTrade(t)) {
     for (const line of lines(t)) line.item = map(line.item);
-  } else if (t.role === 3) t.list = t.list.map(map);
-  else if (t.item != null) t.item = map(t.item);
+  } else if (t.role === 3) {
+    t.list = t.list.map(map);
+    if (t.selections)
+      t.selections = Object.fromEntries(
+        Object.entries(t.selections).map(([i, s]) => [map(Number(i)), s]),
+      );
+  } else if (t.item != null) t.item = map(t.item);
   if (t.role === 0 && t.predecessor != null) t.predecessor = map(t.predecessor);
 }
 function rebuild(g: Game, id: number, items: Item[]) {
@@ -414,6 +419,15 @@ export function reorganize(
     g.units,
   ].entries()) {
     if (absorb && id === src) continue;
+    for (const u of units) {
+      for (const t of [u.task, u.vacancy])
+        if (t?.role === 3 && t.selections)
+          t.selections = remapStoreSelections(
+            t.selections,
+            (id) => (absorb && id === src ? dst : id),
+            remap,
+          );
+    }
     for (const u of units)
       for (const l of [...lines(u.task), ...lines(u.vacancy)]) {
         updateSelection(l);

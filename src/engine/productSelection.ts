@@ -64,3 +64,20 @@ export function remapSelection(
   ref(next);
   return { kind: "product", ref: next };
 }
+
+/** Optional OR filters for each local store inventory key. Empty means category-wide. */
+export type StoreSelections = Record<number, ProductSelection[]>;
+
+export function remapStoreSelections(
+  selections: StoreSelections | undefined,
+  company: (id: number) => number,
+  ref: (r: Ref) => void,
+): StoreSelections | undefined {
+  if (!selections) return;
+  return Object.fromEntries(
+    Object.entries(selections).map(([item, filters]) => [
+      item,
+      filters.map((s) => remapSelection(s, company, ref)!),
+    ]),
+  );
+}

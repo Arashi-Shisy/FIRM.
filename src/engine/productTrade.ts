@@ -263,3 +263,32 @@ export function selectableProducts(
         a.label.localeCompare(b.label, "ja"),
     );
 }
+
+/** Store reservations share the real inventory across stores, not just each
+ * store's category count. A maker and a specific SKU are a union, not two lots. */
+export function eligibleStoreStock(
+  pool: readonly StockSlice[],
+  filters?: readonly ProductSelection[],
+) {
+  return pool.filter(
+    (s) =>
+      s.qty > 0 &&
+      (!filters?.length || filters.some((f) => matchesProduct(s, f))),
+  );
+}
+
+export function reserveStoreStock(
+  pool: StockSlice[],
+  count: number,
+  filters?: readonly ProductSelection[],
+) {
+  const parts: StockSlice[] = [];
+  for (const s of eligibleStoreStock(pool, filters)) {
+    if (count <= 0) break;
+    const qty = Math.min(count, s.qty);
+    parts.push({ ...s, qty });
+    s.qty -= qty; // transient reservation, never the original lot
+    count -= qty;
+  }
+  return parts;
+}
