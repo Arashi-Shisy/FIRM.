@@ -1,6 +1,9 @@
 import type { Game, Task, Unit } from "./types";
 import { isTrade } from "./types";
 import { lines } from "./portfolio";
+import { keyFor } from "./facilities";
+import { facilityDepreciation } from "./accounting";
+import type { Plan } from "./planning";
 import {
   type ProductProfitBook, type ProfitEntries, type ProfitTarget,
   newProductProfitBook, itemTarget, projectTarget, recordProfit,
@@ -107,6 +110,54 @@ export function recordProductAdvertisement(g: Game, sku: number, actual: number)
 export function recordProfitMaintenance(g: Game, actual: number) {
   const c = captures.get(g); if (c) c.maintenance += actual;
 }
+// Use actual lots and the existing plan's assigned capacity before production
+// runs. The lot fixed costs persist when sold quantity is zero. Unreserved
+// capacity stays in common, including a completely unused facility.
+export function allocateProfitFacilities(g: Game, plan: Plan) {
+  const c = captures.get(g); if (!c) return;
+  type Weight = { target: ProfitTarget; weight: number };
+  const weights = (u: Unit, capacity: number, vacancy = false): Weight[] => {
+    const t = u.task ?? (vacancy ? u.vacancy : undefined);
+    if (t?.role === 1 && g.items[t.item]) return [{ target: itemTarget(t.item), weight: capacity }];
+    if (t?.role !== 3) return [];
+    const items = [...new Set(t.list)].filter(i => !!g.items[i]);
+    return items.map(i => ({ target: itemTarget(i), weight: capacity / items.length }));
+  };
+  const split = (fee: number, depreciation: number, capacity: number, rows: Weight[]) => {
+    const assigned = rows.reduce((sum,r)=>sum+r.weight,0);
+    const idle = Math.max(0,capacity-assigned);
+    allocateProfitField(c.entries,"maintenance",fee,rows,idle);
+    allocateProfitField(c.entries,"depreciation",depreciation,rows,idle);
+  };
+  const lots = g.book?.equipment ?? [];
+  const taken = new Set<number>();
+  for (const [u,indices] of plan.facilities.assigned) for (const index of indices) {
+    if (taken.has(index)) continue;
+    const lot=lots[index], s=lot?.[2];
+    if (!s) continue;
+    taken.add(index);
+    split(s.fee,facilityDepreciation(lot),s.capacity,weights(u,s.capacity,true));
+  }
+  const pools = new Map<string,{capacity:number;fee:number;depreciation:number}>();
+  for (const [i,lot] of lots.entries()) {
+    const s=lot[2];
+    if (!s || taken.has(i)) continue; // legacy/untyped depreciation remains common
+    const pool=pools.get(s.key)??{capacity:0,fee:0,depreciation:0};
+    pool.capacity+=s.capacity;pool.fee+=s.fee;pool.depreciation+=facilityDepreciation(lot);
+    pools.set(s.key,pool);
+  }
+  const by = new Map<string,Weight[]>();
+  for (const u of g.units) {
+    if(plan.facilities.assigned.has(u))continue;
+    const key=keyFor(g,u.task);
+    if(!key||!pools.has(key))continue;
+    const granted=plan.points.get(u)??plan.shops.get(u)??0;
+    if(!granted)continue;
+    const rows=by.get(key)??[];rows.push(...weights(u,granted));by.set(key,rows);
+  }
+  for (const [key,p] of pools) split(p.fee,p.depreciation,p.capacity,by.get(key)??[]);
+}
+
 export function finishProfitProject(g: Game, t: DevelopmentTask, sku: number) {
   const c = captures.get(g); if (!c) return;
   const p = project(g,t,c);

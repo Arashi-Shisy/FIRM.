@@ -1,5 +1,5 @@
 import { recordProductionMetric } from "./careerMetrics";
-import { beginProductProfitWeek, recordProfitMaintenance, finishProductProfitWeek } from "./productProfitCapture";
+import { beginProductProfitWeek, recordProfitMaintenance, finishProductProfitWeek, allocateProfitFacilities } from "./productProfitCapture";
 import {
   recordReviewExecution,
   recordReviewTrade,
@@ -1220,6 +1220,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       playerPost(a, A.Admin, A.Cash, schedule.maintenance);
       recordProfitMaintenance(a, schedule.maintenance);
     }
+    allocateProfitFacilities(a, schedule);
     for (const x of a.items)
       if (a === g || x.own || x.qty || x.weekly)
         x.weekly = { sold: 0, revenue: 0 };

@@ -44,9 +44,12 @@ export function recordProfit(
 export function allocateProfitCost(
   amount: number,
   weights: readonly { target: ProfitTarget; weight: number }[],
+  commonWeight = 0,
 ): { entries: Partial<Record<ProfitTarget, number>>; common: number } {
   integer(amount);
-  const by = new Map<ProfitTarget, number>();
+  if (!Number.isFinite(commonWeight) || commonWeight < 0) throw Error("共通費の配賦基準が不正です");
+  const by = new Map<ProfitTarget | "common", number>();
+  if (commonWeight) by.set("common", commonWeight);
   for (const { target, weight } of weights) {
     if (!Number.isFinite(weight) || weight < 0) throw Error("配賦基準が不正です");
     if (weight) by.set(target, (by.get(target) ?? 0) + weight);
@@ -65,17 +68,20 @@ export function allocateProfitCost(
   let remaining = abs - pieces.reduce((sum, p) => sum + p.share, 0);
   if (remaining < 0 || remaining > pieces.length)
     throw Error("配賦端数を安全に処理できません");
+  let common = 0;
   for (const p of pieces) {
-    const v = sign * (p.share + (remaining-- > 0 ? 1 : 0));
-    if (v) entries[p.target] = v;
+    const v = sign * (p.share + (remaining > 0 ? 1 : 0));
+    if (remaining > 0) remaining--;
+    if (p.target === "common") common = v;
+    else if (v) entries[p.target] = v;
   }
-  return { entries, common: 0 };
+  return { entries, common };
 }
 export function allocateProfitField(
   entries: ProfitEntries, field: ProfitField, amount: number,
-  weights: readonly { target: ProfitTarget; weight: number }[],
+  weights: readonly { target: ProfitTarget; weight: number }[], commonWeight = 0,
 ) {
-  const result = allocateProfitCost(amount, weights);
+  const result = allocateProfitCost(amount, weights, commonWeight);
   for (const [target, value] of Object.entries(result.entries))
     recordProfit(entries, target as ProfitTarget, { [field]: value });
   return result.common;

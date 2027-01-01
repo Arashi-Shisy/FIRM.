@@ -265,14 +265,17 @@ function append(
     last[A.Count + 1] = week;
   }
 }
+export function facilityDepreciation(lot: Facility) {
+  if (!lot[1]) return 0;
+  const s = lot[2];
+  return s && s.life !== 260
+    ? lot[0] - Math.round((s.cost * (lot[1] - 1)) / s.life)
+    : Math.round(lot[0] / lot[1]);
+}
 export function closeBook(b: Book, week: number, weeklyLimit = 104) {
   for (const lot of b.equipment) {
     if (!lot[1]) continue;
-    const s = lot[2];
-    const charge =
-      s && s.life !== 260
-        ? lot[0] - Math.round((s.cost * (lot[1] - 1)) / s.life)
-        : Math.round(lot[0] / lot[1]);
+    const charge = facilityDepreciation(lot);
     post(b, A.Depreciation, A.Plant, charge);
     lot[0] -= charge;
     lot[1]--;
