@@ -1,0 +1,19 @@
+name: Nagi career B2 approved unit
+on:
+  push:
+    branches: [nagi-verify-career-b2-approved]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3bb247d0d2c3fd5694af6b9ea940cf5027903936
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
