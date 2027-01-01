@@ -1,3 +1,9 @@
+import {
+  closeEquipmentCash,
+  newEquipmentCash,
+  recordEquipmentCash,
+  type EquipmentCashBook,
+} from "./equipmentCash";
 import { closeSegments, type SegmentBook } from "./companySegments";
 import type { StockFilter } from "./productSelection";
 import { facility, packageFor, upkeep, type Facility } from "./facilities";
@@ -42,6 +48,7 @@ export enum A {
   Count,
 }
 export interface Book {
+  equipmentCash?: EquipmentCashBook;
   segments?: SegmentBook;
   internalDebt?: number;
   balance: number[];
@@ -72,6 +79,7 @@ export function openBook(
   balance[A.Retained] = capital + debt - cash - inventory - plant;
   return {
     balance,
+    equipmentCash: newEquipmentCash(),
     delta: zeros(),
     weeks: [],
     quarters: [],
@@ -95,6 +103,7 @@ export function playerBook(g: Game) {
 }
 export function post(b: Book, dr: A, cr: A, n: number) {
   if (!Number.isSafeInteger(n) || n < 0) throw Error("仕訳金額が不正です");
+  recordEquipmentCash(b, dr, cr, n);
   b.balance[dr] += n;
   b.balance[cr] -= n;
   b.delta[dr] += n;
@@ -285,6 +294,7 @@ export function closeBook(b: Book, week: number, weeklyLimit = 104) {
   b.equipment = b.equipment.filter((x) => x[1] > 0 || !!x[2]);
   const tax = Math.max(0, Math.floor(earnings(b.delta).ordinary * 0.2));
   post(b, A.Tax, A.Cash, tax);
+  closeEquipmentCash(b, week);
   const result = finish(b, week, weeklyLimit);
   closeSegments(b, week, result.sales);
   return result;

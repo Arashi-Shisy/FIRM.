@@ -1,3 +1,4 @@
+import { publicFinancialQuarter } from "./companyFinancials";
 import { publicSegmentQuarter } from "./companySegments";
 import { A, earnings } from "./accounting";
 import { plannedGuidance } from "./forecastDraft";
@@ -69,14 +70,24 @@ export function publishQuarter(
     ]
       .sort((a, b) => a.last - b.last)
       .slice(-8);
+  const actual = {
+    first: row[A.Count],
+    last: row[A.Count + 1],
+    published: week,
+    result: { sales, operating, net },
+  };
+  const financial =
+    b && x.listed ? publicFinancialQuarter(b, actual) : undefined;
+  if (financial)
+    x.publicFinancials = [
+      ...(x.publicFinancials ?? []).filter((p) => p.last !== financial.last),
+      financial,
+    ]
+      .sort((a, b) => a.last - b.last)
+      .slice(-8);
   x.outlook = recordPublicQuarter(
     x.outlook,
-    {
-      first: row[A.Count],
-      last: row[A.Count + 1],
-      published: week,
-      result: { sales, operating, net },
-    },
+    actual,
     publicInputs(g, id, week, beforeClose),
   );
 }

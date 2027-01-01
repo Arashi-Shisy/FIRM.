@@ -1,3 +1,4 @@
+import { markNoncashReorganization } from "./equipmentCash";
 import { remapProductProfitAfterReorganization } from "./productProfitCapture";
 import { remapSelection, remapStoreSelections } from "./productSelection";
 import { A, openBook, post, carrying, withdraw } from "./accounting";
@@ -275,6 +276,8 @@ export function reorganize(
   let inKind = 0;
   const moveValue = (account: A, n: number) => {
     if (absorb || !n) return;
+    markNoncashReorganization(sb);
+    markNoncashReorganization(tb);
     post(sb, A.Securities, account, n);
     post(tb, account, A.Capital, n);
     inKind += n;
@@ -455,8 +458,15 @@ export function reorganize(
           ].filter((i) => i !== l.company && i !== id);
       }
   }
-  remapProductProfitAfterReorganization(s.productProfit,s.items,moved,kept,
-    absorb ? [] : view(g,src).units,g.week,absorb);
+  remapProductProfitAfterReorganization(
+    s.productProfit,
+    s.items,
+    moved,
+    kept,
+    absorb ? [] : view(g, src).units,
+    g.week,
+    absorb,
+  );
   if (!absorb) {
     const x = e.exchange![dst];
     x.holders[src].cost += inKind;
@@ -516,6 +526,8 @@ function absorbLedger(g: Game, src: number, dst: number) {
     retiredWeek: g.week,
   });
   const cost = x.holders[dst].cost;
+  markNoncashReorganization(to);
+  markNoncashReorganization(b);
 
   for (const account of [
     A.Cash,

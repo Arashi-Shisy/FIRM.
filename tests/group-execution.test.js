@@ -242,6 +242,8 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
   const f = g.economy.firms[20];
   assert.equal(f.book.balance[A.Inventory], 60);
   assert.equal(f.book.segments, undefined);
+  assert.equal(f.book.equipmentCash.pending.noncash, true);
+  assert.equal(g.book.equipmentCash.pending.noncash, true);
   assert.equal(
     g.book.segments.current.lines["category:" + g.items[5].name].produced,
     true,
@@ -279,6 +281,7 @@ test("資産・組織の個別移管と吸収を原子的に反映し原産参�
   assert.equal(g.book.equipment.length, 1);
   assert.equal(g.book.balance[A.Securities], 0);
   assert.ok(g.economy.firms[20].business.absorbed);
+  assert.equal(g.book.equipmentCash.pending.noncash, true);
   assert.equal(g.economy.profiles[0].executive, undefined);
   assert.throws(() => act(g, "reorganize", { draft: absorb }));
   assert.ok(statements(g.book, 1, g.week).length);
