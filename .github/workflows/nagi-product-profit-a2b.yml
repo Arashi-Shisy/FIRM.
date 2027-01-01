@@ -1,0 +1,58 @@
+name: Product facility allocation verification
+on:
+  push:
+    branches: [nagi-product-profit-a2b]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b62fd9c9ba98ec2636e3807a51275896a09bc7ac
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test tests/product-profit.test.js tests/product-profit-capture.test.js tests/product-profit-facilities.test.js
+      - run: npm test
+      - run: npm run build
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b62fd9c9ba98ec2636e3807a51275896a09bc7ac
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Compare baseline economic state
+        shell: bash
+        run: |
+          git worktree add --detach /tmp/firm-base 7ab8ea24188c106e637afa93ac54e6a4b72a1030
+          ln -s "$PWD/node_modules" /tmp/firm-base/node_modules
+          cat > /tmp/profit-parity.mjs <<'EOF'
+          import { createHash } from "node:crypto";
+          import { resolve } from "node:path";
+          const {world,advance}=await import(resolve(process.cwd(),"src/engine/index.ts"));
+          for (const companies of [20,500]) {
+            const g=world("採算比較",42,"profit-parity",{companies});
+            const hash=()=>createHash("sha256").update(JSON.stringify(g,(key,value)=>key==="productProfit"||key==="profitProject"?undefined:value)).digest("hex");
+            console.log(companies,0,hash());
+            for(let w=1;w<=13;w++){advance(g);if(w===1||w===13)console.log(companies,w,hash());}
+          }
+          EOF
+          cp /tmp/profit-parity.mjs ./profit-parity.mjs
+          cp /tmp/profit-parity.mjs /tmp/firm-base/profit-parity.mjs
+          (cd /tmp/firm-base && node --import tsx profit-parity.mjs) >/tmp/before.txt
+          node --import tsx profit-parity.mjs >/tmp/after.txt
+          cat /tmp/before.txt /tmp/after.txt
+          diff -u /tmp/before.txt /tmp/after.txt
+          echo "20/500 seed42 0/1/13-week parity passed"
