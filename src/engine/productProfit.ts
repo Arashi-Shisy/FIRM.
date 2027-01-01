@@ -120,6 +120,7 @@ export function reconcileProfit(
   const company = profitFromLedger(row, maintenance);
   const allocated = emptyProfit(), clean: ProfitEntries = {};
   for (const [key, v] of Object.entries(entries)) {
+    if (!v) continue;
     const copy = addProfit(emptyProfit(), v);
     if (!profitFields.some(k => copy[k])) continue;
     clean[key as ProfitTarget] = copy;
@@ -159,7 +160,7 @@ function blankPeriod(week: number): ProfitPeriod {
 }
 function appendPeriod(period: ProfitPeriod, week: ProfitWeek) {
   for (const [key, row] of Object.entries(week.entries))
-    recordProfit(period.entries, key as ProfitTarget, row);
+    if (row) recordProfit(period.entries, key as ProfitTarget, row);
   addProfit(period.common, week.common);
   addProfit(period.company, week.company);
   period.last = week.week;
@@ -181,7 +182,7 @@ export function appendProfitWeek(
     company: addProfit(emptyProfit(), week.company),
     ...(week.discrepancies?.length ? { discrepancies: [...week.discrepancies] } : {}) };
   for (const [k, row] of Object.entries(week.entries))
-    recordProfit(v.entries, k as ProfitTarget, row);
+    if (row) recordProfit(v.entries, k as ProfitTarget, row);
   let q = book.quarters.at(-1);
   if (!q || Math.floor((q.first - 1) / 13) !== Math.floor((v.week - 1) / 13)) {
     q = blankPeriod(v.week);
