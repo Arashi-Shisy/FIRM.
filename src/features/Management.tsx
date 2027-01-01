@@ -1,3 +1,9 @@
+import {
+  selectableProducts,
+  selectionKey,
+  selectionLabel,
+  type ProductSelection,
+} from "../engine/productTrade";
 import { productionCoefficient } from "../engine/productionCoefficients";
 import {
   automaticSize,
@@ -461,6 +467,9 @@ function Assignment({
   );
   const [install, setInstall] = useState<"small" | "large" | "">();
   const trade = isTrade(current) ? current : undefined;
+  const [selection, setSelection] = useState<ProductSelection | undefined>(
+    trade?.selection,
+  );
   const store = current?.role === 3 ? current : undefined;
   const [storeRate, setStoreRate] = useState(String(store?.rate ?? 130));
   const ad = current?.role === 5 ? current : undefined;
@@ -570,7 +579,11 @@ function Assignment({
     [margin, setMargin] = useState(trade?.margin ?? 20);
   const candidates =
     role === 2 || role === 6
-      ? offers(g, item, !!buy, skill(g, unit), count, margin)
+      ? offers(g, item, !!buy, skill(g, unit), count, margin, selection)
+      : [];
+  const productChoices =
+    (role === 2 || role === 6) && p && !p.mat && !p.own
+      ? selectableProducts(g, item, !!buy, selection)
       : [];
   const [backups, setBackups] = useState<(number | undefined)[]>(
     trade?.backups ?? [],
@@ -645,11 +658,13 @@ function Assignment({
           buy: !!buy,
           count,
           margin,
+          ...(selection ? { selection } : {}),
           credit: f.get("settle") === "credit",
           label:
             (companies[company]?.name ?? "本社") +
             " / " +
             p.name +
+            (selection ? "（" + selectionLabel(g, selection) + "）" : "") +
             (buy ? " 仕入" : " 売却") +
             (f.get("settle") === "credit" ? "（翌週決済）" : ""),
         };
@@ -705,6 +720,7 @@ function Assignment({
         value={item}
         onChange={(id) => {
           setSelected(id);
+          setSelection(undefined);
           setBackups([]);
           setPriceLimit(undefined);
           if (role === 1 && facility(p) !== facility(items[id]))
@@ -836,6 +852,7 @@ function Assignment({
                         priceLimit,
                         count,
                         margin,
+                        ...(selection ? { selection } : {}),
                       },
                     }
                   : undefined,
@@ -1075,6 +1092,33 @@ function Assignment({
           <input type="hidden" name="buy" value={buy} />
           <p>{buy ? "調達・仕入" : "営業・法人向け卸売"}</p>
           {itemSelect("品目")}
+          {p && !p.mat && !p.own && (
+            <label>
+              取扱製品の指定
+              <select
+                name="productSelection"
+                value={selectionKey(selection)}
+                onChange={(e) => {
+                  setSelection(
+                    productChoices.find((o) => o.key === e.target.value)
+                      ?.selection,
+                  );
+                  setPrice(undefined);
+                }}
+              >
+                <option value="">品目指定（製品を問わない）</option>
+                {productChoices.map((o) => (
+                  <option value={o.key} key={o.key}>
+                    {o.selection.kind === "maker" ? "製造元：" : "製品："}
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <small>
+                指定時は同じ製造元・製品の在庫だけを対象とし、欠品時に別製品で補完しません。
+              </small>
+            </label>
+          )}
           <label>
             取引方式
             <select

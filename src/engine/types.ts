@@ -55,6 +55,7 @@ export type Task = { label: string; item?: number } & (
       count: number;
       contractId?: number;
       safety?: number | "auto";
+      selection?: import("./productSelection").ProductSelection;
       more?: Trade[];
       backups?: number[];
       priceLimit?: number;

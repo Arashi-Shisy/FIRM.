@@ -1,3 +1,4 @@
+import { remapSelection } from "./productSelection";
 import { lines } from "./portfolio";
 import { openBook } from "./accounting";
 import { candidates, choosePlan } from "./entryPlan";
@@ -139,11 +140,29 @@ export function shiftHome(g: Game, count: number) {
   invalidateIndex(g);
   const next = home + count;
   if (g.controlledId === home) g.controlledId = next;
+  const updateSelection = (r: {
+    selection?: import("./productSelection").ProductSelection;
+  }) => {
+    if (r.selection)
+      r.selection = remapSelection(
+        r.selection,
+        (id) => (id === home ? next : id),
+        (ref) => {
+          if (ref.company === home) ref.company = next;
+        },
+      );
+  };
+  for (const u of g.units)
+    for (const t of [...lines(u.task), ...lines(u.vacancy)]) updateSelection(t);
   for (const d of e.contracts) {
+    updateSelection(d);
     if (d.buyer === home) d.buyer = next;
     if (d.seller === home) d.seller = next;
     if (d.owner === home) d.owner = next;
   }
+  for (const trade of e.trades)
+    for (const p of trade.products ?? [])
+      if (p.ref.company === home) p.ref.company = next;
   for (const p of e.profiles)
     for (const a of p.assignments) if (a.company === home) a.company = next;
   function move(p: Item) {
@@ -183,6 +202,7 @@ export function shiftHome(g: Game, count: number) {
     if (b.absorbed?.by === home) b.absorbed.by = next;
     for (const u of b.units) {
       for (const t of [...lines(u.task), ...lines(u.vacancy)]) {
+        updateSelection(t);
         if (t.company === home) t.company = next;
         if (t.backups)
           t.backups = t.backups.map((i) => (i === home ? next : i));

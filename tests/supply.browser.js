@@ -307,6 +307,13 @@ try {
   assert.equal(await p.inputValue("[name=item]"), "4");
   assert.equal(await p.inputValue("[name=buy]"), "1");
   await click("品目追加");
+  await sel("item", 5);
+  const choice = await p
+    .locator("[name=productSelection] option[value^='p:']")
+    .first()
+    .getAttribute("value");
+  assert.ok(choice);
+  await sel("productSelection", choice);
   const extra = await p.inputValue("[name=item]");
   assert.notEqual(extra, "4");
   await click("割り当てる");
@@ -314,6 +321,7 @@ try {
   assert.match(await p.innerText("dialog"), /全品目共有/);
   await p.locator("dialog .tabs button[aria-pressed=false]").first().click();
   assert.equal(await p.inputValue("[name=item]"), extra);
+  assert.equal(await p.inputValue("[name=productSelection]"), choice);
   await click("この品目を解除");
   await click("解除する");
   await editPurchase();

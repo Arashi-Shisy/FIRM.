@@ -1,3 +1,4 @@
+import { indexFor } from "./indexes";
 import { itemAt, publicProduct, saleable, type Ref } from "./lifecycle";
 import { stockSlices, type StockSlice } from "./inventoryLots";
 import { tradeViews } from "./portfolio";
@@ -117,4 +118,148 @@ export function supplierProducts(
     rows.push(...groups.values());
   }
   return rows.sort((a, b) => b.qty - a.qty || a.sellerItem - b.sellerItem);
+}
+
+/** A single real seller inventory key. Prefer the most positive eligible stock;
+ * own product routes can also quote future production when currently empty.
+ */
+export function chooseSellerItem(
+  state: Game,
+  seller: number,
+  category: number,
+  selection: ProductSelection,
+) {
+  const name = state.items[category]?.name;
+  if (!name) return;
+  const ids = new Set<number>();
+  for (const u of tradeViews(state.units)) {
+    const t = u.task;
+    if (t?.role !== 1 && !(t?.role === 2 && !t.buy)) continue;
+    const x = state.items[t.item];
+    if (
+      !x ||
+      !saleable(x) ||
+      (x.own ? x.category !== name : t.item !== category)
+    )
+      continue;
+    if (
+      x.own &&
+      !matchesProduct({ ref: { company: seller, sku: t.item } }, selection)
+    )
+      continue;
+    if (!x.own && !selectedQuantity(x, selection)) continue;
+    ids.add(t.item);
+  }
+  return [...ids].sort(
+    (a, b) =>
+      selectedQuantity(
+        state.items[b],
+        selection,
+        state.items[b].own ? { company: seller, sku: b } : undefined,
+      ) -
+        selectedQuantity(
+          state.items[a],
+          selection,
+          state.items[a].own ? { company: seller, sku: a } : undefined,
+        ) || a - b,
+  )[0];
+}
+
+export function selectionLabel(g: Game, selection?: ProductSelection) {
+  if (!selection || selection.kind === "category") return "品目指定";
+  const owner =
+    selection.kind === "maker" ? selection.company : selection.ref.company;
+  const maker =
+    owner === g.companies.length
+      ? (g.homeView?.name ?? g.name)
+      : (g.companies[owner]?.name ?? "不明");
+  if (selection.kind === "maker") return maker + "製";
+  return maker + " / " + (itemAt(g, selection.ref)?.name ?? "旧製品");
+}
+
+/** Validate a player selection at assignment, not on every week.
+ * An unavailable or discontinued product may remain specified; no substitute.
+ */
+export function validateSelection(
+  g: Game,
+  item: number,
+  selection?: ProductSelection,
+) {
+  if (selection == null || selection.kind === "category") return;
+  const base = g.items[item];
+  if (!base || base.mat) throw Error("製品指定できる品目を選択してください");
+  const company =
+    selection.kind === "maker"
+      ? selection.company
+      : selection.kind === "product"
+        ? selection.ref?.company
+        : undefined;
+  if (
+    company == null ||
+    !Number.isInteger(company) ||
+    company < 0 ||
+    company > g.companies.length
+  )
+    throw Error("製造元を確認してください");
+  if (selection.kind === "product") {
+    const model = itemAt(g, selection.ref);
+    if (
+      !model?.own ||
+      model.category !== (base.category ?? base.name) ||
+      !publicProduct(model)
+    )
+      throw Error("品目に一致する公表済み製品を指定してください");
+  }
+  if (
+    base.own &&
+    !matchesProduct(
+      { ref: { company: g.controlledId ?? g.companies.length, sku: item } },
+      selection,
+    )
+  )
+    throw Error("自社製品と指定製品が一致しません");
+}
+
+export const selectionKey = (s?: ProductSelection) =>
+  !s || s.kind === "category"
+    ? ""
+    : s.kind === "maker"
+      ? "m:" + s.company
+      : "p:" + s.ref.company + ":" + s.ref.sku;
+
+export function selectableProducts(
+  g: Game,
+  category: number,
+  buy: boolean,
+  current?: ProductSelection,
+) {
+  const options = new Map<string, ProductSelection>();
+  const add = (ref?: Ref) => {
+    if (!ref || !publicProduct(itemAt(g, ref))) return;
+    const maker = { kind: "maker", company: ref.company } as const;
+    const product = { kind: "product", ref } as const;
+    options.set(selectionKey(maker), maker);
+    options.set(selectionKey(product), product);
+  };
+  if (buy) {
+    for (const seller of indexFor(g).sellers[category] ?? []) {
+      if (seller === g.controlledId) continue;
+      for (const row of supplierProducts(g, seller, category)) add(row.ref);
+    }
+  } else if (g.items[category]) {
+    for (const row of stockSlices(g.items[category])) add(row.ref);
+  }
+  if (current && current.kind !== "category")
+    options.set(selectionKey(current), current);
+  return [...options]
+    .map(([key, selection]) => ({
+      key,
+      selection,
+      label: selectionLabel(g, selection),
+    }))
+    .sort(
+      (a, b) =>
+        a.selection.kind.localeCompare(b.selection.kind) ||
+        a.label.localeCompare(b.label, "ja"),
+    );
 }

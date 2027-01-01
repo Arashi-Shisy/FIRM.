@@ -1,3 +1,4 @@
+import { remapSelection } from "./productSelection";
 import { A, openBook, post, carrying, withdraw } from "./accounting";
 import { firmState } from "./business";
 import {
@@ -346,6 +347,8 @@ export function reorganize(
   for (const m of e.markets)
     for (const p of m.products) if (p.ref) remap(p.ref);
   for (const n of g.news ?? []) if (n.product) remap(n.product);
+  for (const trade of e.trades)
+    for (const p of trade.products ?? []) remap(p.ref);
   for (const [i, p] of s.items.entries())
     if (p.life?.predecessor != null) {
       const old = p.life.predecessor;
@@ -357,6 +360,17 @@ export function reorganize(
   organization(g, dst, preview.right.nodes, original, d.source, moved, removed);
   if (!absorb)
     organization(g, src, preview.left.nodes, original, d.source, kept, rights);
+  const updateSelection = (r: {
+    selection?: import("./productSelection").ProductSelection;
+  }) => {
+    if (r.selection)
+      r.selection = remapSelection(
+        r.selection,
+        (id) => (absorb && id === src ? dst : id),
+        remap,
+      );
+  };
+  for (const contract of e.contracts) updateSelection(contract);
   if (!absorb && src === home)
     for (const r of e.trades) {
       if (r.from !== g.name) continue;
@@ -402,6 +416,7 @@ export function reorganize(
     if (absorb && id === src) continue;
     for (const u of units)
       for (const l of [...lines(u.task), ...lines(u.vacancy)]) {
+        updateSelection(l);
         const c =
           l.contractId &&
           e.contracts.find((c) => c.id === l.contractId && live(c));

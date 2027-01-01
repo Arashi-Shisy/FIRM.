@@ -443,7 +443,15 @@ export function assignmentTip(
       );
     const trade = draft && isTrade(draft.task) ? draft.task : undefined;
     const bound = trade?.priceLimit;
-    const matching = offers(g, id, buy, ability, volume, trade?.margin).filter(
+    const matching = offers(
+      g,
+      id,
+      buy,
+      ability,
+      volume,
+      trade?.margin,
+      trade?.selection,
+    ).filter(
       (o) =>
         o.accepted &&
         (bound == null || (buy ? o.price <= bound : o.price >= bound)) &&

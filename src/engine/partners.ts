@@ -1,3 +1,4 @@
+import type { ProductSelection } from "./productSelection";
 import { tradePoints } from "./types";
 import { preparing } from "./lifecycle";
 import { skill as teamSkill } from "./catalog";
@@ -191,6 +192,7 @@ export function offers(
   skill = 60,
   count = 10,
   margin = 20,
+  selection?: ProductSelection,
 ) {
   if (!g.items[item] || (buy && g.items[item].own)) return [];
   const lookup = indexFor(g);
@@ -208,7 +210,7 @@ export function offers(
       company,
       category: id,
       name: g.companies[company].name,
-      ...negotiate(g, { item, company, buy, count, margin }, skill),
+      ...negotiate(g, { item, company, buy, count, margin, selection }, skill),
       frequency:
         lookup.regulars.get(
           customerKey(

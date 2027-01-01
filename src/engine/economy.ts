@@ -76,6 +76,7 @@ export interface Economy {
     item: number;
     qty: number;
     contractId?: number;
+    products?: { ref: import("./lifecycle").Ref; qty: number }[];
     amount?: number;
     credit?: boolean;
   }[];

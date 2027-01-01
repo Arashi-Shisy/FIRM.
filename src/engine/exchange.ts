@@ -1,3 +1,9 @@
+import {
+  chooseSellerItem,
+  selectedStock,
+  type ProductSelection,
+} from "./productTrade";
+import { specificSelection } from "./productSelection";
 import { recordOrgSale } from "./orgManagement";
 import { saleable, preparing } from "./lifecycle";
 import { launchChoiceBonus } from "./launchPlanning";
@@ -5,6 +11,7 @@ import {
   recordProductionBatch,
   freezeLegacyOriginQuality,
   stockSlices,
+  sliceQuality,
   sliceRange,
   shelfOffers,
 } from "./inventoryLots";
@@ -102,6 +109,9 @@ type Order = {
   buy: boolean;
   count?: number;
   margin?: number;
+  selection?: ProductSelection;
+  owner?: number;
+  sourceSku?: number;
 };
 const bound = (v: number, min: number, max: number) =>
   Math.max(min, Math.min(max, v));
@@ -180,6 +190,8 @@ function supplier(
   week: number,
   buy: boolean,
   peer?: Company,
+  selection?: ProductSelection,
+  sourceSku?: number,
 ) {
   const f = g.economy.firms[company],
     p = g.items[item],
@@ -187,7 +199,16 @@ function supplier(
   const state = peer?.state ?? firmState(g, company, week);
   const plan =
     peer?.plan ?? productionPlan(state, lookup.contracts[company], company);
+  const selected = buy && specificSelection(selection);
+  const selectedSku = selected
+    ? sourceSku != null
+      ? state.items[sourceSku] && saleable(state.items[sourceSku])
+        ? sourceSku
+        : undefined
+      : chooseSellerItem(state, company, item, selected)
+    : undefined;
   const sku =
+    selectedSku ??
     peer?.output.get(item) ??
     (peer
       ? item
@@ -200,11 +221,40 @@ function supplier(
           );
         })?.task?.item ?? item));
   const product = state.items[sku];
-  const quality = product.quality ?? product.q;
+  const parts =
+    selected && selectedSku != null
+      ? selectedStock(
+          product,
+          selected,
+          product.own ? { company, sku } : undefined,
+        )
+      : undefined;
+  const quality = parts?.length
+    ? sliceQuality(parts, product.quality ?? product.q)
+    : (product.quality ?? product.q);
+  const designPrices =
+    parts?.filter((x) => x.revision?.referencePrice != null) ?? [];
+  const designQty = designPrices.reduce((n, x) => n + x.qty, 0);
+  const selectedPrice =
+    selected && selectedSku != null
+      ? designQty
+        ? designPrices.reduce(
+            (n, x) => n + x.qty * x.revision!.referencePrice!,
+            0,
+          ) / designQty
+        : product.own
+          ? product.price
+          : p.price
+      : p.price;
   const history = lookup.sales.get(item * g.companies.length + company);
   const sold = (history?.qty ?? 0) / 13;
-  const stock = product.qty ?? 0;
-  let made = plan.planned.get(sku) ?? 0;
+  const stock = selected
+    ? (parts?.reduce((n, x) => n + x.qty, 0) ?? 0)
+    : (product.qty ?? 0);
+  let made =
+    !selected || (selectedSku != null && product.own)
+      ? (plan.planned.get(sku) ?? 0)
+      : 0;
   if (!peer && made) {
     for (const m of materials(product)) {
       const prior = lookup.volumes.get("b/" + company + "/" + m.id);
@@ -232,6 +282,7 @@ function supplier(
   let arrivals = 0;
   if (
     !peer &&
+    !selected &&
     sku === item &&
     tradeViews(state.units).some(
       (u) => u.task?.role === 2 && u.task.item === item,
@@ -300,7 +351,7 @@ function supplier(
     (cost * (1 + margin) * 0.4 +
       reference * 0.32 +
       competing * 0.14 +
-      p.price * 0.14) *
+      selectedPrice * 0.14) *
     ((g.companies[company]?.rate ?? 100) / 100) *
     (1 +
       0.23 * pressure(market) -
@@ -312,7 +363,7 @@ function supplier(
     capacity,
     delivery,
     credit,
-    ask: bound(ask, p.price * 0.45, p.price * 2.5),
+    ask: bound(ask, selectedPrice * 0.45, selectedPrice * 2.5),
     available,
     stability,
     sample,
@@ -329,9 +380,47 @@ export function negotiate(
   peer?: Company,
 ) {
   const id = category(g, t.item),
-    p = g.items[t.item],
+    base = g.items[t.item],
+    selection = specificSelection(t.selection),
+    parts =
+      selection && !t.buy
+        ? selectedStock(
+            base,
+            selection,
+            base.own
+              ? {
+                  company: t.owner ?? g.controlledId ?? g.companies.length,
+                  sku: t.item,
+                }
+              : undefined,
+          )
+        : undefined,
+    design = parts?.filter((s) => s.revision?.referencePrice != null) ?? [],
+    designQty = design.reduce((n, s) => n + s.qty, 0),
+    p = parts?.length
+      ? {
+          ...base,
+          quality: sliceQuality(parts, base.quality ?? base.q),
+          price: designQty
+            ? design.reduce(
+                (n, s) => n + s.qty * s.revision!.referencePrice!,
+                0,
+              ) / designQty
+            : base.price,
+          qty: parts.reduce((n, s) => n + s.qty, 0),
+        }
+      : base,
     m = g.economy.markets[id];
-  const seller = supplier(g, id, t.company, week, t.buy, peer);
+  const seller = supplier(
+    g,
+    id,
+    t.company,
+    week,
+    t.buy,
+    peer,
+    selection,
+    t.sourceSku,
+  );
   const volume = Math.min(t.count ?? 10, seller.capacity);
 
   const relation =
@@ -389,7 +478,9 @@ export function negotiate(
     history: relation,
     capacity,
     price,
-    accepted: t.buy || (ask <= bid * 1.55 && capacity > 0),
+    accepted: t.buy
+      ? !selection || capacity > 0
+      : ask <= bid * 1.55 && capacity > 0 && (!selection || !!parts?.length),
   };
 }
 

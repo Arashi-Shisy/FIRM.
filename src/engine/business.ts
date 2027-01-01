@@ -1,4 +1,10 @@
-import { selectedStock, type ProductSelection } from "./productTrade";
+import {
+  chooseSellerItem,
+  selectedQuantity,
+  selectedStock,
+  type ProductSelection,
+} from "./productTrade";
+import { specificSelection } from "./productSelection";
 import {
   beginOrgWeek,
   finishOrgWeek,
@@ -630,6 +636,14 @@ export function transfer(
     qty: n,
     amount,
     credit,
+    ...(selection && selection.kind !== "category"
+      ? {
+          products: lots.map((l) => ({
+            ref: { company: l.company, sku: l.sku },
+            qty: l.qty,
+          })),
+        }
+      : {}),
   });
   return true;
 }
@@ -769,7 +783,21 @@ function* order(
   const miss = (reason: string) => ({ company, count: 0, amount: 0, reason });
   if (!t.buy && preparing(g.items[t.item])) return miss("発売準備中");
   if (!peer?.plan || peer === c) return miss("取引先なし");
-  const offer = negotiate(g, { ...t, company, count: limit }, s, g.week, peer);
+  const [seller, buyer] = t.buy ? [peer, c] : [c, peer];
+  const selection = specificSelection(t.selection);
+  const sku = t.buy
+    ? selection
+      ? chooseSellerItem(seller.state, seller.id, id, selection)
+      : seller.output.get(id)
+    : t.item;
+  if (selection && sku == null) return miss("指定製品の供給なし");
+  const offer = negotiate(
+    g,
+    { ...t, company, count: limit, owner: c.id },
+    s,
+    g.week,
+    peer,
+  );
   if (
     t.priceLimit != null &&
     (t.buy ? offer.price > t.priceLimit : offer.price < t.priceLimit)
@@ -777,9 +805,17 @@ function* order(
     return miss("価格条件外");
   if (!t.buy && !offer.capacity) return miss("先方の在庫充足・資金枠なし");
   if (!offer.accepted) return miss("交渉不成立");
-  const [seller, buyer] = t.buy ? [peer, c] : [c, peer];
-  const sku = t.buy ? seller.output.get(id) : t.item;
-  if (sku == null) return miss("供給なし");
+  if (sku == null) return miss(selection ? "指定製品の供給なし" : "供給なし");
+  const source = seller.state.items[sku];
+  const ownRef = source?.own ? { company: seller.id, sku } : undefined;
+  const proposed = ownRef
+    ? { kind: "product" as const, ref: ownRef }
+    : selection;
+  const stockQty = () =>
+    selection
+      ? selectedQuantity(seller.state.items[sku], selection, ownRef)
+      : (seller.state.items[sku].qty ?? 0);
+
   const room = Math.min(
     purchaseRoom(buyer.state, buyer.plan!, id, offer.price),
     t.credit
@@ -791,7 +827,7 @@ function* order(
   );
   if (room <= 0) return miss("仕入資金・需要枠なし");
   const stock =
-    (seller.state.items[sku].qty ?? 0) -
+    stockQty() -
     (seller.plan!.pendingSales.get(sku) ?? 0) -
     (seller.plan!.internal.get(sku) ?? 0);
   const want = Math.min(room, limit, offer.capacity, stock);
@@ -811,12 +847,21 @@ function* order(
     t.credit
       ? Infinity
       : Math.floor((buyer.state.cash - buyer.plan!.reservedCash) / offer.price),
-    (seller.state.items[sku].qty ?? 0) -
+    stockQty() -
       (seller.plan!.pendingSales.get(sku) ?? 0) -
       (seller.plan!.internal.get(sku) ?? 0),
   );
   if (available <= 0) return miss("在庫・購入枠不足");
-  const match = spot(c, t, desk, company, id, offer.price);
+  const match = spot(
+    c,
+    t,
+    desk,
+    company,
+    id,
+    offer.price,
+    proposed,
+    t.buy && selection ? sku : undefined,
+  );
   if (!match.other) return miss(match.reason ?? "取引管理能力不足");
   const count = Math.min(available, match.room);
   if (count <= 0) return miss(t.buy ? "供給不足" : "販売在庫なし");
@@ -830,6 +875,7 @@ function* order(
       !!t.credit,
       t.buy ? match.other.unit : desk.unit,
       t.buy ? desk.unit : match.other.unit,
+      selection,
     )
   )
     return miss("決済不可");

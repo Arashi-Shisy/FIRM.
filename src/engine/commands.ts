@@ -1,3 +1,4 @@
+import { validateSelection } from "./productTrade";
 import {
   invalidateProposals,
   delegationCommand,
@@ -100,6 +101,7 @@ export function assign(g: Game, u: Unit, t: Task) {
   )
     throw Error("広報予算は1〜100万円、期間は1〜52週です");
   if (isTrade(t)) {
+    validateSelection(g, t.item, t.selection);
     if (t.more != null) throw Error("品目は1件ずつ追加してください");
     if (
       t.safety != null &&
@@ -158,8 +160,13 @@ export function assign(g: Game, u: Unit, t: Task) {
       throw Error("他社の人材を指名してください");
     u.task = recruitment(g, mode, job, goal, pay, target, t.campaign.shares);
   } else
-    u.task =
-      isTrade(t) && t.backups ? { ...t, backups: t.backups.slice() } : { ...t };
+    u.task = isTrade(t)
+      ? {
+          ...t,
+          ...(t.backups ? { backups: t.backups.slice() } : {}),
+          ...(t.selection ? { selection: structuredClone(t.selection) } : {}),
+        }
+      : { ...t };
   u.status = "次週から稼働";
 }
 type LocalCommand =

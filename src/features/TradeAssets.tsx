@@ -1,3 +1,4 @@
+import { selectionLabel } from "../engine/productTrade";
 import { lines } from "../engine/portfolio";
 import { isTrade } from "../engine/types";
 import { ContractFocus } from "./Guide";
@@ -497,13 +498,15 @@ export function Contracts() {
   const [message, notice] = useState("");
   const partner = (d: Contract) => (d.buyer === mine ? d.seller : d.buyer);
   const product = (d: Contract) =>
-    d.seller === mine
-      ? (g.items[d.sku]?.name ?? g.items[d.item]?.name ?? "旧製品")
-      : (g.economy.firms[d.seller]?.business?.inventory[d.sku]?.name ??
-        (d.seller === g.companies.length
-          ? g.homeView?.items[d.sku]?.name
-          : undefined) ??
-        g.items[d.item].name);
+    d.selection && d.selection.kind !== "category"
+      ? selectionLabel(g, d.selection)
+      : d.seller === mine
+        ? (g.items[d.sku]?.name ?? g.items[d.item]?.name ?? "旧製品")
+        : (g.economy.firms[d.seller]?.business?.inventory[d.sku]?.name ??
+          (d.seller === g.companies.length
+            ? g.homeView?.items[d.sku]?.name
+            : undefined) ??
+          g.items[d.item].name);
   return (
     <Panel title="継続契約・商談">
       {rows[0] && (
