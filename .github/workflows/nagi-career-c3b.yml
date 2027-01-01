@@ -1,0 +1,52 @@
+name: Nagi career C3b review verification
+on:
+  push:
+    branches: [nagi-verify-career-c3b]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef9e49f27fe53f5e72f25f498c162f68286a4177
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef9e49f27fe53f5e72f25f498c162f68286a4177
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: BUILT=1 npm run test:browser
+  world-save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef9e49f27fe53f5e72f25f498c162f68286a4177
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --mode=focused --companies=500 --seed=42 --weeks=260 --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-c3b-world-save
+          path: test-results/world-focused.json
