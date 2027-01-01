@@ -1,0 +1,38 @@
+name: D2b2 approved strategy gate
+on:
+  push:
+    branches: [nagi-verify-career-d2b2-multiseed]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f9e21584897b701d62d882c44cf0b905d7d4b61e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  strategy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f9e21584897b701d62d882c44cf0b905d7d4b61e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strategies-d2b2-multiseed
+          path: test-results/
