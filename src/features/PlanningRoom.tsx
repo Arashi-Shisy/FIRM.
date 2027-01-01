@@ -21,6 +21,7 @@ import { PlanFlow } from "./PlanningFlow";
 import { Organization } from "./PlanningOrganization";
 import { Investments } from "./PlanningInvestments";
 import { Comparison } from "./PlanningComparison";
+import { ProductBriefs } from "./ProductBriefs";
 
 function Issues({ issues }: { issues: PlanIssue[] }) {
   if (!issues.length) return null;
@@ -135,91 +136,100 @@ export function PlanningRoom({ owner = "" }: { owner?: string }) {
         : "計画を比較して、無理のない編成を選びましょう。\nここでの変更は実際の経営に反映されません。";
   return (
     <div className="planningRoom">
-      <Hint text={advice} />
-      <div className="planTop">
-        <div className="planInline">
-          <b>机上計画・本編未反映</b>
-          <small>端末のみ保存　{status}</small>
-        </div>
-        <div className="planToolbar">
-          <label>
-            計画案
-            <select
-              aria-label="計画案"
-              value={active.id}
-              onChange={(x) => setId(x.target.value)}
-            >
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            案の名称
-            <input
-              aria-label="案の名称"
-              value={active.name}
-              maxLength={90}
-              onChange={(e) =>
-                change((d) => {
-                  d.name = e.target.value;
-                })
-              }
-            />
-          </label>
-          <button
-            disabled={plans.length >= planningLimits.scenarios}
-            onClick={() => addScenario(false)}
-          >
-            現状から新規
-          </button>
-          <button
-            disabled={plans.length >= planningLimits.scenarios}
-            onClick={() => addScenario(true)}
-          >
-            複製
-          </button>
-          <button onClick={() => persist(plans)}>案を保存</button>
-          <button onClick={removeScenario}>案を削除</button>
-        </div>
-        <small>
-          基準 第{active.baselineWeek}週 / 現在 第{g.week}週　
-          {deferred !== active ? "試算更新中" : ""}
-          　本編への反映機能はありません。
-        </small>
-        <div className="chainSummary planSummary">
-          {(
-            [
-              ["計画人員", e?.employees],
-              ["初期投資", cash(e?.investment)],
-              ["週次人件費", cash(e?.finance.wages)],
-              ["設備維持費", cash(e?.finance.maintenance)],
-              ["週末資金見込", cash(e?.finance.forecast)],
-            ] as const
-          ).map(([label, value]) => (
-            <div key={label}>
-              <small>{label}</small>
-              <b
-                className={
-                  label === "週末資金見込" && (e?.finance.forecast ?? 0) < 0
-                    ? "negative"
-                    : ""
-                }
+      <Hint
+        text={
+          tab === 4
+            ? "商品企画書は独立した机上試算です。市場情報と仮定を比較してから実際の経営を判断しましょう。"
+            : advice
+        }
+      />
+      {tab !== 4 && (
+        <div className="planTop">
+          <div className="planInline">
+            <b>机上計画・本編未反映</b>
+            <small>端末のみ保存　{status}</small>
+          </div>
+          <div className="planToolbar">
+            <label>
+              計画案
+              <select
+                aria-label="計画案"
+                value={active.id}
+                onChange={(x) => setId(x.target.value)}
               >
-                {value ?? "—"}
-              </b>
-            </div>
-          ))}
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              案の名称
+              <input
+                aria-label="案の名称"
+                value={active.name}
+                maxLength={90}
+                onChange={(e) =>
+                  change((d) => {
+                    d.name = e.target.value;
+                  })
+                }
+              />
+            </label>
+            <button
+              disabled={plans.length >= planningLimits.scenarios}
+              onClick={() => addScenario(false)}
+            >
+              現状から新規
+            </button>
+            <button
+              disabled={plans.length >= planningLimits.scenarios}
+              onClick={() => addScenario(true)}
+            >
+              複製
+            </button>
+            <button onClick={() => persist(plans)}>案を保存</button>
+            <button onClick={removeScenario}>案を削除</button>
+          </div>
+          <small>
+            基準 第{active.baselineWeek}週 / 現在 第{g.week}週　
+            {deferred !== active ? "試算更新中" : ""}
+            　本編への反映機能はありません。
+          </small>
+          <div className="chainSummary planSummary">
+            {(
+              [
+                ["計画人員", e?.employees],
+                ["初期投資", cash(e?.investment)],
+                ["週次人件費", cash(e?.finance.wages)],
+                ["設備維持費", cash(e?.finance.maintenance)],
+                ["週末資金見込", cash(e?.finance.forecast)],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <small>{label}</small>
+                <b
+                  className={
+                    label === "週末資金見込" && (e?.finance.forecast ?? 0) < 0
+                      ? "negative"
+                      : ""
+                  }
+                >
+                  {value ?? "—"}
+                </b>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <div className="tabs planTabs" aria-label="経営計画室の表示切替">
         {[
           "生産・販売計画",
           "組織・ユニット",
           "採用・設備・構想",
           "案比較・資金",
+          "商品企画",
         ].map((name, i) => (
           <button
             key={i}
@@ -232,7 +242,14 @@ export function PlanningRoom({ owner = "" }: { owner?: string }) {
         ))}
       </div>
       <div className="planBody">
-        <Issues issues={issues} />
+        {tab !== 4 && <Issues issues={issues} />}
+        {tab === 4 && (
+          <ProductBriefs
+            key={JSON.stringify([owner, scope.world, scope.company])}
+            g={g}
+            owner={owner}
+          />
+        )}
         {tab === 0 && (
           <PlanFlow
             g={g}

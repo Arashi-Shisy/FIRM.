@@ -15,3 +15,6 @@
 
 ## 検証
 `node --import tsx --test tests/planning-room.test.js`。操作は `npm run test:browser:planning`（PCとスマホ）。
+
+## 独立商品企画書
+「商品企画」タブは通常計画とは別の端末保存を利用。企画仕様・市場・開発・生産販路・事業性の3シナリオを試算でき、本編・通常計画への反映操作はありません。[製品別採算・商品企画](PRODUCT_PROFIT.md) のB2を参照。
