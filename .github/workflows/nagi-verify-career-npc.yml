@@ -1,0 +1,56 @@
+name: Verify career B2 with NPC hiring
+on:
+  push:
+    branches: [nagi/verify-career-npc-7eb4e06]
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7eb4e06d2f8cb1d452fc605ef948d7a99ebf1a22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:world -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-npc-world
+          path: test-results/world-full.json
+  strategies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7eb4e06d2f8cb1d452fc605ef948d7a99ebf1a22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:strategies -- --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: career-npc-strategies
+          path: test-results/strategies-full.json
+  unit-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7eb4e06d2f8cb1d452fc605ef948d7a99ebf1a22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+        env:
+          BUILT: "1"
