@@ -689,15 +689,20 @@ export function Reorganization() {
                         <span>
                           {f.lots.length} 件／簿価 {money(f.value)}
                         </span>
-                        <small>能力 {f.capacity}</small>
+                        <small>能力 {f.capacity}pt/週</small>
                         {draft.kind === "establish" &&
                           f.lots.map((l) => (
                             <span key={l.index}>
-                              {toggle(
-                                "equipment",
-                                l.index,
-                                "#" + l.index + " " + money(l.value),
-                              )}
+                              {l.dedicated
+                                ? "専用設備 #" +
+                                  l.index +
+                                  " 自動移管 " +
+                                  money(l.value)
+                                : toggle(
+                                    "equipment",
+                                    l.index,
+                                    "#" + l.index + " " + money(l.value),
+                                  )}
                             </span>
                           ))}
                         {f.shared && <span className="warn">両社使用</span>}
@@ -753,7 +758,12 @@ export function Reorganization() {
                           0,
                         ) +
                         "個・設備 " +
-                        (allocation.equipment?.length ?? 0) +
+                        ((allocation.equipment?.length ?? 0) +
+                          preview.dependencies.facilities.reduce(
+                            (n, f) =>
+                              n + f.lots.filter((l) => l.dedicated).length,
+                            0,
+                          )) +
                         "件・契約 " +
                         (allocation.contracts?.length ?? 0) +
                         "件"}

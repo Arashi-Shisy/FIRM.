@@ -17,7 +17,8 @@ import { Crest, Gauge } from "../components/Visual";
 import { Modal, RoleBadge, Rating, Table, useGame } from "../components/ui";
 import { roles, skill, roleOrder, tradePoints } from "../engine";
 import { multiplier, limit } from "../engine/economy";
-import { facilityAllocation, lineChoice } from "../engine/facilities";
+import { productionPlan } from "../engine/planning";
+import { staffingGuide, lineChoice } from "../engine/facilities";
 import { Organization } from "./Personnel";
 import { state } from "./Overview";
 type Source = { department: boolean; index: number };
@@ -25,7 +26,8 @@ const size = 12;
 export function Units() {
   const { g, open, dispatch, go } = useGame();
   const groups = g.economy.groups;
-  const facilities = facilityAllocation(g);
+  const plan = productionPlan(g),
+    facilities = plan.facilities;
   const [edit, setEdit] = useState<number>();
   const [moving, select] = useState<Source>();
   const [drag, setDrag] = useState<Source>();
@@ -219,6 +221,9 @@ export function Units() {
     };
   }
   function card(index: number) {
+    const parent = groups.findIndex(
+      (a) => !a.division && a.children.includes(index),
+    );
     const u = g.units[index],
       t = u.task,
       mode = state(u),
@@ -313,7 +318,33 @@ export function Units() {
                 {u.facilityLine ? "専用" : "共用"}
               </summary>
               <small>
-                専用設備は1セット。他のユニットと能力を共有しません。
+                設備配分{" "}
+                {t.role === 1
+                  ? (plan.points.get(u) ?? 0)
+                  : (plan.shops.get(u) ?? 0)}
+                pt/週 ・
+                {t.role === 1
+                  ? " 生産能力 " +
+                    (plan.output.get(u) ?? 0) +
+                    "個/週 ・ 計画 " +
+                    (plan.limits.get(u) ?? 0) +
+                    "個"
+                  : " 店舗販売枠 " + (plan.shops.get(u) ?? 0) + "個/週"}
+                {u.facilityLine && (
+                  <>
+                    {" "}
+                    ・ 適正人員の目安 {staffingGuide(g, u)}名（現在
+                    {u.ids.length}名）
+                    {facilities.assigned.get(u)?.map((i) => {
+                      const lot = g.book!.equipment[i][2]!;
+                      return (
+                        " ・ 前週稼働率 " +
+                        Math.round((lot.used / lot.capacity) * 100) +
+                        "%"
+                      );
+                    })}
+                  </>
+                )}
               </small>
               <div className="stationOps">
                 <button
@@ -324,6 +355,19 @@ export function Units() {
                 >
                   共用設備に戻す
                 </button>
+                {t.role === 1 && (
+                  <button
+                    onClick={() =>
+                      open({
+                        kind: "team",
+                        copyLine: index,
+                        parent: parent < 0 ? undefined : parent,
+                      })
+                    }
+                  >
+                    ラインを複製
+                  </button>
+                )}
                 {(["small", "large"] as const).map((size) => {
                   const choice = lineChoice(g, u, size)!;
                   const current =

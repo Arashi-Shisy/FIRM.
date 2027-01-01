@@ -4,7 +4,7 @@ import { A, carrying, liabilities } from "./accounting";
 import { firmState } from "./business";
 import { materials } from "./catalog";
 import { live } from "./contracts";
-import { keyFor } from "./facilities";
+import { facilityAllocation, keyFor } from "./facilities";
 import { groupSnapshot } from "./groupManagement";
 import { lines } from "./portfolio";
 import type { Game, Unit } from "./types";
@@ -253,10 +253,24 @@ function dependencies(
           ]
         : [];
     });
+  const allocation = facilityAllocation(s);
+  const follows = new Set(
+    moved.flatMap((u) => allocation.assigned.get(u) ?? []),
+  );
+  const stays = new Set(
+    remaining.flatMap((u) => allocation.assigned.get(u) ?? []),
+  );
   const facilities = [...equipment].sort().map((name) => {
     const lots = (s.book?.equipment ?? []).flatMap((l, index) =>
-      l[2]?.key === name
-        ? [{ index, value: l[0], capacity: l[2].capacity }]
+      l[2]?.key === name && (all || !stays.has(index))
+        ? [
+            {
+              index,
+              dedicated: follows.has(index),
+              value: l[0],
+              capacity: l[2].capacity,
+            },
+          ]
         : [],
     );
     return {

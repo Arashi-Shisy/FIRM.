@@ -2,7 +2,13 @@ import type { Company } from "./business";
 import { field, roles } from "./catalog";
 import { live } from "./contracts";
 import { candidates, choosePlan, type EntryPlan } from "./entryPlan";
-import { dispose, holdings, install } from "./facilities";
+import {
+  automaticSize,
+  spareLots,
+  dispose,
+  holdings,
+  install,
+} from "./facilities";
 import type { Management } from "./management";
 import { npcProductName } from "./naming";
 import { staffPlan, vacant } from "./workforce";
@@ -77,7 +83,7 @@ function prepare(c: Company, m: Management, entry: Entry) {
     f = g.economy.firms[c.id];
   function open(task: Task) {
     const role = task.role;
-    const team = g.units.find(
+    let team = g.units.find(
       (u) =>
         u.role === role &&
         !u.task &&
@@ -85,14 +91,12 @@ function prepare(c: Company, m: Management, entry: Entry) {
         !u.ids.length &&
         u.inbound == null,
     );
-    if (team) team.vacancy = task;
-    else
-      g.units.push({
-        role,
-        name: roles[role] + " " + (g.units.length + 1),
-        ids: [],
-        vacancy: task,
-      });
+    if (!team) {
+      team = { role, name: roles[role] + " " + (g.units.length + 1), ids: [] };
+      g.units.push(team);
+    }
+    team.vacancy = task;
+    if (role === 1 || role === 3) team.facilityLine = automaticSize(g, team);
   }
   let sku = item;
   if (p.mode === "製品製造") {
@@ -130,7 +134,7 @@ function prepare(c: Company, m: Management, entry: Entry) {
     entry.reason = "資金不足";
     return;
   }
-  for (const k of p.equipment) if (!holdings(g.book).has(k)) install(g, k);
+  for (const k of p.equipment) if (!spareLots(g, k)) install(g, k);
   if (p.mode === "小売" || p.mode === "卸売") info.channel = p.mode;
   else {
     delete info.channel;

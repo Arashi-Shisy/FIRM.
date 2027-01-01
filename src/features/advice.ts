@@ -22,7 +22,12 @@ import {
   productionTargets,
   campaignTerms,
 } from "../engine/management";
-import { requirement, keyFor } from "../engine/facilities";
+import {
+  automaticSize,
+  facilityAllocation,
+  requirement,
+  keyFor,
+} from "../engine/facilities";
 import { roles, skill, inputQty } from "../engine/catalog";
 import type { briefing } from "./briefing";
 export function expression(r: ReturnType<typeof briefing>[number]) {
@@ -156,6 +161,20 @@ export function investmentTip(g: Game, key: string) {
     f = finances(g);
   const idle =
     !need && !g.units.some((u) => keyFor(g, u.task ?? u.vacancy) === key);
+  const missing = [...facilityAllocation(g).assigned].find(
+    ([u, indices]) => !indices.length && keyFor(g, u.task ?? u.vacancy) === key,
+  );
+  if (missing) {
+    const lot = packageFor(key, missing[0].facilityLine === "large");
+    return (
+      missing[0].name +
+      "は専用設備が不足しています。" +
+      lot.capacity +
+      "pt/週の設備を再割当するか、" +
+      lot.cost +
+      "万円で購入できます。"
+    );
+  }
   const action =
     a && idle
       ? "割当予定がないため維持費を減らす縮小案を推奨します。"
@@ -202,6 +221,9 @@ function preview(g: Game, draft: Draft) {
     task: isTrade(draft.task) ? pack(rows) : draft.task,
   };
   const state = { ...g, units, book: g.book ?? playerBook(g) };
+  if (draft.task.role === 1 && (draft.install || !g.units[draft.index].task))
+    units[draft.index].facilityLine =
+      draft.install || automaticSize(state, units[draft.index]);
   if (draft.task.role === 1 && draft.install) {
     const key = facility(g.items[draft.task.item]);
     const lot = packageFor(key, draft.install === "large");
@@ -488,7 +510,9 @@ export function assignmentTip(
     );
   }
   const installed = holdings(state.book).get(facility(p))?.capacity ?? 0;
-  const cap = unit ? (plan.limits.get(unit) ?? 0) : installed;
+  const cap = unit
+    ? (plan.limits.get(unit) ?? 0)
+    : (plan.capacity.get(id) ?? 0);
   const lines = Math.max(
     1,
     state.units.filter(
@@ -516,7 +540,7 @@ export function assignmentTip(
       : "全量の外部見積は未確認です。";
   return (
     (n === 0 ? "入力は計画休止です。" : "") +
-    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!installed ? "設備がなく内製は見送りましょう。" : !cap ? "人員・共有枠・入力上限・在庫目標から今週は休止です。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製総コストは約${fmt(compare.make.total)}万円/個、追加設備取得${fmt(compare.make.investment)}万円。${sourcing}` +
+    `直近販売${sold}個、卸契約は週${committed}個。目標在庫${target.goalStock}個、週産上限${limit}個が目安です。${!installed ? "設備がなく内製は見送りましょう。" : !cap ? "人員・設備配分・入力上限・在庫目標から今週は休止です。" : !limit ? "在庫が足りているので休止を推奨します。" : ""}週${qty}個なら内製総コストは約${fmt(compare.make.total)}万円/個、追加設備取得${fmt(compare.make.investment)}万円。${sourcing}` +
     productTip(g, id)
   );
 }

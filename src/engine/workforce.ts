@@ -1,3 +1,4 @@
+import { productionCoefficient } from "./productionCoefficients";
 import {
   growthOpportunity,
   increaseTradeTargets,
@@ -12,6 +13,11 @@ import type { Contract, Desk } from "./contracts";
 import { materials, roles, skill } from "./catalog";
 import { throughput } from "./design";
 import {
+  automaticSize,
+  spareLots,
+  lineChoice,
+  configureFacilityLine,
+  laborOutput,
   facility,
   FACILITY_CAPACITY_LIMIT,
   holdings,
@@ -23,7 +29,7 @@ import {
 } from "./facilities";
 import { indexFor } from "./indexes";
 import { finished } from "./publicity";
-import { isTrade, type Unit, type Game, type Task } from "./types";
+import { tradePoints, isTrade, type Unit, type Game, type Task } from "./types";
 
 export interface Workforce {
   observations?: { week: number; lines: Record<number, Activity> }[];
@@ -106,7 +112,7 @@ export function observe(
     if (t?.role === 1) {
       items.add(t.item);
       const a = activity(c, market(t.item));
-      a.capacity += throughput(g.items[t.item], skill(g, u), 0);
+      a.capacity += laborOutput(g, u, g.items[t.item]);
       a.planned += plan.limits.get(u) ?? 0;
       if (u.status === "操業資金不足") a.funds = 1;
     }
@@ -369,8 +375,10 @@ function open(c: Company, role: 1 | 2 | 3 | 6, id: number, task?: Task) {
     team = { role, ids: [], name: roles[role] + " " + (g.units.length + 1) };
     g.units.push(team);
   }
-  if (task) team.vacancy = task;
-  else team.inbound = id;
+  if (task) {
+    team.vacancy = task;
+    if (role === 1 || role === 3) team.facilityLine = automaticSize(g, team);
+  } else team.inbound = id;
 }
 
 export function quarterly(
@@ -449,6 +457,57 @@ export function quarterly(
       losses: 0,
     };
     targets[id] = target;
+    // When several stores repeatedly exhaust incoming mass-produced stock,
+    // let an existing desk order up to the observed selling slots. Keep
+    // contracted rows intact and use another staffed portfolio for any gap.
+    if (
+      shops.length > 1 &&
+      productionCoefficient(x) > 1 &&
+      g.companies[c.id].channel === "小売" &&
+      sum.gross > 0 &&
+      sum.funds < 3 &&
+      weeks.filter((w) => w.retail > 0 && w.stock <= 1 && w.need > w.bought)
+        .length >= 3
+    ) {
+      const rows = buys.flatMap((u) =>
+        u.ids.length && route(u) ? [route(u)!] : [],
+      );
+      const slots = Math.min(
+        999,
+        Math.ceil(Math.max(sum.slots / n, weeks.at(-1)!.slots)),
+      );
+      const gap = slots - rows.reduce((s, t) => s + t.count, 0);
+      if (gap > 0 && spare > gap * market.average * 2) {
+        if (rows.some((t) => !t.contractId)) increaseTradeTargets(rows, slots);
+        else if (rows.length) {
+          const desk = g.units.find(
+            (u) =>
+              u.role === 6 &&
+              u.ids.length &&
+              !route(u) &&
+              !u.vacancy &&
+              u.inbound == null &&
+              (u.managed ?? 0) + 2 <= tradePoints(skill(g, u)) &&
+              tradeLines(u.task).length < 3,
+          );
+          if (desk) {
+            desk.task = pack([
+              ...tradeLines(desk.task),
+              {
+                role: 6,
+                item: sku,
+                buy: true,
+                company: -1,
+                count: gap,
+                credit: true,
+                label: x.name + " 補完仕入",
+              },
+            ]);
+            record(x.name + "の店舗欠品に対し別の調達担当で補完");
+          }
+        }
+      }
+    }
     const costs = [...lines, ...shops, ...sales, ...buys].reduce(
       (s, u) =>
         s +
@@ -491,7 +550,7 @@ export function quarterly(
         (u) => u.task?.role === 3 && u.task.list.length < 3,
       )?.task;
       const pool = assets.get(retail);
-      const room = Math.max(0, (pool?.capacity ?? 0) - (pool?.used ?? 0));
+      const room = existing || spareLots(g, retail) ? 10 : 0;
       const volume = Math.min(
         8,
         Math.floor(sum.stock / n),
@@ -715,7 +774,7 @@ export function quarterly(
       sum.need > 0 &&
       sum.bought < sum.need * 0.7
     ) {
-      const count = Math.min(throughput(x, 60, 0), Math.ceil(sum.need / n));
+      const count = Math.min(throughput(x, 51, 0), Math.ceil(sum.need / n));
       const make = makeCost(g, id, count);
       const saved = (x.cost ?? market.average) - make.additional;
       if (
@@ -763,43 +822,67 @@ export function quarterly(
       volume > sum.made / n &&
       sellout >= 4
     ) {
-      const plant = facility(x),
-        pool = assets.get(plant);
+      key = facility(x);
+      const pool = assets.get(key);
       if (
+        lines.some((u) => !u.facilityLine) &&
         pool &&
         pool.used >= pool.capacity * 0.8 &&
         sum.capacity > sum.made * 1.05
       ) {
-        key = plant;
-        reason = "生産設備の稼働上限";
-      } else if (volume > sum.capacity / n && sum.made >= sum.capacity * 0.8) {
-        role = 1;
-        reason = "生産担当の能力上限";
-        task = { role: 1, item: sku, label: x.name + " 生産" };
-        if (!pool || pool.capacity - pool.used < step) key = plant;
-      }
+        reason = "共用設備の稼働上限";
+      } else role = 1;
+      reason ||= "生産ラインの稼働上限";
+      task = { role: 1, item: sku, label: x.name + " 生産" };
     } else if (
       shopFull >= 6 &&
       step > 0 &&
       shops.length &&
       (sum.stock >= n || (!lines.length && sum.bought >= sum.retail))
     ) {
-      const pool = assets.get(retail);
-      if (!pool || pool.capacity - pool.used < step) key = retail;
-      if (
-        shops.reduce((s, u) => s + loadFor(g, u), 0) <
-        sum.retail / n + step
-      ) {
-        role = 3;
-        task = {
-          role: 3,
-          name: "増店" + g.week + "・" + id,
-          list: [sku],
-          rate: shops[0].task?.role === 3 ? shops[0].task.rate : 115,
-          label: x.name + " 販売",
-        };
-      }
+      key = retail;
+      role = 3;
+      task = {
+        role: 3,
+        name: "増店" + g.week + "・" + id,
+        list: [sku],
+        rate: shops[0].task?.role === 3 ? shops[0].task.rate : 115,
+        label: x.name + " 販売",
+      };
       reason = "店舗販売枠の継続的な不足";
+    }
+    if (key && (role === 1 || role === 3)) {
+      const upgrade = (role === 1 ? lines : shops).find(
+        (u) =>
+          u.facilityLine === "small" &&
+          loadFor(g, u) === 10 &&
+          loadFor(g, { ...u, facilityLine: "large" }) > 10,
+      );
+      if (upgrade) {
+        const choice = lineChoice(g, upgrade, "large")!;
+        const cost = choice.available ? 0 : choice.cost;
+        const gain = Math.min(
+          step,
+          role === 1
+            ? laborOutput(g, upgrade, x) -
+                Math.floor(10 * productionCoefficient(x))
+            : loadFor(g, { ...upgrade, facilityLine: "large" }) - 10,
+        );
+        const budget = cost + choice.fee * reserve + unitCost * gain * 2;
+        if (
+          (choice.available || choice.canBuy) &&
+          spare >= budget &&
+          gain * margin > choice.fee + cost / 52
+        ) {
+          configureFacilityLine(g, upgrade, "large", true);
+          assets.set(key, holdings(g.book).get(key)!);
+          spare -= budget;
+          target.volume = base + gain;
+          target.action = "拡大";
+          record(key + "を大型化。稼働上限と販売実績を確認");
+          continue;
+        }
+      }
     }
     const pkg = key ? packageFor(key) : undefined;
     const linkedMargin =
@@ -844,7 +927,7 @@ export function quarterly(
         ? Math.max(
             1,
             Math.min(
-              throughput(x, 60, 0),
+              throughput(x, 51, 0),
               Math.floor(sum.capacity / n / Math.max(1, peers)),
             ),
           )
@@ -882,6 +965,8 @@ export function quarterly(
     }
     requested = Math.max(0, Math.min(requested, 999 - Math.ceil(avg)));
     const pool = key ? assets.get(key) : undefined;
+    const lotOutput =
+      staffCapacity || Math.floor(10 * productionCoefficient(x));
     const plan = planExpansion({
       requested,
       staffCapacity,
@@ -895,10 +980,13 @@ export function quarterly(
         role === 6 && downstream ? (x.cost ?? market.average) : unitCost,
       equipment: pkg
         ? {
-            existing: pool?.capacity ?? 0,
-            free: Math.max(0, (pool?.capacity ?? 0) - (pool?.used ?? 0)),
-            maxCapacity: FACILITY_CAPACITY_LIMIT,
-            capacity: pkg.capacity,
+            // One new team needs one whole lot. Express the budget in saleable units.
+            existing:
+              Math.ceil((pool?.capacity ?? 0) / pkg.capacity) * lotOutput,
+            free: spareLots(g, key!) * lotOutput,
+            maxCapacity:
+              Math.floor(FACILITY_CAPACITY_LIMIT / pkg.capacity) * lotOutput,
+            capacity: lotOutput,
             cost: pkg.cost,
             fee: pkg.fee,
             life: pkg.life,

@@ -1,3 +1,9 @@
+import {
+  productionCoefficient,
+  productionCoefficients,
+} from "../src/engine/productionCoefficients.ts";
+import { seedWorld } from "../src/engine/catalog.ts";
+import { throughput } from "../src/engine/design.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, apply, advance, restore } from "../src/engine/index.ts";
@@ -12,7 +18,7 @@ import {
 } from "../src/engine/facilities.ts";
 import { productionPlan } from "../src/engine/planning.ts";
 
-function setup(role = 1) {
+function setup(role = 1, legacy = true) {
   let g = world("専用設備", 42, "test", { companies: 20 });
   for (let i = 0; i < 3; i++) {
     g = apply(g, { type: "hire", id: i, salary: 9, job: role });
@@ -23,10 +29,11 @@ function setup(role = 1) {
       index: i,
       task:
         role === 1
-          ? { role: 1, item: 0, label: "電子部品", stock: 100 }
+          ? { role: 1, item: 0, label: "電子部品", stock: 200 }
           : { role: 3, name: "店" + i, list: [0], rate: 100, label: "店舗" },
     });
   }
+  if (legacy) for (const u of g.units) delete u.facilityLine;
   return g;
 }
 test("専用ラインは一つの設備を独占し、共用設備との重複使用がない", () => {
@@ -47,16 +54,16 @@ test("専用ラインは一つの設備を独占し、共用設備との重複�
   const plan = productionPlan(g);
   assert.deepEqual(facilityAccess(plan.facilities, g.units[0]), [0]);
   assert.deepEqual(facilityAccess(plan.facilities, g.units[1]), [1]);
-  assert.equal(plan.capacity.get(0), 30);
+  assert.equal(plan.capacity.get(0), 116);
   const old = restore(JSON.parse(JSON.stringify(g)));
   advance(g);
   advance(old);
   assert.deepEqual(g, old);
-  assert.equal(g.items[0].qty, 30);
+  assert.equal(g.items[0].qty, 116);
   assert.equal(g.book.balance[A.Inventory], carrying(g.items[0]));
   assert.deepEqual(
     g.book.equipment.map((l) => l[2].used),
-    [10, 20],
+    [9, 20],
   );
 });
 test("設備購入・割当・大型化を既存帳簿に記録し、解体すると共用に戻る", () => {
@@ -103,4 +110,59 @@ test("設備が移管・売却され不足した専用ラインは共用設備�
   assert.deepEqual(facilityAccess(p.facilities, g.units[0]), []);
   assert.equal(p.limits.get(g.units[0]), 0);
   assert.ok(p.limits.get(g.units[1]) > 0);
+});
+
+test("150品目と自社SKUは同じ係数を参照し、端数はライン単位で切り捨てる", () => {
+  const g = seedWorld("品目", 42, "test", { companies: 500 });
+  assert.equal(g.items.length, 150);
+  for (const item of g.items) {
+    assert.ok(productionCoefficients[item.name] > 0, item.name);
+    assert.equal(
+      productionCoefficient({ name: "新製品", category: item.name }),
+      productionCoefficient(item),
+    );
+  }
+  assert.equal(throughput({ name: "スーパーカー" }, 84, 0), 2);
+  assert.equal(
+    throughput({ name: "コンパクトカー", efficiency: 1.2 }, 84, 0),
+    9,
+  );
+  assert.equal(productionCoefficient({ name: "未知" }), 1);
+});
+test("専用ラインを複製し、同一品目の在庫目標を共有。使用ptと棚卸を実数で記帳", () => {
+  let g = setup(1, false);
+  for (const i of [2, 1]) g = apply(g, { type: "deleteTeam", index: i });
+  const key = facility(g.items[0]);
+  g = apply(g, { type: "invest", key });
+  assert.equal(g.units[0].facilityLine, "small");
+  g.units[0].task.stock = 41;
+  const copy = { type: "team", role: 1, copyLine: 0, ids: [1], name: "第二" };
+  const before = structuredClone(g);
+  assert.throws(() => apply(g, copy), /設備/);
+  assert.deepEqual(g, before);
+  g = apply(g, { ...copy, buy: true });
+  assert.notEqual(g.units[0].task, g.units[1].task);
+  assert.deepEqual([...productionPlan(g).limits.values()], [36, 5]);
+  advance(g);
+  assert.equal(g.items[0].qty, 41);
+  assert.deepEqual(
+    g.book.equipment.map((l) => l[2].used),
+    [9, 1.25],
+  );
+  assert.equal(g.book.balance[A.Inventory], carrying(g.items[0]));
+  const restored = restore(JSON.parse(JSON.stringify(g)));
+  advance(g);
+  advance(restored);
+  assert.deepEqual(restored, g);
+});
+test("新店舗は空いている大型を自動使用し、残りの店舗は購入まで停止", () => {
+  let g = setup(3, false);
+  g = apply(g, { type: "invest", key: retail, large: true });
+  const task = g.units[0].task;
+  g = apply(g, { type: "release", index: 0 });
+  g = apply(g, { type: "assign", index: 0, task });
+  assert.equal(g.units[0].facilityLine, "large");
+  const plan = productionPlan(g);
+  assert.ok(plan.shops.get(g.units[0]) > 0);
+  assert.equal(plan.shops.get(g.units[1]), 0);
 });

@@ -13,6 +13,7 @@ import { migratePublicityHistory } from "./publicity";
 import { isTrade } from "./types";
 import { propose, respond, type Response, type Terms, live } from "./contracts";
 import {
+  automaticSize,
   install,
   dispose,
   fitOpening,
@@ -175,6 +176,8 @@ type LocalCommand =
   | { type: "move"; department: boolean; index: number; parent: number | null }
   | {
       type: "team";
+      copyLine?: number;
+      buy?: boolean;
       parent?: number;
       index?: number;
       name: string;
@@ -460,6 +463,7 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       throw Error("商談・履行中です。契約一覧を確認してください");
   }
   if (
+    (c.type === "team" && c.copyLine != null) ||
     c.type === "bank" ||
     c.type === "invest" ||
     c.type === "dispose" ||
@@ -646,6 +650,14 @@ function applyLocal(state: Game, c: LocalCommand): Game {
         u.name = name;
         u.ids = c.ids;
       } else g.units.push({ role: c.role, name, ids: c.ids });
+      if (c.copyLine != null) {
+        const source = state.units[c.copyLine];
+        if (c.index != null || source?.task?.role !== 1 || c.role !== 1)
+          throw Error("複製する生産ラインを確認してください");
+        const added = g.units.at(-1)!;
+        assign(g, added, structuredClone(source.task));
+        configureFacilityLine(g, added, source.facilityLine ?? "small", c.buy);
+      }
       if (!u && c.parent != null)
         relocate(g, false, g.units.length - 1, c.parent);
       syncStaff(u ?? g.units.at(-1)!);
@@ -664,7 +676,10 @@ function applyLocal(state: Game, c: LocalCommand): Game {
       throw Error("契約一覧から操作してください");
     if (c.terms) propose(g, u, c.terms);
     const key = keyFor(g, u.task);
-    if (key && c.install) install(g, key, c.install === "large");
+    if (key && c.install) {
+      install(g, key, c.install === "large");
+      u.facilityLine = c.install;
+    } else if (key && c.type === "assign") u.facilityLine = automaticSize(g, u);
   }
   return g;
 }

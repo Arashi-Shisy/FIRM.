@@ -554,9 +554,9 @@ try {
   await detail.getByLabel(/試算数量/).fill("4");
   await detail.getByText("総コスト（万円/個）", { exact: true }).waitFor();
   await detail.getByText("追加負担（万円/個）", { exact: true }).waitFor();
-  await detail.getByRole("button", { name: /＋10個.*104 万円で取得/ }).click();
+  await detail.getByRole("button", { name: /＋10pt.*104 万円で取得/ }).click();
   await detail
-    .getByText(/週 20個/)
+    .getByText(/週 20pt/)
     .first()
     .waitFor();
   if (process.env.QA_SHOTS)

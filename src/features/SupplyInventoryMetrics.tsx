@@ -11,7 +11,10 @@ export function inventoryMetrics(g: Game, plan: Plan, id: number) {
   for (const u of g.units) {
     const t = u.task;
     if (t?.role !== 1 || !ids.has(t.item)) continue;
-    const target = t.stock ?? 2 * (plan.capacity.get(t.item) ?? 0);
+    const target =
+      plan.targets?.get(t.item) ??
+      t.stock ??
+      2 * (plan.capacity.get(t.item) ?? 0);
     targets.set(t.item, Math.max(targets.get(t.item) ?? 0, target));
   }
   const production = sum(plan.planned),

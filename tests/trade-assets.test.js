@@ -63,16 +63,22 @@ test("無設備では稼働せず、増設・遊休・売却を在庫と別に�
   const key = facility(g.items[0]);
   g = apply(g, { type: "invest", key });
   assert.equal(cashPlan(g).maintenance, 1);
-  assert.deepEqual([...productionPlan(g).limits.values()], [5, 5]);
+  assert.deepEqual([...productionPlan(g).points.values()], [9, 0]);
+  for (const u of g.units) {
+    delete u.facilityLine;
+    u.task.stock = 100;
+  }
+  assert.deepEqual([...productionPlan(g).points.values()], [5, 5]);
+  assert.deepEqual([...productionPlan(g).limits.values()], [20, 20]);
   const before = structuredClone(g);
   const expansion = apply(g, { type: "invest", key });
   assert.deepEqual(g, before);
   assert.ok(
-    [...productionPlan(expansion).limits.values()].reduce((a, b) => a + b) > 10,
+    [...productionPlan(expansion).limits.values()].reduce((a, b) => a + b) > 40,
   );
   advance(g);
-  assert.equal(g.items[0].qty, 10);
-  assert.equal(g.book.running, 20);
+  assert.equal(g.items[0].qty, 40);
+  assert.equal(g.book.running, 80);
   assert.equal(g.book.balance[A.Inventory], carrying(g.items[0]));
   assert.equal(holdings(g.book).get(key).used, 10);
   assert.ok(estimate(g, 0, 1).total > offers(g, 0, true)[0].price);

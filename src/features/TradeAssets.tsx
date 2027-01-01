@@ -14,6 +14,8 @@ import { sourcingCost, sourcingRecommendation } from "../engine/sourcing";
 import { productionPlan } from "../engine/planning";
 import { inputQty, type Game, type Unit } from "../engine";
 import {
+  spareLots,
+  automaticSize,
   facility,
   retail,
   holdings,
@@ -44,11 +46,21 @@ export function InvestmentChoice({
 }) {
   const { g } = useGame();
   const owned = holdings(g.book).get(name)?.capacity ?? 0;
+  const available = spareLots(g, name, unit);
+  const size = automaticSize(g, unit, name);
   const gap = Math.max(0, requirement(g, name, unit) + load - owned);
   const choices = [
     {
       size: "" as const,
-      label: "追加なし" + (!owned ? "（取得まで休止）" : ""),
+      label:
+        "追加なし" +
+        (unit.task
+          ? ""
+          : available
+            ? size === "large"
+              ? "（大型を割当）"
+              : "（小型を割当）"
+            : "（取得まで休止）"),
       capacity: 0,
       cost: 0,
       fee: 0,
@@ -63,7 +75,7 @@ export function InvestmentChoice({
   return (
     <div>
       <h4>
-        {name}　保有 {owned}個/週 ・ 全社不足 {gap}個/週
+        {name}　保有 {owned}pt/週 ・ 全社不足 {gap}pt/週
       </h4>
       {gap > 0 && (
         <small>
@@ -78,11 +90,11 @@ export function InvestmentChoice({
         search={(s) => s.label}
         label="設備取得"
         name="install"
-        initial={[owned ? "" : "small"]}
+        initial={[available || unit.task ? "" : "small"]}
         onChange={(ids) => onInstall?.(ids[0] as "small" | "large" | "")}
         columns={[
           { label: "規模", left: true, value: (s) => s.label },
-          { label: "追加能力(個/週)", value: (s) => s.capacity },
+          { label: "追加能力(pt/週)", value: (s) => s.capacity },
           { label: "投資額(万円)", value: (s) => s.cost },
           { label: "維持費(万円/週)", value: (s) => s.fee },
           { label: "償却(週)", value: (s) => s.life },
@@ -99,7 +111,7 @@ function Purchase({ name }: { name: string }) {
   return (
     <>
       <p>
-        <b>{name}</b>　週 {owned?.capacity ?? 0}個 ・ 不足 {gap}個
+        <b>{name}</b>　週 {owned?.capacity ?? 0}pt ・ 不足 {gap}pt
       </p>
       <Comparison
         rows={[false, true].map((large) => ({
@@ -115,7 +127,7 @@ function Purchase({ name }: { name: string }) {
             left: true,
             value: (s) => (s.large ? "大規模" : "小規模"),
           },
-          { label: "追加能力(個/週)", value: (s) => s.capacity },
+          { label: "追加能力(pt/週)", value: (s) => s.capacity },
           { label: "投資額(万円)", value: (s) => s.cost },
           { label: "維持費(万円/週)", value: (s) => s.fee },
           { label: "償却(週)", value: (s) => s.life },
@@ -133,7 +145,7 @@ function Purchase({ name }: { name: string }) {
                   dispatch({ type: "invest", key: name, large: s.large })
                 }
               >
-                ＋{s.capacity}個/週　{money(s.cost)}で取得
+                ＋{s.capacity}pt/週　{money(s.cost)}で取得
               </button>
             ),
           },
@@ -205,7 +217,7 @@ export function ChainAssets({ id }: { id?: number }) {
     <article>
       <details>
         <summary>
-          {name}　{pool?.capacity ?? 0}個/週 ・ 投資
+          {name}　{pool?.capacity ?? 0}pt/週 ・ 投資
         </summary>
         <Purchase name={name} />
       </details>
@@ -399,7 +411,7 @@ export function AssetLedger() {
       </div>
       {assetTab === 0 && (
         <Table
-          titles="区分 処理能力/週 前週稼働率 簿価(万円) 維持費/週 縮小・売却"
+          titles="区分 能力(pt/週) 前週稼働率 簿価(万円) 維持費/週 縮小・売却"
           rows={groups.map(([key, a]) => [
             key,
             a.capacity,
@@ -431,7 +443,7 @@ export function AssetLedger() {
                         key +
                           "の能力を週" +
                           lot[2]!.capacity +
-                          "個縮小し、" +
+                          "pt縮小し、" +
                           money(price) +
                           "で売却しますか？",
                       )
@@ -439,7 +451,7 @@ export function AssetLedger() {
                       dispatch({ type: "dispose", key, large });
                   }}
                 >
-                  −{lot[2]!.capacity}個　{money(price)}
+                  −{lot[2]!.capacity}pt　{money(price)}
                 </button>
               );
             }),

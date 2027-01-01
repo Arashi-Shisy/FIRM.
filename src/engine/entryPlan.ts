@@ -3,6 +3,7 @@ import { forecast, throughput } from "./design";
 import {
   facility,
   holdings,
+  spareLots,
   operatingCost,
   packageFor,
   retail,
@@ -107,7 +108,8 @@ export function candidates(
       const weeks = (spec?.weeks ?? 0) + roles.length + 1;
       const development = (spec?.fee ?? 0) * (spec?.weeks ?? 0);
       const plant = equipment.reduce(
-        (n, k) => n + (owned.has(k) ? 0 : packageFor(k).cost),
+        (n, k) =>
+          n + (owned.has(k) && spareLots(g, k) ? 0 : packageFor(k).cost),
         0,
       );
       const fixed = equipment.reduce((n, k) => {
@@ -120,7 +122,7 @@ export function candidates(
       const reserve = Math.ceil(6 * (roles.length * wage + fixed));
       let volume = Math.min(
         small ? 4 : 8,
-        throughput(p, 60, 0),
+        make ? throughput(p, 51, 0) : 8,
         Math.ceil(
           demand /
             (1 +

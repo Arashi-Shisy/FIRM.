@@ -1,15 +1,8 @@
 import type { Game, Unit } from "./types";
 import { loadPoints, tradePoints } from "./types";
 import { skill } from "./catalog";
-import { throughput } from "./design";
-import {
-  estimate,
-  facility,
-  holdings,
-  keyFor,
-  loadFor,
-  packageFor,
-} from "./facilities";
+import { estimate as makeCost } from "./facilities";
+export { makeCost };
 import { offers } from "./partners";
 import { lines, ownerOf } from "./portfolio";
 
@@ -17,72 +10,6 @@ type Quote = Pick<
   ReturnType<typeof offers>[number],
   "company" | "price" | "capacity"
 >;
-
-// Management estimates only: never post to the ledger or change assignments.
-export function makeCost(g: Game, id: number, volume: number) {
-  const p = g.items[id],
-    key = facility(p);
-  const direct = estimate(g, id, volume).direct;
-  const assigned = g.units.filter(
-    (u) => u.ids.length && u.task?.role === 1 && u.task.item === id,
-  );
-  const pay = (u: Unit) => u.ids.reduce((n, i) => n + g.people[i].salary, 0);
-  let capacity = assigned.reduce(
-    (n, u) => n + throughput(p, skill(g, u), 0),
-    0,
-  );
-  let existingWages = assigned.reduce((n, u) => n + pay(u), 0);
-  for (const u of g.units) {
-    if (capacity >= volume) break;
-    if (
-      u.role !== 1 ||
-      !u.ids.length ||
-      u.task ||
-      u.vacancy ||
-      u.inbound != null
-    )
-      continue;
-    capacity += throughput(p, skill(g, u), 0);
-    existingWages += pay(u);
-  }
-  const newWorkers = Math.ceil(
-    Math.max(0, volume - capacity) / throughput(p, 60, 0),
-  );
-  const newWages = newWorkers * g.economy.wage;
-  const otherLoad = g.units.reduce(
-    (n, u) =>
-      n +
-      (keyFor(g, u.task) === key && !(u.task?.role === 1 && u.task.item === id)
-        ? loadFor(g, u)
-        : 0),
-    0,
-  );
-  const pool = holdings(g.book).get(key);
-  const owned = pool?.capacity ?? 0;
-  const available = Math.max(0, owned - otherLoad);
-  const used = Math.min(volume, available);
-  // Allocate shared existing overhead by planned use; no double charge across products.
-  const existingFixed =
-    pool && used
-      ? ((pool.fee + pool.depreciation) * used) / (used + otherLoad)
-      : 0;
-  const s = packageFor(key);
-  const extra = Math.ceil(Math.max(0, volume - available) / s.capacity);
-  const investment = extra * s.cost;
-  const newFixed = extra * (s.fee + s.cost / s.life);
-  const labor = (existingWages + newWages) / volume;
-  const fixed = (existingFixed + newFixed) / volume;
-  return {
-    direct,
-    labor,
-    fixed,
-    total: direct + labor + fixed,
-    additional: direct + (newWages + newFixed) / volume,
-    newWorkers,
-    investment,
-    feasible: owned + extra * s.capacity <= 999,
-  };
-}
 
 // Conservative weekly estimate: other lines retain their commitments and
 // at least their basic spot/contract workload or the observed recent load.

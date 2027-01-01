@@ -58,6 +58,8 @@ test("他社の販売と決算は公表週まで掲載しない。配信週と�
   const g = world("試験", 42, undefined, { companies: 20 }),
     ref = catalogueOf(g, 0)[0],
     life = itemAt(g, ref).life;
+  // Start just below a publication milestone independent of pre-game production.
+  life.total[2] = 99;
   g.economy.trades.push({
     week: 1,
     from: g.name,

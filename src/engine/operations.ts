@@ -1,3 +1,4 @@
+import { productionCoefficient } from "./productionCoefficients";
 import {
   operatingCost,
   recordUse,
@@ -133,7 +134,7 @@ function produce(
   const key = facility(p);
   const remaining = facilityRemaining(g.book, key, facilityLots);
   const cap = Math.min(
-    remaining,
+    Math.floor(remaining * productionCoefficient(p) + 1e-9),
     planned ??
       Math.min(
         throughput(p, s, 0),
@@ -160,7 +161,7 @@ function produce(
   const fee = operatingCost(p);
   if (!pay(g, n * fee)) return "操業資金不足";
   g.book!.running = (g.book!.running ?? 0) + n * fee;
-  recordUse(g.book!, facility(p), n, facilityLots);
+  recordUse(g.book!, facility(p), n / productionCoefficient(p), facilityLots);
   let cost = fee,
     quality = 0,
     parts = 0;

@@ -80,6 +80,7 @@ export type Popup = {
   index?: number;
   line?: number;
   parent?: number;
+  copyLine?: number;
   step?: Step;
   recruitTarget?: number;
 };

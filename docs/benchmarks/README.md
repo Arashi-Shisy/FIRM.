@@ -2,6 +2,7 @@
 
 ここは計測履歴。現行仕様・合格条件は [実装索引](../CODE_MAP.md) と [テストガイド](../TESTING.md) を参照する。異なる環境やコミットの処理時間は直接比較しない。
 
+- [生産ライン標準化と品目別生産係数](production-lines-a2.md)
 - [標準世界の供給網と消費者購買](market-competition.md)
 - [NPC創業・初売上・再建と自主廃業](npc-lifecycle.md)
 - [グループ経営と再編](group-execution.md)

@@ -1,3 +1,10 @@
+import { productionCoefficient } from "../engine/productionCoefficients";
+import {
+  automaticSize,
+  laborOutput,
+  lineChoice,
+  spareLots,
+} from "../engine/facilities";
 import { lines } from "../engine/portfolio";
 import { ItemSelect } from "../components/ItemSelect";
 import { field } from "../engine/catalog";
@@ -9,12 +16,7 @@ import { Hint } from "./Guide";
 import { itemAt } from "../engine/lifecycle";
 import { awareness, fame, releases } from "../engine/publicity";
 import { Recruitment } from "./Recruitment";
-import {
-  facility,
-  retail,
-  operatingCost,
-  holdings,
-} from "../engine/facilities";
+import { facility, retail, operatingCost } from "../engine/facilities";
 import { InvestmentChoice } from "./TradeAssets";
 import {
   forecast,
@@ -24,7 +26,6 @@ import {
   direction,
   budgets,
   type Effort,
-  throughput,
 } from "../engine/design";
 import { ChoiceTable } from "../components/Comparison";
 import { OfferComparison, OfferDetails } from "./OfferComparison";
@@ -272,11 +273,20 @@ export function Management({ popup }: { popup: Popup }) {
     );
   }
   if (kind === "team") {
+    const source = popup.copyLine == null ? undefined : g.units[popup.copyLine];
+    const copy = source && { ...source, ids: [] };
+    const quote =
+      copy &&
+      lineChoice(
+        { ...g, units: [...g.units, copy] },
+        copy,
+        copy.facilityLine ?? "small",
+      );
     const u = index == null ? undefined : g.units[index];
     return (
       <Modal
         title={
-          u?.name ||
+          (source ? source.name + "を複製" : u?.name) ||
           (popup.parent == null
             ? "ユニット新設"
             : g.economy.groups[popup.parent].name + " に新設")
@@ -284,10 +294,16 @@ export function Management({ popup }: { popup: Popup }) {
         close={close}
         ok={u ? "編成を更新" : "新設"}
         submit={(f) => {
-          const role = u?.role ?? step?.role ?? (Number(f.get("role")) as Role);
+          const role =
+            source?.role ??
+            u?.role ??
+            step?.role ??
+            (Number(f.get("role")) as Role);
           dispatch({
             type: "team",
             parent: popup.parent,
+            copyLine: popup.copyLine,
+            buy: !!quote && !quote.available,
             index,
             role,
             name: String(f.get("unitName")),
@@ -302,10 +318,20 @@ export function Management({ popup }: { popup: Popup }) {
           ユニット名（空欄で自動命名）
           <input name="unitName" maxLength={30} defaultValue={u?.name} />
         </label>
-        <p>
-          0人でも保存できます。全員を外すと割当が解除され、進行中の開発は進捗を失います。
-        </p>
-        <TeamMembers unit={u} step={step} />
+        {quote ? (
+          <p>
+            生産品目・週産上限・在庫目標を引き継ぎます。未配属の社員を選択してください。設備{" "}
+            {quote.capacity}pt/週 ・{" "}
+            {quote.available
+              ? "保有設備を割当（0万円）"
+              : quote.cost + "万円で購入・割当"}
+          </p>
+        ) : (
+          <p>
+            0人でも保存できます。全員を外すと割当が解除され、進行中の開発は進捗を失います。
+          </p>
+        )}
+        <TeamMembers unit={u} step={step} copying={!!source} />
       </Modal>
     );
   }
@@ -336,14 +362,18 @@ export function Management({ popup }: { popup: Popup }) {
   );
 }
 function TeamMembers({
+  copying,
   unit,
   step,
 }: {
+  copying?: boolean;
   unit?: import("../engine").Unit;
   step?: Step;
 }) {
   const { g } = useGame();
-  const [role, setRole] = useState(unit?.role ?? step?.role ?? 0);
+  const [role, setRole] = useState(
+    copying ? 1 : (unit?.role ?? step?.role ?? 0),
+  );
   const rows = g.people.flatMap((p, id) =>
     p.hired && !managerOf(g, id) && (!p.unit || p.unit === unit?.name)
       ? [{ p, id }]
@@ -352,6 +382,7 @@ function TeamMembers({
   return (
     <>
       {!unit &&
+        !copying &&
         (step ? (
           <p>{roles[step.role]}部門</p>
         ) : (
@@ -497,6 +528,15 @@ function Assignment({
       ? selected
       : options.findIndex(Boolean);
   const p = items[item];
+  const productionUnit =
+    role === 1 && p
+      ? {
+          ...unit,
+          facilityLine:
+            install ||
+            (current ? unit.facilityLine : automaticSize(g, unit, facility(p))),
+        }
+      : unit;
   const [investment, fund] = useState(dev?.investment ?? budgets[effort].fee);
   const [goal, targetQ] = useState(dev?.goal);
   const keep = dev?.item === item;
@@ -766,7 +806,7 @@ function Assignment({
                     },
                     install:
                       install ??
-                      (holdings(g.book).get(facility(p))?.capacity
+                      (spareLots(g, facility(p), unit) || current
                         ? ""
                         : "small"),
                   }
@@ -965,12 +1005,12 @@ function Assignment({
               type="number"
               min="0"
               max="999"
-              placeholder="自動・週産能力の2週分"
+              placeholder="自動・能力と需要から補充"
               defaultValue={current?.role === 1 ? current.stock : undefined}
             />
           </label>
           <p>
-            生産時点の全社在庫が目標に届くまで補充します。0で休止、空欄で自動に戻ります。
+            全社在庫が目標に届くまで補充します。0で休止、空欄で自動。量産品は販売実績と社内需要に応じて初期在庫を抑えます。
           </p>
           {p && (
             <>
@@ -978,7 +1018,20 @@ function Assignment({
                 titles="生産指標 値"
                 rows={[
                   ["生産数量倍率", Math.round((p.efficiency ?? 1) * 100) + "%"],
-                  ["人員上限(個/週)", throughput(p, skill(g, unit), 0)],
+                  ["生産係数(個/pt)", productionCoefficient(p)],
+                  ...(productionUnit.facilityLine
+                    ? [
+                        [
+                          "設備上限(個/週)",
+                          Math.floor(
+                            (productionUnit.facilityLine === "large"
+                              ? 30
+                              : 10) * productionCoefficient(p),
+                          ),
+                        ],
+                      ]
+                    : []),
+                  ["人員上限(個/週)", laborOutput(g, productionUnit, p)],
                   ["操業費(万円/個)", operatingCost(p)],
                 ]}
               />
@@ -986,9 +1039,11 @@ function Assignment({
                 name={facility(p)}
                 onInstall={setInstall}
                 unit={unit}
-                load={Math.min(
-                  limit ?? Infinity,
-                  throughput(p, skill(g, unit), 0),
+                load={Math.ceil(
+                  Math.min(
+                    limit ?? Infinity,
+                    laborOutput(g, productionUnit, p),
+                  ) / productionCoefficient(p),
                 )}
               />
             </>

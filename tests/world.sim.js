@@ -201,7 +201,48 @@ try {
         .filter((x, i) => x.listed && g.economy.firms[i]?.book.failed == null)
         .map((x) => yen(x))
         .sort((a, b) => a - b);
+      const industry = {};
+      for (const f of firms) {
+        const observations = f.business.management?.observations ?? [];
+        for (const row of observations) {
+          if (row.week < g.week - 13) continue;
+          for (const [id, line] of Object.entries(row.lines)) {
+            const item = g.items[id] ?? f.business.inventory[id];
+            const key = !item ? '分類外' : item.mat
+              ? item.component
+                ? "部品"
+                : "素材"
+              : item.group ?? "分類外";
+            const totals = (industry[key] ??= {
+              revenue: 0,
+              gross: 0,
+              made: 0,
+              sold: 0,
+            });
+            for (const metric of Object.keys(totals))
+              totals[metric] += line[metric];
+          }
+        }
+      }
       const result = {
+        industry,
+        surviving: firms
+          .slice(0, companies)
+          .filter((f) => f.book.failed == null).length,
+        sold: g.economy.markets.reduce(
+          (n, m) => n + m.products.reduce((s, p) => s + p.sold, 0),
+          0,
+        ),
+        materials: g.economy.markets
+          .filter((m) => m.material)
+          .reduce(
+            (a, m) => ({
+              demand: a.demand + m.demand,
+              supply: a.supply + m.supply,
+              unmet: a.unmet + m.material.unmet,
+            }),
+            { demand: 0, supply: 0, unmet: 0 },
+          ),
         stocks: {
           fills,
           listed: prices.length,

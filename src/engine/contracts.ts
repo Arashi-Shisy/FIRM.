@@ -1,3 +1,4 @@
+import { productionCoefficient } from "./productionCoefficients";
 import { lines, pack, tradeViews, ownerOf } from "./portfolio";
 import { blocked } from "./workforce";
 import { isTrade, tradePoints, loadPoints } from "./types";
@@ -8,7 +9,6 @@ import { negotiate } from "./exchange";
 import { transfer, type Company } from "./business";
 import { note } from "./lifecycle";
 import { A } from "./accounting";
-import { facility, holdings, loadFor } from "./facilities";
 
 export type Terms = { price: number; term: number; count?: number };
 export interface Contract extends Terms {
@@ -485,13 +485,15 @@ export function contractRound(g: Game, all: Company[], week: number) {
     const seller = all[d.seller],
       buyer = all[d.buyer],
       x = seller.state.items[d.sku];
-    const ability = seller.state.units.reduce(
-      (n, u) =>
-        n +
-        (u.task?.role === 1 && u.task.item === d.sku
-          ? loadFor(seller.state, u)
-          : 0),
-      0,
+    // A full warehouse can pause this week's replenishment. A staffed
+    // wholesale route can still sustain its weekly target after shipments.
+    const ability = Math.min(
+      seller.plan!.capacity.get(d.sku) ?? 0,
+      Math.max(
+        seller.plan!.routes.get(d.sku) ?? 0,
+        (seller.plan!.planned.get(d.sku) ?? 0) -
+          (seller.plan!.internal.get(d.item) ?? 0),
+      ),
     );
     const supply = Math.max(
       0,
@@ -503,17 +505,39 @@ export function contractRound(g: Game, all: Company[], week: number) {
             ? d.term
             : 1),
       ),
-      Math.min(
-        ability,
-        holdings(seller.state.book).get(facility(x))?.capacity ?? 0,
-      ),
+      ability,
       (seller.views ?? seller.state.units).some(
         (u) => isTrade(u.task) && u.task.buy && u.task.item === d.sku,
       )
         ? (seller.plan!.needs.get(d.sku) ?? 0)
         : 0,
     );
-    const demand = buyer.plan!.needs.get(d.item) ?? 0;
+    let demand = buyer.plan!.needs.get(d.item) ?? 0;
+    // A single slow week at a mixed shop should not set a long-term
+    // replenishment limit. Bound recent needs by actual staffed shop slots.
+    if (
+      d.owner === d.seller &&
+      buyer.controller === "policy" &&
+      demand > 0 &&
+      demand < d.count &&
+      x &&
+      productionCoefficient(x) > 1
+    ) {
+      const stores = [...buyer.plan!.shops].filter(
+        ([u]) => u.task?.role === 3 && u.task.list.includes(d.item),
+      );
+      const history =
+        buyer.state.economy.firms[
+          d.buyer
+        ]?.business?.management?.observations?.slice(-3);
+      if (stores.length > 1 && history?.length === 3) {
+        const recent = Math.ceil(
+          history.reduce((n, w) => n + (w.lines[d.item]?.need ?? 0), 0) / 3,
+        );
+        const slots = stores.reduce((n, [, s]) => n + s, 0);
+        demand = Math.max(demand, Math.min(recent, slots));
+      }
+    }
     const balance = buyer.state.book!.balance;
     const funds = buyer.state.cash + balance[A.Payable] + balance[A.Receivable];
     const spare = (id: number, n: number) =>

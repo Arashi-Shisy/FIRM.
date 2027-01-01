@@ -262,6 +262,8 @@ export function reorganize(
       ? sb.equipment.map((_, i) => i)
       : deps.facilities.flatMap((f) => f.lots.map((l) => l.index)),
   );
+  for (const f of deps.facilities)
+    for (const lot of f.lots) if (lot.dedicated) lotIds.add(lot.index);
   let inKind = 0;
   const moveValue = (account: A, n: number) => {
     if (absorb || !n) return;

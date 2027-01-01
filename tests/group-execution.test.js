@@ -372,3 +372,40 @@ test("社外CEOで空の会社を設立し同週の貸付と吸収を連結CFか
   assert.equal(r.investingCF, 0);
   assert.equal(r.financingCF, 0);
 });
+
+test("同種の専用設備は移管するラインだけに追随し、吸収後も稼働枠を維持", () => {
+  let g = root();
+  for (const i of [0, 1]) {
+    g = apply(g, { type: "team", role: 1, name: "工場" + i, ids: [i + 1] });
+    g = apply(g, {
+      type: "assign",
+      index: i,
+      task: { role: 1, item: 0, label: "製造" },
+      install: "small",
+    });
+  }
+  const opt = {
+    selected: ["20:unit:1", "20:person:2", "20:person:0"],
+    capital: 100,
+  };
+  assert.throws(() => split(g, opt, { equipment: [0] }));
+  g = split(g, opt);
+  assert.equal(g.book.equipment.length, 1);
+  const b = g.economy.firms[20];
+  assert.equal(b.book.equipment.length, 1);
+  assert.equal(b.business.units[0].facilityLine, "small");
+  g = act(g, "reorganize", {
+    draft: {
+      source: 20,
+      kind: "absorb",
+      placement: {},
+      selected: [],
+      capital: 0,
+      name: "",
+      mode: "autonomous",
+    },
+  });
+  check(g);
+  assert.equal(g.book.equipment.length, 2);
+  assert.equal(g.units.filter((u) => u.facilityLine === "small").length, 2);
+});

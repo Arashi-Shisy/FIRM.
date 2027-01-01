@@ -12,6 +12,10 @@ import { awareness, fame, finished, releases } from "./publicity";
 import {
   facility,
   FACILITY_CAPACITY_LIMIT,
+  facilityAllocation,
+  automaticSize,
+  spareLots,
+  laborOutput,
   holdings,
   install,
   packageFor,
@@ -142,7 +146,10 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
     if (m.idleSince) delete m.idleSince[id];
     team.ids.push(id);
     if (task.role === 2 && task.company === -1) team.inbound = task.item;
-    else assign(g, team, task);
+    else {
+      assign(g, team, task);
+      if (role === 1 || role === 3) team.facilityLine = automaticSize(g, team);
+    }
   }
   if (hires)
     g.economy.firms[c.id].business!.management!.events.push({
@@ -213,8 +220,7 @@ function expandDistribution(
     return false;
   const resale = wholesale || (!store && info.channel === "卸売");
   const newShop = !resale && !store;
-  const pkg =
-    newShop && !holdings(g.book).has(retail) ? packageFor(retail) : undefined;
+  const pkg = newShop && !spareLots(g, retail) ? packageFor(retail) : undefined;
   const available = (role: number) =>
     g.units.find(
       (u) =>
@@ -479,9 +485,7 @@ function commission(c: Company, pool: number[], sku: number, market: number) {
   const additions = [
     ...tasks.flatMap((t) => (t.role === 1 ? [facility(g.items[t.item])] : [])),
     ...(tasks.some((t) => t.role === 3) ? [retail] : []),
-  ].filter(
-    (key) => (owned.get(key)?.capacity ?? 0) - requirement(g, key) < volume,
-  );
+  ].filter((key) => !spareLots(g, key));
   if (
     additions.some(
       (key) =>
@@ -674,6 +678,23 @@ export function decide(c: Company, pool: number[], plans: Set<number>) {
     );
   for (const key of holdings(g.book).keys()) {
     const need = requirement(g, key);
+    const activeLines = g.units.filter(
+      (u) => keyFor(g, u.task ?? u.vacancy) === key,
+    );
+    if (
+      activeLines.length &&
+      activeLines.every((u) => u.facilityLine) &&
+      spareLots(g, key)
+    ) {
+      const idle = facilityAllocation(g).shared?.find(
+        (i) => g.book!.equipment[i][2]?.key === key,
+      );
+      if (idle != null) {
+        dispose(g, key, g.book!.equipment[idle][2]!.capacity > 10, idle);
+        record(key + "の未割当設備を売却。専用ラインの維持費を削減");
+        break;
+      }
+    }
     if (!need && !g.units.some((u) => keyFor(g, u.task ?? u.vacancy) === key)) {
       dispose(
         g,
@@ -853,7 +874,11 @@ function adjustOperations(
         inputs.set(
           m.id,
           (inputs.get(m.id) ?? 0) +
-            throughput(g.items[task.item], skill(g, u), 0) * m.count,
+            Math.min(
+              task.target ?? Infinity,
+              laborOutput(g, u, g.items[task.item]),
+            ) *
+              m.count,
         );
     }
   }

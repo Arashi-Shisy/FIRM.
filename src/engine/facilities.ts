@@ -1,3 +1,4 @@
+import { productionCoefficient } from "./productionCoefficients";
 import type { Game, Item, Task, Unit } from "./types";
 import { field, skill, materials } from "./catalog";
 import { throughput } from "./design";
@@ -102,7 +103,7 @@ export type LineSize = NonNullable<Unit["facilityLine"]>;
 // reserves one compatible lot; its size is persisted rather than fragile array IDs.
 export function facilityAllocation(g: Game) {
   const assigned = new Map<Unit, number[]>();
-  if (!g.units.some((u) => u.facilityLine && keyFor(g, u.task)))
+  if (!g.units.some((u) => u.facilityLine && keyFor(g, u.task ?? u.vacancy)))
     return { assigned, shared: undefined };
   const lots = g.book?.equipment ?? [];
   const free = new Map<string, number[]>();
@@ -116,7 +117,7 @@ export function facilityAllocation(g: Game) {
   }
   const taken = new Set<number>();
   for (const u of g.units) {
-    const key = keyFor(g, u.task);
+    const key = keyFor(g, u.task ?? u.vacancy);
     if (!key || !u.facilityLine) continue;
     const slot = free.get(type(key, u.facilityLine))?.shift();
     assigned.set(u, slot == null ? [] : [slot]);
@@ -147,18 +148,23 @@ export function facilityRemaining(
   return n;
 }
 export function lineChoice(g: Game, u: Unit, size: LineSize) {
-  const key = keyFor(g, u.task);
+  const key = keyFor(g, u.task ?? u.vacancy);
   if (!key) return undefined;
   const spec = packageFor(key, size === "large");
   const owned = (g.book?.equipment ?? []).filter(
     ([, , s]) => s?.key === key && s.capacity > 10 === (size === "large"),
   ).length;
   const reserved = g.units.filter(
-    (v) => v !== u && v.facilityLine === size && keyFor(g, v.task) === key,
+    (v) =>
+      v !== u &&
+      v.facilityLine === size &&
+      keyFor(g, v.task ?? v.vacancy) === key,
   ).length;
   const ahead = g.units
     .slice(0, g.units.indexOf(u))
-    .filter((v) => v.facilityLine === size && keyFor(g, v.task) === key).length;
+    .filter(
+      (v) => v.facilityLine === size && keyFor(g, v.task ?? v.vacancy) === key,
+    ).length;
   return {
     ...spec,
     available: Math.max(0, owned - reserved),
@@ -198,6 +204,62 @@ export function configureFacilityLine(
   u.facilityLine = size;
 }
 
+export function spareLots(g: Game, key: string, except?: Unit) {
+  const available = (g.book?.equipment ?? []).filter(
+    ([, , s]) => s?.key === key,
+  ).length;
+  const committed = g.units.filter(
+    (v) => v !== except && keyFor(g, v.task ?? v.vacancy) === key,
+  ).length;
+  return Math.max(0, available - committed);
+}
+export function automaticSize(
+  g: Game,
+  u: Unit,
+  key = keyFor(g, u.task ?? u.vacancy),
+): LineSize {
+  const free = (size: LineSize) =>
+    (g.book?.equipment ?? []).filter(
+      ([, , s]) => s && s.key === key && s.capacity > 10 === (size === "large"),
+    ).length -
+    g.units.filter(
+      (v) =>
+        v !== u &&
+        v.facilityLine === size &&
+        keyFor(g, v.task ?? v.vacancy) === key,
+    ).length;
+  return free("small") <= 0 && free("large") > 0 ? "large" : "small";
+}
+
+export function lineSkill(g: Game, u: Unit) {
+  const score = skill(g, u);
+  return score * setupFactor(u, u.ids.length);
+}
+function setupFactor(u: Unit, n: number) {
+  if (!u.facilityLine || u.role !== 1) return 1;
+  // Single operators split their time between setup and running the line.
+  return n === 1 ? 0.85 : Math.min(1.5, 1 + (n - 2) / 8);
+}
+// Estimate headcount at the team's current average proficiency and leadership.
+export function staffingGuide(g: Game, u: Unit) {
+  const avg = u.ids.length ? skill(g, u) / Math.sqrt(u.ids.length) : 60;
+  const pt = u.facilityLine === "large" ? 30 : 10;
+  const p = u.task?.role === 1 ? g.items[u.task.item] : undefined;
+  for (let n = 1; n <= 99; n++) {
+    const score = Math.round(avg * Math.sqrt(n)) * setupFactor(u, n);
+    if (
+      p
+        ? throughput(p, score, 0) >= Math.floor(pt * productionCoefficient(p))
+        : 3 + Math.floor(score / 12) >= pt
+    )
+      return n;
+  }
+  return "100以上";
+}
+
+export function laborOutput(g: Game, u: Unit, p: Item) {
+  return u.ids.length ? throughput(p, lineSkill(g, u), 0) : 0;
+}
 export function loadFor(g: Game, u: Unit) {
   const t = u.task;
   if (!u.ids.length) return 0;
@@ -206,18 +268,24 @@ export function loadFor(g: Game, u: Unit) {
       ? 30
       : 10
     : Infinity;
-  if (t?.role === 3) return Math.min(ceiling, 3 + Math.floor(skill(g, u) / 12));
+  if (t?.role === 3)
+    return Math.min(ceiling, 3 + Math.floor(lineSkill(g, u) / 12));
   if (t?.role !== 1 || t.stock === 0) return 0;
   return Math.min(
     ceiling,
-    t.target ?? Infinity,
-    throughput(g.items[t.item], skill(g, u), 0),
+    Math.ceil(
+      Math.min(t.target ?? Infinity, laborOutput(g, u, g.items[t.item])) /
+        productionCoefficient(g.items[t.item]),
+    ),
   );
 }
 export function requirement(g: Game, key: string, except?: Unit) {
   return g.units.reduce(
     (n, u) =>
-      n + (u !== except && keyFor(g, u.task) === key ? loadFor(g, u) : 0),
+      n +
+      (u !== except && keyFor(g, u.task ?? u.vacancy) === key
+        ? loadFor(g, u)
+        : 0),
     0,
   );
 }
@@ -256,14 +324,26 @@ export function dispose(
 // without a booked asset are treated as fully depreciated at conversion.
 export function fitOpening(g: Game, seed = false) {
   const b = g.book!;
+  if (seed) {
+    const specs = g.units.flatMap((u) => {
+      const key = keyFor(g, u.task ?? u.vacancy);
+      if (!key) return [];
+      u.facilityLine = loadFor(g, u) > 10 ? "large" : "small";
+      return [packageFor(key, u.facilityLine === "large")];
+    });
+    const cost = specs.reduce((n, s) => n + s.cost, 0);
+    b.balance[A.Capital] -= cost - b.balance[A.Plant];
+    b.balance[A.Plant] = cost;
+    b.equipment = specs.map((s) => [s.cost, s.life, s]);
+    return;
+  }
   const keys = new Map<string, number>();
   for (const u of g.units) {
     const key = keyFor(g, u.task ?? u.vacancy);
     if (key) keys.set(key, (keys.get(key) ?? 0) + Math.max(10, loadFor(g, u)));
   }
-  if (!seed)
-    for (const [, , s] of b.equipment)
-      if (s && keys.has(s.key)) keys.set(s.key, keys.get(s.key)! - s.capacity);
+  for (const [, , s] of b.equipment)
+    if (s && keys.has(s.key)) keys.set(s.key, keys.get(s.key)! - s.capacity);
   const specs = [...keys].flatMap(([key, n]) => {
     const result = [];
     while (n > 0) {
@@ -273,13 +353,6 @@ export function fitOpening(g: Game, seed = false) {
     }
     return result;
   });
-  if (seed) {
-    const cost = specs.reduce((n, s) => n + s.cost, 0);
-    b.balance[A.Capital] -= cost - b.balance[A.Plant];
-    b.balance[A.Plant] = cost;
-    b.equipment = specs.map((s) => [s.cost, s.life, s]);
-    return;
-  }
   for (const lot of b.equipment) {
     if (lot[2]) continue;
     const s = specs.shift() ?? packageFor(facility(g.items[0]));
@@ -297,7 +370,7 @@ export function recordUse(b: Book, key: string, n: number, indices?: number[]) {
     const s = b.equipment[indices ? indices[j] : j]?.[2];
     if (s?.key !== key) continue;
     const used = Math.min(n, s.capacity - s.used);
-    s.used += used;
+    s.used = Math.min(s.capacity, s.used + used);
     n -= used;
     if (!n) break;
   }
@@ -307,25 +380,7 @@ export function estimate(g: Game, id: number, volume: number) {
     throw Error("週次数量を確認してください");
   const x = g.items[id],
     key = facility(x);
-  const teams = g.units.filter(
-    (u) => u.task?.role === 1 && u.task.item === id && u.ids.length,
-  );
-  const laborCapacity = teams.reduce(
-    (sum, u) => sum + throughput(x, skill(g, u), 0),
-    0,
-  );
-  const extraWorkers = Math.ceil(
-    Math.max(0, volume - laborCapacity) / throughput(x, 60, 0),
-  );
-  const wages =
-    teams.reduce(
-      (sum, u) => sum + u.ids.reduce((a, i) => a + g.people[i].salary, 0),
-      0,
-    ) +
-    extraWorkers * g.economy.wage;
-  const pool = holdings(g.book).get(key);
-  const extra = Math.ceil(Math.max(0, volume - (pool?.capacity ?? 0)) / 10);
-  const s = packageFor(key);
+  const factor = productionCoefficient(x);
   const direct = materials(x).reduce(
     (n, m) =>
       n +
@@ -335,13 +390,87 @@ export function estimate(g: Game, id: number, volume: number) {
           g.items[m.id].price),
     operatingCost(x),
   );
-  const fixed =
-    (pool ? pool.fee + pool.depreciation : 0) +
-    extra * (s.fee + s.cost / s.life);
+  const assigned = g.units.filter(
+    (u) => u.ids.length && u.task?.role === 1 && u.task.item === id,
+  );
+  const pay = (u: Unit) => u.ids.reduce((n, i) => n + g.people[i].salary, 0);
+  const newCapacity = Math.floor(10 * factor);
+  let capacity = assigned.reduce(
+    (n, u) =>
+      n +
+      Math.min(
+        laborOutput(g, u, x),
+        u.facilityLine
+          ? Math.floor((u.facilityLine === "large" ? 30 : 10) * factor)
+          : Infinity,
+      ),
+    0,
+  );
+  let idleTeams = 0;
+  let existingWages = assigned.reduce((n, u) => n + pay(u), 0);
+  for (const u of g.units) {
+    if (capacity >= volume) break;
+    if (
+      u.role !== 1 ||
+      !u.ids.length ||
+      u.task ||
+      u.vacancy ||
+      u.inbound != null
+    )
+      continue;
+    idleTeams++;
+    capacity += Math.min(
+      newCapacity,
+      laborOutput(g, { ...u, facilityLine: "small" }, x),
+    );
+    existingWages += pay(u);
+  }
+  const newWorkers = Math.ceil(
+    Math.max(0, volume - capacity) /
+      Math.max(1, Math.min(newCapacity, throughput(x, 51, 0))),
+  );
+  const newWages = newWorkers * g.economy.wage;
+  const otherLoad = g.units.reduce(
+    (n, u) =>
+      n +
+      (keyFor(g, u.task ?? u.vacancy) === key &&
+      !(u.task?.role === 1 && u.task.item === id)
+        ? u.facilityLine
+          ? u.facilityLine === "large"
+            ? 30
+            : 10
+          : loadFor(g, u)
+        : 0),
+    0,
+  );
+  const pool = holdings(g.book).get(key);
+  const owned = pool?.capacity ?? 0;
+  const available = Math.max(0, owned - otherLoad);
+  const required = Math.ceil(volume / factor);
+  const used = Math.min(required, available);
+  // Allocate shared existing overhead by planned use; no double charge across products.
+  const existingFixed =
+    pool && used
+      ? ((pool.fee + pool.depreciation) * used) / (used + otherLoad)
+      : 0;
+  const s = packageFor(key);
+  const extra = Math.max(
+    0,
+    idleTeams + newWorkers - spareLots(g, key),
+    Math.ceil((required - available) / s.capacity),
+  );
+  const investment = extra * s.cost;
+  const newFixed = extra * (s.fee + s.cost / s.life);
+  const labor = (existingWages + newWages) / volume;
+  const fixed = (existingFixed + newFixed) / volume;
   return {
     direct,
-    labor: wages / volume,
-    fixed: fixed / volume,
-    total: direct + (wages + fixed) / volume,
+    labor,
+    fixed,
+    total: direct + labor + fixed,
+    additional: direct + (newWages + newFixed) / volume,
+    newWorkers,
+    investment,
+    feasible: owned + extra * s.capacity <= 999,
   };
 }

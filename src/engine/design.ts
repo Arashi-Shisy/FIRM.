@@ -1,4 +1,5 @@
-﻿import { field, materials } from "./catalog";
+import { productionCoefficient } from "./productionCoefficients";
+import { field, materials } from "./catalog";
 import type { Game, Item, Task } from "./types";
 export type Effort = 0 | 1 | 2;
 export const maxPerformance = 200;
@@ -56,11 +57,14 @@ export function design(
   };
 }
 export function throughput(p: Item, skill: number, equipment: number) {
-  return Math.max(
-    1,
-    Math.round(
-      (3 + Math.floor(skill / 12) + 2 * equipment) * (p.efficiency ?? 1),
-    ),
+  return Math.floor(
+    productionCoefficient(p) *
+      Math.max(
+        1,
+        Math.round(
+          (3 + Math.floor(skill / 12) + 2 * equipment) * (p.efficiency ?? 1),
+        ),
+      ),
   );
 }
 

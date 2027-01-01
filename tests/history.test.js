@@ -66,7 +66,7 @@ test("配置の継続・管理職の退任・移行前の経歴を維持", () =>
     type: "assign",
     index: 0,
     install: "small",
-    task: { role: 1, item: 0, label: "素材生産" },
+    task: { role: 1, item: 0, stock: 80, label: "素材生産" },
   });
   const command = {
     type: "group",

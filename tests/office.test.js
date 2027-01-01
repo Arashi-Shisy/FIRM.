@@ -69,6 +69,9 @@ test("凪は契約・在庫・設備枠に応じて週産を調整し、設備�
   x.weekly = { sold: 3, revenue: 60 };
   g.economy.markets[5].supply = 100;
   const tip = () => assignmentTip(g, 5, 1, 4, 0, 0, false, 0, 0, 0);
+  assert.match(tip(), /週産上限0個/); // no crew
+  g.people[0].skills[1]=96;
+  g.units = [{role:1,name:"第一班",ids:[0],task:{role:1,item:5,label:"生産"}}];
   assert.match(tip(), /目標在庫8個、週産上限5個/);
   g.economy.contracts.push({
     seller: g.companies.length,
@@ -171,13 +174,16 @@ test("週産は編集中の設備取得・人員・共有配分・在庫目標�
       { index: 0, task: { ...task, ...changes }, install },
     );
   const before = structuredClone(g);
-  const max = throughput(x, skill(g, g.units[0]), 0);
+  const max = throughput(x, skill(g, g.units[0])*0.85, 0);
   assert.match(tip(""), /週産上限0個/);
-  assert.match(tip("small"), /週産上限5個/);
+  assert.match(tip("small"), new RegExp("週産上限"+Math.min(10,max)+"個"));
   assert.match(tip("large"), new RegExp("週産上限" + max + "個"));
   assert.match(tip("large", { stock: 2 }), /週産上限2個/);
   assert.match(tip("large", { target: 1 }), /週産上限1個/);
   assert.deepEqual(g, before);
+  install(g,facility(x));
+  g.units[0].task = {...task}; // legacy shared allocation
+  assert.match(tip(""), /週産上限5個/);
 });
 
 test("引き抜きの目安は提示額や未評価能力から独立し、現年収と余力に追随する", () => {

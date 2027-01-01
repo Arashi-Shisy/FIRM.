@@ -33,12 +33,28 @@ function setup(seed) {
   return g;
 }
 function run(initial, rate, target) {
-  const g = restore(initial);
+  // Keep financing and outlet expansion identical across the three scenarios.
+  const g = apply(restore(initial), { type: "bank", amount: 1000 });
+  g.people[4].skills[3] = 60;
   g.units[4].task.rate = rate;
   g.units[3].task.target = target;
   const results = [];
   let profit = 0;
   for (let i = 1; i <= 26; i++) {
+    if (i === 5) {
+      const shop = {
+        role: 3,
+        name: "支店",
+        ids: [5],
+        facilityLine: "small",
+        task: { ...g.units[4].task, name: "支店" },
+      };
+      g.people[5].skills[3] = 60;
+      g.people[5].salary = 9;
+      g.people[5].hired = true;
+      install(g, keyFor(g, shop.task));
+      g.units.push(shop);
+    }
     advance(g);
     profit += g.history.at(-1).net;
     if ([4, 13, 26].includes(i))
@@ -98,6 +114,7 @@ test("目標在庫・休止を仕入枠に反映し、掛金と現金を超え�
 });
 test("同一工程は能力を共有し増設時に維持費を計上、改良の伸びは逓減", () => {
   const g = setup(3);
+  g.units[1].task.stock = 200; // Isolate shared machinery from automatic restocking.
   g.units.push({ ...g.units[1], name: "追加", ids: [5] });
   const invested = apply(g, {
     type: "invest",
@@ -107,7 +124,7 @@ test("同一工程は能力を共有し増設時に維持費を計上、改良�
     [...productionPlan(a).limits.values()].reduce((x, y) => x + y);
   assert.equal(
     sum(invested) - sum(g),
-    Math.floor(skill(g, g.units.at(-1)) / 12) + 3,
+    (Math.floor(skill(g, g.units.at(-1)) / 12) + 3) * 4,
   );
   advance(invested);
   assert.equal(invested.book.weeks.at(-1)[A.Admin], 5);

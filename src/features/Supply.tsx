@@ -479,6 +479,21 @@ export function Supply({
         </div>
       )}
       <div className="chainFactRow">
+        <span>設備配分 / 生産能力</span>
+        <b>
+          {[...plan.points].reduce(
+            (n, [u, pt]) => n + (matches(u.task?.item) ? pt : 0),
+            0,
+          )}
+          pt/週 ・{" "}
+          {[...plan.capacity].reduce(
+            (n, [id, q]) => n + (matches(id) ? q : 0),
+            0,
+          )}
+          個/週
+        </b>
+      </div>
+      <div className="chainFactRow">
         <span>材料のみの生産可能数</span>
         <b className={shortage.length ? "warn" : ""}>
           {bom.length ? capacity(g, items[target]) + "個" : "材料不要"}

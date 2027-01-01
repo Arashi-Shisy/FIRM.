@@ -1,8 +1,10 @@
+import { productionCoefficient } from "./productionCoefficients";
 import { tradeViews } from "./portfolio";
 import { materials, inputQty } from "./catalog";
 import {
   holdings,
   loadFor,
+  laborOutput,
   keyFor,
   upkeep,
   facilityAllocation,
@@ -67,6 +69,8 @@ export function productionPlan(
     demand.set(key, total - n);
     return granted;
   }
+  const points = new Map<Unit, number>(),
+    output = new Map<Unit, number>();
   const limits = new Map<Unit, number>(),
     capacity = new Map<number, number>();
   const needs = new Map<number, number>(),
@@ -78,7 +82,15 @@ export function productionPlan(
     const t = u.task;
     if (!u.ids.length || !t) continue;
     if (t.role === 1) {
-      const cap = allocate(u);
+      const pt = allocate(u),
+        item = g.items[t.item];
+      const cap = Math.min(
+        t.target ?? Infinity,
+        laborOutput(g, u, item),
+        Math.floor(pt * productionCoefficient(item)),
+      );
+      points.set(u, pt);
+      output.set(u, cap);
       limits.set(u, cap);
       capacity.set(t.item, (capacity.get(t.item) ?? 0) + cap);
     } else if (t.role === 3) {
@@ -110,21 +122,47 @@ export function productionPlan(
     return d;
   }
   const sequence = [...limits];
-  if (sales.size)
-    sequence.sort(([a], [b]) => depth(b.task!.item!) - depth(a.task!.item!));
+  // Auto replenishment follows actual downstream consumption, including in-house BOMs.
+  const targets = new Map<number, number>();
+  const routes = new Map<number, number>();
+  for (const u of tradeViews(g.units)) {
+    const t = u.task;
+    if (t?.role === 2 && u.ids.length)
+      routes.set(t.item, (routes.get(t.item) ?? 0) + t.count);
+  }
+  sequence.sort(([a], [b]) => depth(b.task!.item!) - depth(a.task!.item!));
   for (const [u, cap] of sequence) {
     const t = u.task!;
     if (t.role !== 1) continue;
     const x = g.items[t.item],
       prior = planned.get(t.item) ?? 0;
+    const peak = capacity.get(t.item)!;
+    const demand =
+      (needs.get(t.item) ?? 0) +
+      Math.max(routes.get(t.item) ?? 0, sales.get(t.item) ?? 0);
+    const normal = Math.ceil(peak / Math.max(1, productionCoefficient(x)));
+    const automatic = Math.min(
+      peak,
+      Math.max(normal, demand, x.weekly?.sold ?? 0),
+    );
+    // Limit startup stock for high-volume lines until orders justify a second batch.
+    const stockGoal =
+      productionCoefficient(x) > 1 && t.target == null
+        ? Math.max(
+            normal,
+            2 * Math.max(x.weekly?.sold ?? 0, needs.get(t.item) ?? 0),
+            demand,
+          )
+        : 2 * automatic;
     const ceiling =
       t.stock === 0
         ? 0
         : Math.max(
-            t.stock ?? 2 * capacity.get(t.item)!,
+            t.stock ?? stockGoal,
             (sales.get(t.item) ?? 0) +
               (sales.size ? (needs.get(t.item) ?? 0) : 0),
           );
+    targets.set(t.item, Math.max(targets.get(t.item) ?? 0, ceiling));
     const n = Math.max(0, Math.min(cap, ceiling - (x.qty ?? 0) - prior));
     planned.set(t.item, prior + n);
     limits.set(u, n);
@@ -201,6 +239,10 @@ export function productionPlan(
   }
   return {
     facilities,
+    points,
+    output,
+    targets,
+    routes,
     safety,
     // 設備・人員に配分された週産能力（在庫目標による制限前）。表示にも使用する。
     capacity,

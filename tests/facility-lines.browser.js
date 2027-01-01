@@ -13,7 +13,9 @@ for (let i = 0; i < 2; i++) {
     task: { role: 1, item: 0, stock: 100, label: "電子部品" },
   });
 }
+for (const u of g.units) delete u.facilityLine; // Existing pooled save.
 g = apply(g, { type: "invest", key: facility(g.items[0]) });
+g = apply(g, { type: "hire", id: 2, job: 1, salary: 9 });
 const built = process.env.BUILT === "1";
 const server = built
   ? await preview({
@@ -53,6 +55,23 @@ try {
   await card.getByText("専用小型 10pt", { exact: true }).waitFor();
   await card.getByRole("button", { name: /大型30pt .*購入・割当/ }).click();
   await card.getByText("専用大型 30pt", { exact: true }).waitFor();
+  await card.getByText(/適正人員の目安/).waitFor();
+  await card.getByRole("button", { name: "ラインを複製" }).click();
+  await p
+    .locator("dialog")
+    .getByText(/万円で購入・割当/)
+    .waitFor();
+  await p.locator("dialog [name=unitName]").fill("増設ライン");
+  await p.locator("dialog [type=checkbox]").first().check();
+  await p
+    .locator("dialog")
+    .getByRole("button", { name: "新設", exact: true })
+    .click();
+  await p
+    .locator(".station")
+    .filter({ hasText: "増設ライン" })
+    .getByText("専用大型 30pt", { exact: true })
+    .waitFor();
   for (const width of [1180, 390]) {
     await p.setViewportSize({ width, height: 844 });
     assert.ok(
