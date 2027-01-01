@@ -1,0 +1,24 @@
+name: Nagi mobile scroll validation
+on:
+  push:
+    branches: [nagi/verify-mobile-scroll]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 42cd4dec54b748d1b55659846022e1e3a07ceeb1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:browser:viewport
+        env:
+          BUILT: "1"
