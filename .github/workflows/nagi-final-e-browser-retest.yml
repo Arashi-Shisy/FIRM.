@@ -1,0 +1,87 @@
+name: E browser retest and baseline
+on: push
+jobs:
+  supply-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4a254b9c17973330f130a4d0892053c20dea076
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node tests/supply.browser.js
+  supply-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8db6c01bc8398564e0e8eaeb49804e391e8e7ae9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node tests/supply.browser.js
+  browser-capital:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4a254b9c17973330f130a4d0892053c20dea076
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node --import tsx tests/stocks.browser.js && BUILT=1 node --import tsx tests/group.browser.js && BUILT=1 node --import tsx tests/investment-screener.browser.js && BUILT=1 node --import tsx tests/company-valuation.browser.js && BUILT=1 node --import tsx tests/portfolio-watch.browser.js
+  browser-viewport-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4a254b9c17973330f130a4d0892053c20dea076
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node tests/slots.browser.js && BUILT=1 node tests/desk.browser.js && BUILT=1 node tests/viewport.browser.js && BUILT=1 node tests/planning-room.browser.js
+  browser-operations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4a254b9c17973330f130a4d0892053c20dea076
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node --import tsx tests/facility-lines.browser.js && BUILT=1 node --import tsx tests/org-management.browser.js && BUILT=1 node --import tsx tests/product-launch.browser.js && BUILT=1 node --import tsx tests/development-advice.browser.js
+  browser-products-personnel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4a254b9c17973330f130a4d0892053c20dea076
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --only-shell chromium
+      - run: BUILT=1 node --import tsx tests/personnel-knowledge.browser.js && BUILT=1 node --import tsx tests/product-profit.browser.js && BUILT=1 node --import tsx tests/product-brief.browser.js
