@@ -1,4 +1,8 @@
-import { observedProductAbility } from "../src/engine/workSpecialization.ts";
+import {
+  applicantProductFit,
+  viewerCompany,
+  recruiterAbility,
+} from "../src/engine/personnelKnowledge.ts";
 import { productCategory } from "../src/engine/productAffinity.ts";
 import { minimum } from "../src/engine/careers.ts";
 import { simulationOptions, simulationReport } from "./support/sim-options.js";
@@ -41,6 +45,8 @@ function simulate(
     const category = bulk
       ? productCategory(g.items[task.item ?? task.list?.[0]])
       : undefined;
+    const company = viewerCompany(g),
+      hr = recruiterAbility(g, company);
     const id = g.people
       .slice(0, bulk ? g.people.length : 48)
       .map((p, i) => [i, p.skills[role]])
@@ -54,7 +60,7 @@ function simulate(
       .slice(0, bulk ? g.people.length : 48)
       .map(([i, base]) => [
         i,
-        bulk ? observedProductAbility(g, i, role, [category], base) : base,
+        bulk ? applicantProductFit(g, company, i, role, [category], hr) : base,
       ])
       .sort((a, b) => b[1] - a[1])[0][0];
     g = apply(g, { type: "hire", id, job: role, salary: bulk ? 14 : 8 });

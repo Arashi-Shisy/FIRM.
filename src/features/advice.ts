@@ -10,7 +10,14 @@ import { launchCategory } from "../engine/launchPlanning";
 import { byProduct } from "../engine/lifecycle";
 import type { Game, Task } from "../engine/types";
 import { cashPlan, playerBook } from "../engine/accounting";
-import { visible } from "../engine/economy";
+import {
+  applicantAssessment,
+  employeeManagementObservation,
+  observationLabel,
+  recruiterAbility,
+  viewerCompany,
+} from "../engine/personnelKnowledge";
+import type { Role } from "../engine/types";
 import { facility, holdings, estimate, packageFor } from "../engine/facilities";
 import { contractAdviceQuantity, offers } from "../engine/partners";
 import {
@@ -92,7 +99,18 @@ export function hiring(
     id == null ? Math.max(1, openings) : 1,
     100,
   );
-  const level = id == null ? null : visible(g, id, job);
+  const level =
+    id == null
+      ? null
+      : observationLabel(
+          applicantAssessment(
+            g,
+            viewerCompany(g),
+            id,
+            job as Role,
+            recruiterAbility(g, viewerCompany(g)),
+          ),
+        );
   const decision =
     people < 1 || offer > 100
       ? "採用は見送りましょう。"
@@ -101,7 +119,7 @@ export function hiring(
     decision,
     (id == null
       ? ""
-      : `${g.people[id].name}さんの${roles[job]}は${level == null ? "未評価" : level + "点"}です。`) +
+      : `${g.people[id].name}さんの${roles[job]}は${level == null ? "未評価" : level + "点（推定）"}です。`) +
       `基準年俸は${fmt(w * 52)}万円。入力条件は週給${fmt(pay)}万円×${count}人で週${fmt(pay * count)}万円の増額です。計画支出後の資金見通し${fmt(f.forecast)}万円。`,
     people < 1 || offer > 100
       ? "10週分の給与を確保できる条件を待ちましょう。"
@@ -635,6 +653,8 @@ export function organizationTip(g: Game) {
       );
     if (
       a.manager != null &&
+      employeeManagementObservation(g, viewerCompany(g), a.manager).kind ===
+        "observed" &&
       a.children.length > limit(g.economy.profiles[a.manager])
     )
       return adviceText(

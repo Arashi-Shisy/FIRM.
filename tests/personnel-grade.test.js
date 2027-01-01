@@ -44,13 +44,15 @@ test("等級による無償の能力補正を廃止し、旧操作をエンジ�
   assert.equal(skill(loaded, loaded.units[0]), skill(g, g.units[0]));
 });
 
-test("人事評価、昇給、異動、管理職の任命・退任は継続して使える", () => {
+test("手動の能力開示を廃止し昇給、異動、管理職の任命・退任は継続して使える", () => {
   let g = world("処遇", 42, undefined, { companies: 20 });
   g = apply(g, { type: "hire", id: 0 });
   g = apply(g, { type: "team", name: "技術", role: 0, ids: [0] });
   const salary = g.people[0].salary;
-  g = apply(g, { type: "person", id: 0, action: "評価" });
-  assert.equal(g.people[0].known, true);
+  assert.throws(
+    () => apply(g, { type: "person", id: 0, action: "評価" }),
+    /実務を通して/,
+  );
   g = apply(g, { type: "person", id: 0, action: "昇給" });
   assert.equal(g.people[0].salary, salary + 1);
   g = apply(g, {

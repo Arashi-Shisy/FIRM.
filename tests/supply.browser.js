@@ -687,7 +687,11 @@ try {
     await p.innerText("dialog"),
     /人物プロフィール[^\n]*等級/,
   );
-  await click("評価");
+  assert.equal(
+    await p.getByRole("button", { name: "評価", exact: true }).count(),
+    0,
+  );
+  assert.doesNotMatch(await p.innerText("dialog"), /センス|成長性/);
   await click("昇給");
   await click("×");
   await click("組織・管理職");

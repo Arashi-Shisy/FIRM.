@@ -1,4 +1,9 @@
-import { unitCategories, observedProductAbility } from "./workSpecialization";
+import {
+  applicantProductFit,
+  employeeRoleFit,
+  recruiterAbility,
+} from "./personnelKnowledge";
+import { unitCategories } from "./workSpecialization";
 import { retailCapacity } from "./retailCoefficients";
 import { reviewOrganization } from "./npcOrganization";
 import { enter, type Entry } from "./entry";
@@ -110,11 +115,12 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
     return false;
   const offers = pool.slice();
   const selected: number[] = [];
+  const hr = recruiterAbility(g, c.id);
   for (const task of tasks.slice(free.length)) {
     const role = task.role;
     const categories = unitCategories(g, { role, task, name: "", ids: [] });
     const score = (i: number) =>
-      observedProductAbility(g, i, role, categories) -
+      applicantProductFit(g, c.id, i, role, categories, hr) -
       minimum(g, i, role, c.id) * 4;
     const candidates = offers.filter(
       (i) => minimum(g, i, role, c.id) <= g.economy.wage + 2,
@@ -129,8 +135,8 @@ function launch(c: Company, pool: number[], tasks: Task[]) {
     const categories = unitCategories(g, { role, task, name: "", ids: [] });
     let id = free.length
       ? free.reduce((a, b) =>
-          observedProductAbility(g, a, role, categories) >
-          observedProductAbility(g, b, role, categories)
+          employeeRoleFit(g, c.id, a, role, categories) >
+          employeeRoleFit(g, c.id, b, role, categories)
             ? a
             : b,
         )
@@ -620,8 +626,8 @@ export function decide(
         .filter((i) => !busy.has(i) && g.economy.profiles[i].executive == null)
         .sort(
           (a, b) =>
-            observedProductAbility(g, b, 0, unitCategories(g, u)) -
-            observedProductAbility(g, a, 0, unitCategories(g, u)),
+            employeeRoleFit(g, c.id, b, 0, unitCategories(g, u)) -
+            employeeRoleFit(g, c.id, a, 0, unitCategories(g, u)),
         )[0];
       if (candidate == null) continue;
       u.ids.push(candidate);

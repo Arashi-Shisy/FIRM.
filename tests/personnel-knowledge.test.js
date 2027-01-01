@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applicantAssessment,
+  directoryObservation,
+  employeeRoleFit,
+  viewerCompany,
   applicantProductFit,
   employeeRoleObservation,
   employeeDiligenceObservation,
@@ -93,4 +96,23 @@ test("兼務により観測期間を重複加算しない、再雇用でも既�
   );
   assert.equal(observedWorkWeeks(g, 1, 0, 1), 13);
   assert.equal(employeeRoleObservation(g, 1, 0, 1).kind, "observed");
+});
+
+test("世界の固定seed・企業・人物に基づく推定と、未観測能力の非開示", () => {
+  const g = make();
+  g.economy.capitalSeed = 212;
+  g.companies = [];
+  const a = applicantAssessment(g, 0, 0, 1, 50);
+  g.id = "other-save-id";
+  g.seed = 10000;
+  assert.deepEqual(applicantAssessment(g, 0, 0, 1, 50), a);
+  assert.equal(viewerCompany(g), 0);
+  assert.equal(directoryObservation(g, 0, 0, 50).kind, "unknown");
+  assert.equal(directoryObservation(g, 0, 1, 50).kind, "estimate");
+  g.people[0].known = true;
+  g.people[0].hired = true;
+  assert.equal(directoryObservation(g, 0, 1, 50).kind, "unknown");
+  const fit = employeeRoleFit(g, 0, 0, 1, ["スマートフォン"]);
+  g.people[0].skills[1] = 10;
+  assert.equal(employeeRoleFit(g, 0, 0, 1, ["スマートフォン"]), fit);
 });

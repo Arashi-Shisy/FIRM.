@@ -75,15 +75,17 @@ test("IPO条件・資金調達・二重上場防止", () => {
   assert.equal(statement.net, 0);
   assert.throws(() => apply(listed, { type: "ipo" }));
 });
-test("引き抜き、評価、昇給、再ロード", () => {
+test("引き抜き、能力開示の手動評価廃止、昇給、再ロード", () => {
   let g = world("自社", 3, undefined, { companies: 20 });
   assert.throws(() => apply(g, { type: "hire", id: 48, salary: 1 }));
   g = apply(g, { type: "hire", id: 48, salary: 15, job: 2 });
   assert.equal(g.economy.profiles[48].employer, null);
-  g = apply(g, { type: "person", action: "評価", id: 48 });
+  assert.throws(
+    () => apply(g, { type: "person", action: "評価", id: 48 }),
+    /実務を通して/,
+  );
   g = apply(g, { type: "person", action: "昇給", id: 48 });
   assert.equal(g.people[48].salary, 16);
-  assert.ok(g.people[48].known);
   assert.deepEqual(restore(JSON.parse(JSON.stringify(g))), g);
 });
 test("空のユニットと削除時の部署・雇用の維持", () => {

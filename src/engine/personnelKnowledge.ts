@@ -11,11 +11,11 @@ export type AbilityObservation =
   | { kind: "observed"; value: number };
 
 /** Interview error is stable for the employer, person and subject. Do not
- * consume the simulation RNG (g.seed evolves every week). The world's ID
- * is preserved by save/restore, and never use the clock or render order. */
+ * consume the simulation RNG (g.seed evolves every week). The stable initial capital seed
+ * is preserved by save/restore (legacy fallback: world ID), and never use the clock or render order. */
 function bias(g: Game, company: number, person: number, subject: string) {
   let h = 2166136261;
-  for (const char of `${g.id}/${company}/${person}/${subject}`)
+  for (const char of `${g.economy.capitalSeed ?? g.id}/${company}/${person}/${subject}`)
     h = Math.imul(h ^ char.charCodeAt(0), 16777619);
   h ^= h >>> 16;
   h = Math.imul(h, 0x45d9f3b);
@@ -199,4 +199,71 @@ export function employeeManagementObservation(
     g.economy.profiles[person].management,
     observedManagementWeeks(g, company, person),
   );
+}
+
+export const viewerCompany = (g: Game) => g.controlledId ?? g.companies.length;
+
+/** Existing HR capacity represents actual interview practice. The selector
+ * does not need access to the candidate's hidden attributes. */
+export function recruiterAbility(g: Game, company: number) {
+  const units =
+    company === viewerCompany(g)
+      ? g.units
+      : (g.economy.firms[company]?.business?.units ?? []);
+  let best = 0;
+  for (const u of units) {
+    if (u.role !== 4 || !u.ids.length) continue;
+    const score =
+      u.ids.reduce((sum, id) => sum + g.people[id].skills[4], 0) /
+      Math.sqrt(u.ids.length);
+    best = Math.max(best, score);
+  }
+  return bounded(best);
+}
+
+export function employeeRoleFit(
+  g: Game,
+  company: number,
+  person: number,
+  role: Role,
+  categories: string[],
+) {
+  const observation = employeeRoleObservation(g, company, person, role);
+  // Unknown capability is estimated from the preference and career, not
+  // the owner's privileged knowledge of the actual hidden role score.
+  const base =
+    observation.kind === "unknown"
+      ? g.economy.profiles[person].preference === role
+        ? 60
+        : 40
+      : observation.value;
+  return observedProductAbility(g, person, role, categories, base);
+}
+
+export function observationLabel(observation: AbilityObservation) {
+  if (observation.kind === "unknown") return "—";
+  if (observation.kind === "estimate")
+    return `${observation.low}〜${observation.high}`;
+  return String(observation.value);
+}
+
+/** A general directory does not interview every candidate for all seven
+ * roles. Only the stated preference is estimated unless a vacancy role
+ * has been explicitly selected. Former employees are not observed in real time. */
+export function directoryObservation(
+  g: Game,
+  person: number,
+  role: Role,
+  hr = recruiterAbility(g, viewerCompany(g)),
+): AbilityObservation {
+  const company = viewerCompany(g);
+  if (g.people[person].hired)
+    return employeeRoleObservation(g, company, person, role);
+  const p = g.economy.profiles[person];
+  if (p.retired || p.founder || p.executive != null || p.preference !== role)
+    return { kind: "unknown" };
+  return applicantAssessment(g, company, person, role, hr);
+}
+export function observationValue(observation: AbilityObservation) {
+  return observation.kind === "unknown" ? undefined : observation.value;
 }

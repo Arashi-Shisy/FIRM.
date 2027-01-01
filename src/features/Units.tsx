@@ -1,3 +1,7 @@
+import {
+  employeeManagementObservation,
+  viewerCompany,
+} from "../engine/personnelKnowledge";
 import { OrganizationManagement } from "./OrgManagement";
 import { status as delegationStatus } from "../engine/delegation";
 import { contribution } from "../engine/orgManagement";
@@ -586,7 +590,12 @@ export function Units() {
             {manager == null ? "管理職未配置" : <PersonLink id={manager} />}　
             {delegationStatus(g, id)}
             {a.proposal && "・承認待ち"}　配下 {a.children.length}
-            {manager != null && " / " + limit(g.economy.profiles[manager])}
+            {manager != null &&
+              " / " +
+                (employeeManagementObservation(g, viewerCompany(g), manager)
+                  .kind === "observed"
+                  ? limit(g.economy.profiles[manager])
+                  : "—")}
           </small>
           <span className={bonus < 100 ? "warn" : bonus > 100 ? "enough" : ""}>
             組織能力倍率 {bonus}%

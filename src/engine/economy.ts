@@ -1,3 +1,4 @@
+import { directoryObservation, observationValue } from "./personnelKnowledge";
 import { initializeCareerExperience } from "./careerExperience";
 import { isStandardWorld } from "./generation";
 import { reviewGroups } from "./groupPolicy";
@@ -404,8 +405,7 @@ export function leadership(g: Game, u: Unit) {
   return multiplier(g, groups[dept]) * (parent ? multiplier(g, parent) : 1);
 }
 export function visible(g: Game, id: number, r: number) {
-  const p = g.people[id];
-  return p.known || g.economy.profiles[id].revealed.includes(r)
-    ? p.skills[r]
-    : undefined;
+  return observationValue(
+    directoryObservation(g, id, r as import("./types").Role),
+  );
 }

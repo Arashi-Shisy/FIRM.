@@ -1,3 +1,15 @@
+import {
+  applicantAssessment,
+  directoryObservation,
+  employeeRoleObservation,
+  employeeDiligenceObservation,
+  employeeManagementObservation,
+  observedWorkWeeks,
+  observationLabel,
+  observationValue,
+  recruiterAbility,
+  viewerCompany,
+} from "../engine/personnelKnowledge";
 import { hiring } from "./advice";
 import { Hint } from "./Guide";
 import { useView } from "../components/navigation";
@@ -5,13 +17,13 @@ import { RelatedNews } from "./News";
 import { CompanyLink } from "./Connections";
 import { createPortal } from "react-dom";
 import { ProductLinks } from "./ProductDetails";
-import { Mix, Portrait, Gauge, Delta } from "../components/Visual";
+import { Mix, Portrait, Gauge } from "../components/Visual";
 import { ChoiceTable } from "../components/Comparison";
 import { Directory } from "../components/Directory";
 import { useState } from "react";
 import { roles, roleOrder } from "../engine";
 import { minimum } from "../engine/careers";
-import { visible, managerOf, limit, multiplier } from "../engine/economy";
+import { managerOf, limit, multiplier } from "../engine/economy";
 import {
   Panel,
   Modal,
@@ -29,6 +41,8 @@ export function Personnel() {
     [person, inspect] = useState<number>(),
     [edit, setEdit] = useState<number>();
   const e = g.economy;
+  const company = viewerCompany(g),
+    hr = recruiterAbility(g, company);
   function employer(id: number) {
     const p = e.profiles[id];
     if (g.people[id].hired)
@@ -48,12 +62,8 @@ export function Personnel() {
   const storage = "firm-person-columns-v1";
   const traits = [
     "性格",
-    "専門知識",
     "管理能力",
-    "管理適性",
     "勤勉さ",
-    "センス",
-    "成長性",
     "意欲",
     "忠誠度",
     "満足度",
@@ -81,22 +91,21 @@ export function Personnel() {
   function attributes(i: number) {
     const a = e.profiles[i],
       p = g.people[i];
+    const own = !!p.hired;
     return [
-      a.personality,
-      a.knowledge,
-      a.management,
-      a.aptitude,
-      a.diligence,
-      a.sense,
-      a.growth,
-      a.motivation,
-      a.loyalty,
-      a.satisfaction,
+      own && observedWorkWeeks(g, company, i) >= 4 ? a.personality : undefined,
+      own
+        ? observationLabel(employeeManagementObservation(g, company, i))
+        : undefined,
+      own
+        ? observationLabel(employeeDiligenceObservation(g, company, i))
+        : undefined,
+      own ? a.motivation : undefined,
+      own ? a.loyalty : undefined,
+      own ? a.satisfaction : undefined,
       roles[a.preference],
       a.experience,
-    ].map((v, j) =>
-      p.known || j >= 10 || (p.hired && j >= 7) ? v : undefined,
-    );
+    ];
   }
   const tabs = [
     "労働市場",
@@ -117,7 +126,9 @@ export function Personnel() {
           e.profiles[id].age,
           employer(id),
           p.salary * 52,
-          ...roleOrder.map((r) => visible(g, id, r)),
+          ...roleOrder.map((r) =>
+            observationValue(directoryObservation(g, id, r, hr)),
+          ),
           ...attributes(id),
         ]}
         search={(p, id) => p.name + " " + employer(id)}
@@ -127,7 +138,8 @@ export function Personnel() {
           ...Object.fromEntries(
             roleOrder.map((r) => [
               roles[r] + "能力順",
-              (_: unknown, id: number) => visible(g, id, r) ?? -1,
+              (_: unknown, id: number) =>
+                observationValue(directoryObservation(g, id, r, hr)) ?? -1,
             ]),
           ),
         }}
@@ -153,14 +165,15 @@ export function Personnel() {
           e.profiles[id].age,
           employer(id),
           <Salary weekly={p.salary} />,
-          ...roleOrder.map((r) => (
-            <>
-              <Rating value={visible(g, id, r)} />
-              <Delta now={visible(g, id, r)} prev={p.previousSkills?.[r]} />
-            </>
-          )),
+          ...roleOrder.map((r) =>
+            observationLabel(directoryObservation(g, id, r, hr)),
+          ),
           ...attributes(id).map((v, i) =>
-            typeof v === "number" && i < 10 ? <Rating value={v} /> : (v ?? "—"),
+            typeof v === "number" && i >= 3 && i <= 5 ? (
+              <Rating value={v} />
+            ) : (
+              (v ?? "—")
+            ),
           ),
           mode === 0 ? (
             <button onClick={() => dispatch({ type: "hire", id })}>雇用</button>
@@ -248,7 +261,7 @@ export function Personnel() {
           }
         >
           <small>
-            職種能力は0〜100点、—は未評価。志向は本人の希望職種で、実務・満足度・採用条件に影響。実務経験は勤続期間とは別。部署・事業部の管理職は組織画面で任命します。
+            職種能力は0〜100点、範囲は推定、—は未確認。社員は実働4〜13週で判明します。志向は本人の希望職種で、実務・満足度・採用条件に影響。実務経験は勤続期間とは別。部署・事業部の管理職は組織画面で任命します。
           </small>
           <Mix
             parts={[
@@ -303,7 +316,11 @@ export function Personnel() {
               a.manager == null ? "未配置" : <PersonLink id={a.manager} />,
               a.children.length +
                 " / " +
-                (a.manager == null ? "—" : limit(e.profiles[a.manager])),
+                (a.manager == null ||
+                employeeManagementObservation(g, company, a.manager).kind !==
+                  "observed"
+                  ? "—"
+                  : limit(e.profiles[a.manager])),
               Math.round(multiplier(g, a) * 100) + "%",
               <button onClick={() => setEdit(i)}>編集</button>,
             ])}
@@ -315,7 +332,7 @@ export function Personnel() {
           title={
             <span>
               人材　｜　労働需給に基づく基準年俸 <Salary weekly={e.wage} />
-              　氏名から経歴・評価を確認
+              　氏名から職歴・採用査定を確認
             </span>
           }
         >
@@ -439,21 +456,26 @@ export function Organization({
           {
             label: "管理能力",
             value: (i) =>
-              i >= 0 && g.people[i].known ? profiles[i].management : undefined,
-            cell: (i) => (
-              <Rating
-                value={
-                  i >= 0 && g.people[i].known
-                    ? profiles[i].management
-                    : undefined
-                }
-              />
-            ),
+              i >= 0
+                ? observationValue(
+                    employeeManagementObservation(g, viewerCompany(g), i),
+                  )
+                : undefined,
+            cell: (i) =>
+              i >= 0
+                ? observationLabel(
+                    employeeManagementObservation(g, viewerCompany(g), i),
+                  )
+                : "—",
           },
           {
             label: "推奨管理数",
             value: (i) =>
-              i >= 0 && g.people[i].known ? limit(profiles[i]) : undefined,
+              i >= 0 &&
+              employeeManagementObservation(g, viewerCompany(g), i).kind ===
+                "observed"
+                ? limit(profiles[i])
+                : undefined,
           },
           {
             label: "年収(万円)",
@@ -462,7 +484,7 @@ export function Organization({
         ]}
       />
       <p>
-        任命時にユニットを離れます。人事の評価で管理能力と適性が判明します。部門と事業部の倍率は乗算。推奨管理数を超えると配下1組織につき補正が12ポイント下がります。
+        任命時にユニットを離れます。管理職としての実務4〜13週で管理能力が判明します。部門と事業部の倍率は乗算。推奨管理数を超えると配下1組織につき補正が12ポイント下がります。
       </p>
     </Modal>
   );
@@ -490,6 +512,8 @@ function Profile({ id, close }: { id: number; close: () => void }) {
     a = g.economy.profiles[id];
   const [job, setJob] = useState(a.preference),
     [unit, setUnit] = useState(-1);
+  const company = viewerCompany(g),
+    hr = recruiterAbility(g, company);
   const required = minimum(g, id, job);
   const recruiters = g.units.flatMap((u, i) =>
     u.role === 4 &&
@@ -540,7 +564,6 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         <Portrait person={p} id={id} />
         <div>
           <strong>{p.name}</strong>
-          {a.genius && p.known && " ・ 天才"}
           {a.graduation && " ・ " + a.graduation + "年度新卒"}
           {a.executive != null ? (
             <CompanyLink id={a.executive} />
@@ -590,66 +613,82 @@ function Profile({ id, close }: { id: number; close: () => void }) {
         <>
           <div className="skills">
             {roleOrder.map((i) => {
-              const r = roles[i];
-              const v = visible(g, id, i);
+              const observation = p.hired
+                ? employeeRoleObservation(g, company, id, i)
+                : !a.retired && !a.founder && a.executive == null && job === i
+                  ? applicantAssessment(g, company, id, i, hr)
+                  : ({ kind: "unknown" } as const);
               return (
                 <div key={i}>
-                  {r}　{v != null && <Gauge value={v} />}
-                  <Rating value={v} />
-                  <Delta now={v} prev={p.previousSkills?.[i]} />
+                  {roles[i]}　
+                  {observation.kind === "observed" && (
+                    <Gauge value={observation.value} />
+                  )}
+                  {observationLabel(observation)}
                 </div>
               );
             })}
           </div>
-          {!p.known && <article>性格・専門知識・管理適性などは未評価</article>}
-          {(p.hired || p.known) && (
+          <small>
+            {p.hired
+              ? "職種別の実働4週で推定、13週で観測済みになります。"
+              : "応募者の希望職種・選考職種の推定範囲を表示しています。"}
+          </small>
+          <h3>品目経験</h3>
+          <Table
+            titles="職種 品目 実務相当週"
+            rows={[
+              ...(a.priorCareer ?? [])
+                .filter((r) => r.category)
+                .map((r) => [
+                  roles[r.role],
+                  r.category,
+                  Math.round(r.effectiveWeeks),
+                ]),
+              ...Object.entries(a.productExperience ?? {}).flatMap(
+                ([r, categories]) =>
+                  Object.entries(categories ?? {}).map(([name, weeks]) => [
+                    roles[Number(r)],
+                    name,
+                    Math.round(weeks),
+                  ]),
+              ),
+            ]}
+          />
+          {p.hired && (
             <Table
               titles="特性 評価"
               rows={[
-                ["性格", p.known ? a.personality : "未評価"],
-                ...Object.entries({
-                  専門知識: a.knowledge,
-                  管理能力: a.management,
-                  管理適性: a.aptitude,
-                  勤勉さ: a.diligence,
-                  センス: a.sense,
-                  成長性: a.growth,
-                  意欲: a.motivation,
-                  忠誠度: a.loyalty,
-                  満足度: a.satisfaction,
-                })
-                  .filter(
-                    ([k]) =>
-                      p.known || ["意欲", "忠誠度", "満足度"].includes(k),
-                  )
-                  .map(([k, v]) => [
-                    k,
-                    <Rating
-                      value={
-                        p.known ||
-                        (p.hired && ["意欲", "忠誠度", "満足度"].includes(k))
-                          ? v
-                          : undefined
-                      }
-                    />,
-                  ]),
+                [
+                  "性格",
+                  observedWorkWeeks(g, company, id) >= 4 ? a.personality : "—",
+                ],
+                [
+                  "管理能力",
+                  observationLabel(
+                    employeeManagementObservation(g, company, id),
+                  ),
+                ],
+                [
+                  "勤勉さ",
+                  observationLabel(
+                    employeeDiligenceObservation(g, company, id),
+                  ),
+                ],
+                ["意欲", <Rating value={a.motivation} />],
+                ["忠誠度", <Rating value={a.loyalty} />],
+                ["満足度", <Rating value={a.satisfaction} />],
               ]}
             />
           )}
           {p.hired ? (
             <>
-              <div className="tabs">
-                {(["評価", "昇給"] as const).map((action) => (
-                  <button
-                    type="button"
-                    key={action}
-                    disabled={action === "評価" && p.known}
-                    onClick={() => dispatch({ type: "person", id, action })}
-                  >
-                    {action}
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={() => dispatch({ type: "person", id, action: "昇給" })}
+              >
+                昇給
+              </button>
               <label>
                 異動先
                 <select value={unit} onChange={(e) => setUnit(+e.target.value)}>
@@ -725,6 +764,22 @@ function Profile({ id, close }: { id: number; close: () => void }) {
       {section === 1 && (
         <>
           <ProductLinks person={id} leave={close} />
+          <h3>ゲーム開始以前の職歴</h3>
+          {(a.priorCareer ?? []).length ? (
+            <Table
+              titles="期間 職種 品目 実務相当週"
+              rows={(a.priorCareer ?? []).map((r) => [
+                `${r.from}〜${r.to}週`,
+                roles[r.role],
+                r.category ?? "—",
+                r.effectiveWeeks,
+              ])}
+            />
+          ) : (
+            <small>
+              {a.legacyCareer ? "以前の経歴は不明" : "以前の職歴なし"}
+            </small>
+          )}
           <h3>担当履歴</h3>
           <Directory
             data={a.assignments.slice().reverse()}

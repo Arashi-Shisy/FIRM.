@@ -2,8 +2,13 @@ import { hiring } from "./advice";
 import { Hint } from "./Guide";
 import { useState } from "react";
 import { Comparison, ChoiceTable } from "../components/Comparison";
-import { visible } from "../engine/economy";
-import { Modal, Select, Rating, Table, useGame } from "../components/ui";
+import {
+  applicantAssessment,
+  observationLabel,
+  viewerCompany,
+} from "../engine/personnelKnowledge";
+import type { Role } from "../engine/types";
+import { Modal, Select, Table, useGame } from "../components/ui";
 import { roles, roleOrder, skill } from "../engine";
 import { minimum } from "../engine/careers";
 import {
@@ -27,6 +32,9 @@ export function Recruitment({
     t = u.task;
   const c = t?.role === 4 ? t.campaign : undefined;
   const e = g.economy;
+  const company = viewerCompany(g);
+  const assessment = (i: number, role: number, ability = skill(g, u)) =>
+    applicantAssessment(g, company, i, role as Role, ability);
   const [mode, setMode] = useState(target != null ? 2 : (c?.mode ?? 0));
   const [job, setJob] = useState(
     target != null ? e.profiles[target].preference : (c?.job ?? 1),
@@ -147,15 +155,28 @@ export function Recruitment({
                     value: (i) => roles[e.profiles[i].preference],
                   },
                   {
-                    label: roles[c.job] + "能力",
-                    value: (i) => visible(g, i, c.job),
-                    cell: (i) => <Rating value={visible(g, i, c.job)} />,
+                    label: roles[c.job] + "能力（推定）",
+                    value: (i) => assessment(i, c.job, c.ability).value,
+                    cell: (i) =>
+                      observationLabel(assessment(i, c.job, c.ability)),
                     emphasis: true,
                   },
                   {
-                    label: "成長性",
+                    label: "経験品目",
+                    left: true,
                     value: (i) =>
-                      g.people[i].known ? e.profiles[i].growth : undefined,
+                      [
+                        ...new Set([
+                          ...(e.profiles[i].priorCareer ?? [])
+                            .filter((r) => r.role === c.job)
+                            .flatMap((r) => (r.category ? [r.category] : [])),
+                          ...Object.keys(
+                            e.profiles[i].productExperience?.[
+                              c.job as 0 | 1 | 2 | 3 | 5 | 6
+                            ] ?? {},
+                          ),
+                        ]),
+                      ].join("・") || "—",
                   },
                   {
                     label: "操作",
@@ -269,12 +290,12 @@ export function Recruitment({
                 left: true,
                 value: (i) => roles[e.profiles[i].preference],
               },
-              ...roleOrder.map((r) => ({
-                label: roles[r],
-                value: (i: number) => visible(g, i, r),
-                cell: (i: number) => <Rating value={visible(g, i, r)} />,
-                emphasis: r === job,
-              })),
+              {
+                label: roles[job] + "能力（推定）",
+                value: (i) => assessment(i, job).value,
+                cell: (i) => observationLabel(assessment(i, job)),
+                emphasis: true,
+              },
             ]}
           />
           {selected != null && (

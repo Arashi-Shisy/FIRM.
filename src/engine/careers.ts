@@ -1,7 +1,5 @@
-import {
-  companyUnitCategories,
-  observedProductAbility,
-} from "./workSpecialization";
+import { companyUnitCategories } from "./workSpecialization";
+import { applicantProductFit, recruiterAbility } from "./personnelKnowledge";
 import { lines } from "./portfolio";
 import { publicProduct, preparing } from "./lifecycle";
 import { openingsByLoss, recruiting } from "./workforce";
@@ -234,8 +232,7 @@ export function personnel(g: Game, id: number, action: Action, value: number) {
   if (!person.hired) throw Error("在籍していません");
   switch (action) {
     case "評価":
-      person.known = true;
-      break;
+      throw Error("能力は実務を通して判明します");
     case "昇給":
       person.salary++;
       p.satisfaction = clamp(p.satisfaction + 10);
@@ -369,8 +366,9 @@ export function careers(g: Game) {
     const categories = companyUnitCategories(g, company, opening);
     const premium =
       f.business!.management?.entry?.reason === "人材不足" ? 1 : 0;
+    const hr = recruiterAbility(g, company);
     const score = (id: number) =>
-      observedProductAbility(g, id, job, categories) +
+      applicantProductFit(g, company, id, job, categories, hr) +
       (e.profiles[id].preference === job ? 20 : 0) -
       g.people[id].salary * 4;
     // Review a rotating shortlist instead of repeatedly bidding on one unaffordable person.

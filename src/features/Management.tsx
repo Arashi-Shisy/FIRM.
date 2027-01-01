@@ -1,3 +1,9 @@
+import {
+  employeeRoleObservation,
+  observationLabel,
+  observationValue,
+  viewerCompany,
+} from "../engine/personnelKnowledge";
 import { retailCoefficient } from "../engine/retailCoefficients";
 import {
   selectableProducts,
@@ -36,7 +42,7 @@ import {
 } from "../engine/design";
 import { ChoiceTable } from "../components/Comparison";
 import { OfferComparison, OfferDetails } from "./OfferComparison";
-import { visible, managerOf } from "../engine/economy";
+import { managerOf } from "../engine/economy";
 import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import {
@@ -413,10 +419,14 @@ function TeamMembers({
           { label: "氏名", left: true, value: (r) => r.p.name },
           ...roleOrder.map((i) => ({
             label: roles[i],
-            value: (r: (typeof rows)[number]) => visible(g, r.id, i),
-            cell: (r: (typeof rows)[number]) => (
-              <Rating value={visible(g, r.id, i)} />
-            ),
+            value: (r: (typeof rows)[number]) =>
+              observationValue(
+                employeeRoleObservation(g, viewerCompany(g), r.id, i),
+              ),
+            cell: (r: (typeof rows)[number]) =>
+              observationLabel(
+                employeeRoleObservation(g, viewerCompany(g), r.id, i),
+              ),
             emphasis: i === role,
           })),
           { label: "年収(万円)", value: (r) => r.p.salary * 52 },

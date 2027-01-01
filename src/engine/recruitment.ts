@@ -1,7 +1,10 @@
 import {
-  companyUnitCategories,
-  observedProductAbility,
-} from "./workSpecialization";
+  applicantAssessment,
+  applicantProductFit,
+  employeeRoleFit,
+  viewerCompany,
+} from "./personnelKnowledge";
+import { companyUnitCategories } from "./workSpecialization";
 import { seedPriorCareer } from "./careerExperience";
 import { openingsByLoss, vacant } from "./workforce";
 import { fame, finished } from "./publicity";
@@ -234,16 +237,13 @@ function resolve(
       );
       const categories = opening ? companyUnitCategories(g, id, opening) : [];
       const rating = (i: number) =>
-        observedProductAbility(
+        applicantProductFit(
           g,
+          id,
           i,
           c.job as import("./types").Role,
           categories,
-          records?.includes(i)
-            ? g.people[i].skills[c.job]
-            : e.profiles[i].preference === c.job
-              ? 60
-              : 40,
+          c.ability,
         );
       const i = c.offers.sort((a, b) => rating(b) - rating(a))[0];
       join(g, i, c.pay, c.job, id);
@@ -295,8 +295,7 @@ function intake(g: Game, bids: Bid[], employed: number) {
   }
   const ranked = roles.map((_, job) => {
     const quality = (i: number) =>
-      g.people[i].skills[job] +
-      e.profiles[i].growth * 0.5 +
+      applicantAssessment(g, -1, i, job as import("./types").Role, 35).value +
       (e.profiles[i].preference === job ? 12 : 0);
     return [...cohort].sort((a, b) => quality(b) - quality(a));
   });
@@ -319,8 +318,27 @@ function intake(g: Game, bids: Bid[], employed: number) {
   } of slots) {
     if (taken.size === total) break;
     if (random(g, 100) >= clamp(score * 0.78, 3, 98)) continue;
-    const i = ranked[job].find(
-      (i) => !taken.has(i) && minimum(g, i, job, id) <= c.pay,
+    // A shared, coarse exam shortlist keeps cohort selection bounded. The
+    // employer interviews the first affordable 16 candidates independently.
+    const shortlist: number[] = [];
+    for (const candidate of ranked[job]) {
+      if (!taken.has(candidate) && minimum(g, candidate, job, id) <= c.pay)
+        shortlist.push(candidate);
+      if (shortlist.length === 16) break;
+    }
+    const company = id ?? viewerCompany(g);
+    const quality = (person: number) =>
+      applicantAssessment(
+        g,
+        company,
+        person,
+        job as import("./types").Role,
+        c.ability,
+      ).value + (e.profiles[person].preference === job ? 12 : 0);
+    const i = shortlist.reduce<number | undefined>(
+      (best, person) =>
+        best == null || quality(person) > quality(best) ? person : best,
+      undefined,
     );
     if (i == null) continue;
     taken.add(i);
@@ -588,8 +606,10 @@ export function recruitingRound(g: Game) {
     if (shortage && free.length) continue;
     const donor = units.find((u) => u.ids.length > 1 && u.role !== 0);
     let recruiter =
-      free.sort((a, b) => g.people[b].skills[4] - g.people[a].skills[4])[0] ??
-      donor?.ids.pop();
+      free.sort(
+        (a, b) =>
+          employeeRoleFit(g, i, b, 4, []) - employeeRoleFit(g, i, a, 4, []),
+      )[0] ?? donor?.ids.pop();
     // Growing firms may fill a dedicated HR post from the same public job board.
     if (
       recruiter == null &&
@@ -647,14 +667,22 @@ export function recruitingRound(g: Game) {
         const j = workers[random(g, workers.length)];
         if (
           e.profiles[j].employer !== i &&
-          g.people[j].skills[job] >= 85 &&
+          applicantAssessment(
+            g,
+            i,
+            j,
+            job as import("./types").Role,
+            g.people[recruiter].skills[4],
+          ).value >= 85 &&
           !moved.has(j)
         ) {
-          const score = observedProductAbility(
+          const score = applicantProductFit(
             g,
+            i,
             j,
             job as import("./types").Role,
             categories,
+            g.people[recruiter].skills[4],
           );
           if (score > best) {
             best = score;
