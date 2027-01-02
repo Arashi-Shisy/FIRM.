@@ -1298,7 +1298,7 @@ test("円実親法人からの資本・CEO移籍：homeは未出資、実親のB
     if(i===parent){f.business.groups=[];f.business.units=[{name:"生産",role:1,ids:[0],task:{role:1,item:0,label:"生産"}}];}
   }
   const before=JSON.stringify(g),capital=100,d={source:parent,selected:[parent+":person:0"],capital,mode:"autonomous"};
-  unchanged(g,()=>establish(g,{...d,ceo:undefined,externalCEO:0,selected:[]}),/内部CEO/);
+  unchanged(g,()=>establish(g,{...d,ceo:undefined,externalCEO:0,selected:[]}),/実所属/);
   unchanged(g,()=>establish(g,{...d,selected:[parent+":person:0",parent+":unit:0"]}),/内部CEO/);
   unchanged(g,()=>establish(g,d,{inventory:{0:1}}),/内部CEO/);
   unchanged(g,()=>establish(g,{...d,capital:2000}),/実現預金/);
@@ -1313,4 +1313,52 @@ test("円実親法人からの資本・CEO移籍：homeは未出資、実親のB
   auditYenGroupBasis(q);closeGroupFixture(q,2);closeGroup(q,2);
   assert.equal(q.group.rows.at(-1).cash,g.group.rows.at(-1).cash);
   assert.equal(q.group.rows.at(-1).investingCF,0);
+});
+
+function seekingFormation(salary=60001,skill=85,wage=60001,industrial=true){
+  const g=formationFixture();g.industrial=industrial;g.economy.wage=wage;
+  g.people.push({name:"求職中の実在者",gender:"female",salary,skills:[skill],hired:false,unit:null});
+  g.economy.profiles.push({age:39,employer:null,executive:undefined,retired:false,founder:"",preference:0,job:2,
+    experience:123,loyalty:12,satisfaction:33,career:["過去企業退職"],
+    assignments:[{from:1,to:1,company:0,place:"開発",job:"開発",active:1}],familiarity:{0:{product:55}}});
+  return g;
+}
+const externalFormation=g=>establish(g,{ceo:undefined,externalCEO:1,selected:[]});
+test("円求職中の外部CEOの実採用・給与最低条件：旧万円定数だけ明示換算、即時給与仕訳なし",()=>{
+  for(const [salary,skill,wage,industrial,expected] of [
+    [60001,85,60001,true,60001],[60001,84,60001,true,50001],
+    [60001,85,60000,true,50001],[35001,85,40000,true,50000],
+    [1,85,0,false,10000]
+  ]){
+    const g=seekingFormation(salary,skill,wage,industrial),prior=JSON.stringify(g),cash=totalCash(g),q=externalFormation(g),
+      id=g.companies.length,f=q.economy.firms[id],p=q.economy.profiles[1];
+    assert.equal(JSON.stringify(g),prior);assert.equal(totalCash(q),cash);
+    assert.equal(q.cash,g.cash-301);assert.equal(f.book.balance[A.Cash],301);
+    assert.equal(f.book.balance[A.Wages],0);assert.equal(f.book.delta[A.Wages],0);
+    assert.equal(f.ceo.person,1);assert.equal(q.people[1].salary,expected);
+    assert.equal(q.people[1].hired,false);assert.equal(q.people[1].unit,null);
+    assert.equal(p.employer,id);assert.equal(p.executive,id);assert.equal(p.job,p.preference);
+    assert.equal(p.satisfaction,75);assert.equal(p.loyalty,55);assert.equal(p.experience,123);
+    assert.deepEqual(p.familiarity,g.economy.profiles[1].familiarity);assert.deepEqual(p.assignments,g.economy.profiles[1].assignments);
+    assert.equal(p.career[0],"過去企業退職");assert.match(p.career[1],/入社・/);assert.match(p.career[2],/代表就任/);
+    assert.equal(q.people[0].hired,true);assert.deepEqual(q.units[0].ids,[0]);auditYenGroupBasis(q);
+    closeGroupFixture(q,2);closeGroup(q,2);
+    const row=q.group.rows.at(-1);assert.equal(row.cash,g.cash);assert.equal(row.investingCF,0);
+  }
+});
+test("円外部CEOは所属あり・求職条件外・旧/不明給与・重複配置・別の組織選択を原子的に拒否",()=>{
+  const g=seekingFormation(),badCases=[
+    q=>{q.economy.profiles[1].employer=0;},q=>{q.economy.profiles[1].founder="候補起業家";},
+    q=>{q.economy.profiles[1].retired=true;},q=>{q.economy.profiles[1].executive=0;},
+    q=>{q.people[1].hired=true;},q=>{q.people[1].unit="旧所属";},
+  ];
+  for(const mutate of badCases){const q=structuredClone(g);mutate(q);unchanged(q,()=>externalFormation(q),/実所属/);}
+  const wage=structuredClone(g);wage.economy.wage=undefined;
+  unchanged(wage,()=>externalFormation(wage),/給与条件/);
+  const skill=structuredClone(g);skill.economy.profiles[1].preference=9;
+  unchanged(skill,()=>externalFormation(skill),/給与条件/);
+  const duplicate=structuredClone(g);duplicate.units[0].ids.push(1);
+  unchanged(duplicate,()=>externalFormation(duplicate),/重複所属/);
+  unchanged(g,()=>establish(g,{ceo:0,externalCEO:1,selected:[]}),/内部CEO/);
+  unchanged(g,()=>establish(g,{ceo:undefined,externalCEO:1,selected:[g.companies.length+":person:0"]}),/内部CEO/);
 });
