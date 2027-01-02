@@ -1,6 +1,6 @@
 import type { Stock } from "./stocks";
 import { classifySegments } from "./companySegments";
-import { companyFinancialMetrics } from "./companyFinancials";
+import { companyFinancialMetrics, hasYenPublicFinancials } from "./companyFinancials";
 import {
   actualPeriod,
   type ConsensusSnapshot,
@@ -359,11 +359,11 @@ export function compareCompanies(
   asOf: number,
 ) {
   const issuer = stocks[id];
-  if (!issuer || !active(issuer, asOf)) return undefined;
+  if (!issuer || !active(issuer, asOf) || hasYenPublicFinancials(issuer,asOf)) return undefined;
   const target = company(issuer, id, asOf);
   const peers = known(target.data.industry)
     ? stocks.flatMap((x, i) => {
-        if (i === id || !active(x, asOf)) return [];
+        if (i === id || !active(x, asOf) || hasYenPublicFinancials(x,asOf)) return [];
         const labels = labelsFor(x, asOf);
         return labels.industry === target.data.industry
           ? [company(x, i, asOf, target.data.forecastPeriod, labels).data]
