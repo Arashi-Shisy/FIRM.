@@ -1,3 +1,6 @@
+import { addMoney } from "./money";
+import type { YenObservationPatch } from "./yenTradeObservations";
+import type { YenSaleObservation } from "./yenTransactions";
 import type { Book } from "./accounting";
 import type { Game, Item } from "./types";
 import type { StockSlice } from "./inventoryLots";
@@ -117,6 +120,54 @@ export function recordSegmentSale(
     l[key] = (l[key] ?? 0) + counts[origin] * price;
   }
   p.pending += qty * price;
+}
+// Stage the current sparse row and pending total, not the sealed history.
+// The input is the already reconciled event: its parts are a breakdown only.
+export function prepareSegmentYenSale(
+  g: Game, event: YenSaleObservation, seller: Manufacturer,
+): YenObservationPatch | undefined {
+  const book = g.book, week = g.week;
+  if (g.moneyUnit !== "JPY" || book?.moneyUnit !== "JPY") throw Error("円会計のセグメント観測ではありません");
+  if (!book || week < 1 || !Number.isInteger(week)) return;
+  const first = quarter(week), oldState = book.segments, oldPeriod = oldState?.current;
+  const same = oldPeriod?.quarterFirst === first;
+  if (oldPeriod?.pending && (!same || oldPeriod.pendingWeek !== week))
+    throw Error("セグメントの未締め売上が残っています");
+  const period: SegmentPeriod = same ? oldPeriod! : {
+    quarterFirst: first, weeks: 0, sales: 0, pending: 0, lines: {},
+  };
+  const key = `category:${g.items[event.category].name}`;
+  const prior = period.lines[key], previous = { ...prior };
+  const canonical = g.items[event.category];
+  const row: SegmentLine = prior ? { ...prior } : {
+    category: canonical.name, field: field(canonical),
+    ...(canonical.mat ? { material: true } : {}),
+  };
+  for (const part of event.parts) {
+    const origin = part.manufacturer === seller ? "Own" : part.manufacturer ? "Purchased" : "Unknown";
+    const column = `${event.channel}${origin}` as const;
+    row[column] = addMoney(row[column] ?? 0, part.amount);
+  }
+  const pending = addMoney(period.pending, event.amount);
+  // Validate the full affected row, not only one of its individual fields.
+  fields.reduce((sum, column) => addMoney(sum, row[column] ?? 0), 0);
+  const oldPending = period.pending, oldPendingWeek = period.pendingWeek;
+  return {
+    check() {
+      if (g.book !== book || g.week !== week || book.segments !== oldState ||
+          oldState?.current !== oldPeriod || period.lines[key] !== prior ||
+          period.pending !== oldPending || period.pendingWeek !== oldPendingWeek ||
+          Object.keys(prior ?? {}).length !== Object.keys(previous).length ||
+          Object.entries(previous).some(([k,v]) => prior?.[k as keyof SegmentLine] !== v))
+        throw Error("セグメントの取引観測計画が古くなりました");
+    },
+    apply() {
+      period.lines[key] = row;
+      period.pending = pending;
+      period.pendingWeek = week;
+      if (!same) (book.segments ??= {}).current = period;
+    },
+  };
 }
 export function recordSegmentActivity(
   g: Game,

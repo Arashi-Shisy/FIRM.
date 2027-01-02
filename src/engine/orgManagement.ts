@@ -1,3 +1,5 @@
+import { addMoney } from "./money";
+import type { YenObservationPatch } from "./yenTradeObservations";
 import type { Game, Unit } from "./types";
 import { A, earnings } from "./accounting";
 import { ownerOf } from "./portfolio";
@@ -156,6 +158,41 @@ export function recordOrgPurchase(
 ) {
   const a = record(g, u);
   if (a) a.purchases += amount;
+}
+// Do not call record() during preflight: it would insert a new tracker row.
+export function prepareOrgYenTrade(
+  g: Game,
+  u: Unit | undefined,
+  entry: { sku: number; quantity: number; amount: number; cost: number } | { purchase: number },
+): YenObservationPatch | undefined {
+  if (g.moneyUnit !== "JPY" || g.book?.moneyUnit !== "JPY") throw Error("円会計の組織観測ではありません");
+  const t = trackers.get(g);
+  if (!t || !u) return;
+  if (t.week !== g.week) throw Error("組織の観測週が不一致です");
+  const unit = ownerOf(u);
+  if (!g.units.includes(unit)) throw Error("組織の取引ユニット所属が不一致です");
+  const prior = t.units.get(unit);
+  const row = prior ?? blank(t.week);
+  const before = [row.sales, row.cost, row.purchases,
+    "sku" in entry ? row.sold[entry.sku] : undefined];
+  const sales = "sku" in entry ? addMoney(row.sales, entry.amount) : row.sales;
+  const cost = "sku" in entry ? addMoney(row.cost, entry.cost) : row.cost;
+  const purchases = "purchase" in entry ? addMoney(row.purchases, entry.purchase) : row.purchases;
+  const n = "sku" in entry ? addMoney(row.sold[entry.sku] ?? 0, entry.quantity) : undefined;
+  return {
+    check() {
+      if (trackers.get(g) !== t || t.units.get(unit) !== prior ||
+          g.week !== t.week || !g.units.includes(unit) ||
+          row.sales !== before[0] || row.cost !== before[1] || row.purchases !== before[2] ||
+          ("sku" in entry && row.sold[entry.sku] !== before[3]))
+        throw Error("組織の取引観測計画が古くなりました");
+    },
+    apply() {
+      row.sales = sales; row.cost = cost; row.purchases = purchases;
+      if ("sku" in entry) row.sold[entry.sku] = n!;
+      if (!prior) t.units.set(unit, row);
+    },
+  };
 }
 export function observeOrgOperation<T>(
   g: Game,
