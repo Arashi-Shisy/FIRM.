@@ -30,7 +30,9 @@ import {
 import type { Game } from "./types";
 import { listingFor } from "./economy";
 import { allocateStockCapacity } from "./stockAllocation";
-import { initialStockTerms, fairStockPrice } from "./stockPricing";
+import { initialStockTerms, fairStockPrice, assertYenStockPrice, yenIssuedShares,
+  displayedYenShare, yenStockAmount, boundedYenQuote } from "./stockPricing";
+import { requirePlayableMoneyWorld, resolveMoneyUnit, sumMoney } from "./money";
 
 export interface Holding {
   qty: number;
@@ -47,12 +49,22 @@ export interface Candle {
   volume: number;
 }
 // Transactions use whole lots and 万円 so cash and ownership always reconcile.
-export const shares = (x: Stock, n: number) => n * (x.lot ?? 1);
-export const yen = (x: Stock, amount = x.price) =>
-  (amount * 10000) / (x.lot ?? 1);
+const nativeTerms=(x:Stock)=>({issued:x.issued,lot:x.lot??1});
+export const shares = (x: Stock, n: number) =>
+  resolveMoneyUnit(x.moneyUnit)==="JPY" ? yenIssuedShares(nativeTerms(x),n) : n * (x.lot ?? 1);
+export const yen = (x: Stock, amount = x.price) => {
+  if(resolveMoneyUnit(x.moneyUnit)==="JPY"){
+    const t=nativeTerms(x);
+    assertYenStockPrice(t,x.price);
+    return displayedYenShare(t,amount);
+  }
+  return (amount * 10000) / (x.lot ?? 1);
+};
 export const sharePrice = (x: Stock, amount = x.price) =>
   yen(x, amount).toLocaleString("ja-JP", { maximumFractionDigits: 2 }) + "円";
 export interface Stock {
+  /** Native integer price per trading unit; missing is legacy whole 万円. */
+  moneyUnit?: "JPY";
   publicFinancials?: PublicFinancial[];
   publicSegments?: PublicSegments[];
   lot?: number;
@@ -102,6 +114,19 @@ export type StockCommand =
   | { type: Policy; qty?: number; price?: number; guidance?: FinancialResult }
   | { type: "buy" | "sell"; target: number; qty: number };
 export const outstanding = (x: Stock) => x.issued - x.treasury;
+export function yenMarketCap(x: Stock) {
+  if(x.moneyUnit!=="JPY"||!Number.isSafeInteger(x.treasury)||x.treasury<0||x.treasury>x.issued)
+    throw Error("円株式の流通取引単位数が不正です");
+  return yenStockAmount(nativeTerms(x),x.price,outstanding(x));
+}
+function legacyStock(x:Stock|undefined) {
+  if(x && resolveMoneyUnit(x.moneyUnit)==="JPY")
+    throw Error("円株式の決済・資本操作はまだ未接続です");
+}
+function legacyStockWorld(g:Game) {
+  requirePlayableMoneyWorld(g);
+  for(const x of g.economy.exchange??[]) legacyStock(x);
+}
 export const cutoff = (week: number) => Math.floor((week - 1) / 13) * 13;
 export const percent = (x: Stock, n: number) =>
   outstanding(x) ? (100 * n) / outstanding(x) : 0;
@@ -165,6 +190,7 @@ export function initialListedCompanies(g: Game): Set<number> {
 }
 
 export function initializeStocks(g: Game, seed = false) {
+  legacyStockWorld(g);
   if (g.book) upgradeBook(g.book);
   for (const f of g.economy.firms) upgradeBook(f.book);
   const e = g.economy;
@@ -217,6 +243,8 @@ export function initializeStocks(g: Game, seed = false) {
 // Issuer-side valuation only. A private company has no observable stock
 // quote. Use its actual book and completed quarters for the offering reference.
 export function ipoReference(g: Game, id = owner(g)) {
+  requirePlayableMoneyWorld(g);
+  legacyStock(g.economy.exchange?.[id]);
   const x = g.economy.exchange![id];
   const b = g.economy.firms[id]?.book ?? g.book ?? playerBook(g);
   const n = outstanding(x);
@@ -233,6 +261,7 @@ export function ipoReference(g: Game, id = owner(g)) {
 }
 
 export function valuation(x: Stock, week: number) {
+  legacyStock(x);
   const r = x.report,
     n = outstanding(x),
     eps = r ? r.annual / n : null,
@@ -329,6 +358,7 @@ function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message);
 }
 export function distribute(g: Game, id: number, amount: number) {
+  legacyStockWorld(g);
   const x = g.economy.exchange![id],
     b = bookOf(g, id),
     n = outstanding(x);
@@ -373,6 +403,7 @@ export function distribute(g: Game, id: number, amount: number) {
   sync(g, id);
 }
 export function sellHolding(b: Book, h: Holding, qty: number, amount: number) {
+  if(resolveMoneyUnit(b.moneyUnit)==="JPY") throw Error("円株式の決済はまだ未接続です");
   const basis = Math.round((h.cost * qty) / h.qty);
   post(b, A.Cash, A.Securities, basis);
   if (amount >= basis) post(b, A.Cash, A.Gain, amount - basis);
@@ -399,6 +430,8 @@ function blocked(g: Game, buyer: number, target: number) {
   return false;
 }
 export function offerQuote(g: Game, c: Offer, buyer = owner(g)) {
+  requirePlayableMoneyWorld(g);
+  legacyStock(g.economy.exchange?.[c.target]);
   const e = g.economy,
     x = e.exchange![c.target];
   check(
@@ -714,6 +747,8 @@ function capacity(
   });
 }
 export function tradeRoom(g: Game, x: Stock, buy: boolean, qty: number) {
+  requirePlayableMoneyWorld(g);
+  legacyStock(x);
   const price = quoteStock(x, buy, g.week, qty);
   const own = buy
     ? Math.floor(g.cash / price)
@@ -746,6 +781,15 @@ function allocate(
 export function quoteStock(x: Stock, buy: boolean, week: number, qty = 1) {
   const r = x.bars.at(-1);
   const price = r?.week === week ? (x.bars.at(-2)?.close ?? r.open) : x.price;
+  if(resolveMoneyUnit(x.moneyUnit)==="JPY"){
+    const t=nativeTerms(x);
+    assertYenStockPrice(t,price);assertYenStockPrice(t,x.price);
+    if(!Number.isSafeInteger(qty)||qty<1||qty>x.issued||
+        x.funds.some(n=>!Number.isSafeInteger(n)||n<0)||sumMoney(x.funds)>x.issued)
+      throw Error("円株式の数量が不正です");
+    const impact=0.01+Math.min(0.19,(Math.max(0,qty-5)/Math.max(1,sumMoney(x.funds)))*0.15);
+    return boundedYenQuote(t,price*(1+(buy?impact:-impact)),buy?"ceil":"floor");
+  }
   const impact =
     0.01 +
     Math.min(0.19, (Math.max(0, qty - 5) / Math.max(1, total(x.funds))) * 0.15);
@@ -758,6 +802,7 @@ export function quoteStock(x: Stock, buy: boolean, week: number, qty = 1) {
   );
 }
 export function stockOrder(state: Game, c: StockCommand) {
+  legacyStockWorld(state);
   const id = owner(state),
     target = "target" in c ? c.target : id;
   check(
@@ -813,6 +858,7 @@ export function stockOrder(state: Game, c: StockCommand) {
   return g;
 }
 export function capitalDecisions(g: Game, week: number) {
+  legacyStockWorld(g);
   for (const { id, command: c } of proposals(g, week)) {
     if (c.type === "acquire") {
       if (blocked(g, id, c.target)) continue;
@@ -829,6 +875,7 @@ export function capitalDecisions(g: Game, week: number) {
   }
 }
 export function matchStocks(g: Game, w: number) {
+  legacyStockWorld(g);
   const e = g.economy,
     stocks = e.exchange!;
   if (e.auction?.week === w) return;

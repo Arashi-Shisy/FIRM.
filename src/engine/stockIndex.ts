@@ -2,6 +2,11 @@
 // 万円 (the price and outstanding quantity share the same trading-unit scale).
 // The divisor changes only for constituent/share-count events, never for prices.
 import type { Game } from "./types";
+import { requirePlayableMoneyWorld } from "./money";
+export function requireLegacyIndexWorld(g:Game) {
+  requirePlayableMoneyWorld(g);
+  if(g.economy.exchange?.some(x=>x.moneyUnit==="JPY"))throw Error("円株価指数はまだ未接続です");
+}
 
 export type StockIndexPoint = {
   week: number;
@@ -16,7 +21,9 @@ export interface StockIndex {
   lastWeek?: number;
 }
 export function indexPosition(g: Game, id: number) {
+  requirePlayableMoneyWorld(g);
   const x = g.economy.exchange?.[id];
+  if(x?.moneyUnit==="JPY")throw Error("円株価指数はまだ未接続です");
   const failed =
     id < g.economy.firms.length
       ? g.economy.firms[id]?.book.failed
@@ -30,6 +37,7 @@ export function indexPosition(g: Game, id: number) {
 const capitalization = (p: ReturnType<typeof indexPosition>) =>
   p.listed ? p.price * p.qty : 0;
 export function indexCapital(g: Game) {
+  requireLegacyIndexWorld(g);
   let cap = 0,
     listed = 0;
   for (let id = 0; id < (g.economy.exchange?.length ?? 0); id++) {
@@ -42,6 +50,7 @@ export function indexCapital(g: Game) {
   return { cap, listed };
 }
 export function prepareStockIndex(g: Game) {
+  requireLegacyIndexWorld(g);
   return (g.economy.stockIndex ??= { series: 0, points: [] });
 }
 // Reweight at the effective quote after the event. Issues and buybacks
@@ -54,6 +63,7 @@ export function reweightStockIndex(
   before: ReturnType<typeof indexPosition>,
   split = false,
 ) {
+  requireLegacyIndexWorld(g);
   const index = g.economy.stockIndex;
   if (!index?.divisor) return;
   const after = indexPosition(g, id);

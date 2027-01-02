@@ -4,7 +4,7 @@ import {
   manufacturerOf,
   type Manufacturer,
 } from "./companySegments";
-import { indexPosition } from "./stockIndex";
+import { indexPosition, requireLegacyIndexWorld } from "./stockIndex";
 
 export interface SectorIndexPoint {
   week: number;
@@ -79,6 +79,7 @@ export function reweightSectorIndex(
   before: ReturnType<typeof indexPosition>,
   split = false,
 ) {
+  requireLegacyIndexWorld(g);
   const old = g.economy.sectorIndex;
   if (!old || old.lastWeek !== g.week - 1) return;
   const field = old.adopted[manufacturerOf(id, g.companies.length)];
@@ -107,6 +108,7 @@ export function reweightSectorIndex(
 }
 /** End-of-week only; actual old-constituent price move, then neutral new adoption. */
 export function recordSectorIndex(g: Game, week: number) {
+  requireLegacyIndexWorld(g);
   const previous = g.economy.sectorIndex;
   if (week < 1 || (previous && week <= previous.lastWeek)) return;
   const contiguous = previous?.lastWeek === week - 1;
