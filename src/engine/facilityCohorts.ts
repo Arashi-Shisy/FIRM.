@@ -433,7 +433,7 @@ export function auditFacilityCohortBook(
   const totals = aggregateFacilityTotals(cohorts);
   for (const c of cohorts)
     for (const a of c.allocations) {
-      requireFacility(a.usedRemainder===undefined||book.moneyUnit==="JPY","稼働端数は円設備専用です");
+      requireFacility((a.usedRemainder===undefined && a.usedFineRemainder===undefined)||book.moneyUnit==="JPY","稼働端数は円設備専用です");
       const target = targets.get(a.unitId);
       requireFacility(target, "設備の割当先が法人内にありません");
       compatible(c, target);
