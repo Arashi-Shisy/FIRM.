@@ -1,0 +1,21 @@
+name: Mature demand-corrected 5-year diagnostic
+on:
+  push:
+    branches: [nagi/yen-demand-corrected-5year-20270102-ci]
+permissions:
+  contents: read
+jobs:
+  mature-5year:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 7, 2026]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --import tsx tests/yen-world.sim.js ${{ matrix.seed }} 260 --mature
