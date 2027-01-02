@@ -1,0 +1,65 @@
+name: Independent mature retail expansion
+on:
+  push:
+    branches: [nagi/yen-mature-retail-growth-20270102-ci]
+permissions:
+  contents: read
+jobs:
+  unit-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  old-sha:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e2b8689456954f79c438d5b6caacd67623b8d94
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          ref: 7813a57e780cb7ba76ea61fc428f2afab20b35b3
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          cd candidate
+          npm ci
+          node --import tsx tests/legacy-sha.sim.js > ../candidate.sha
+          cd ../base
+          npm ci
+          node --import tsx tests/legacy-sha.sim.js > ../base.sha
+          cd ..
+          diff -u base.sha candidate.sha
+          test "$(wc -l < candidate.sha)" -eq 30
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: node --import tsx tests/yen-worker.browser.js
+  mature-diagnostic:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 7, 2026]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --import tsx tests/yen-world.sim.js ${{ matrix.seed }} 52 --mature
