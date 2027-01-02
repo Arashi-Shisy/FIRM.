@@ -11,13 +11,25 @@ import type { Ref, Origin } from "./lifecycle";
 import {
   takeStock,
   transferredOrigins,
+  freezeLegacyOriginQuality,
+  recordProductionBatch,
   type StockSlice,
 } from "./inventoryLots";
 import type { Game, Item } from "./types";
 import { activitySpending } from "./activitySpending";
+import type { Manufacturer } from "./companySegments";
+import {
+  addMoney,
+  assertMoney,
+  mulDivMoney,
+  resolveMoneyUnit,
+  subtractMoney,
+  type MoneyUnit,
+} from "./money";
 import { operatingForecast } from "./operatingForecast";
 
-// Signed trial balance, in whole 万円. Debits are positive, credits negative.
+// Signed trial balance in the book's native unit. Missing marker is legacy 万円.
+// Explicit JPY books are isolated fixtures until full integration.
 // Indices are persisted. Changing their order or Count requires a save migration.
 export enum A {
   Cash,
@@ -48,6 +60,7 @@ export enum A {
   Count,
 }
 export interface Book {
+  moneyUnit?: MoneyUnit;
   equipmentCash?: EquipmentCashBook;
   segments?: SegmentBook;
   internalDebt?: number;
@@ -70,16 +83,40 @@ export function openBook(
   debt: number,
   inventory = 0,
   plant = 0,
-  capital = cash + inventory + plant - debt,
+  capital?: number,
+  moneyUnit?: MoneyUnit,
 ): Book {
+  const unit = resolveMoneyUnit(moneyUnit);
   const balance = zeros();
-  balance[A.Cash] = cash;
-  balance[A.Inventory] = inventory;
-  balance[A.Plant] = plant;
-  balance[A.Loan] = -debt || 0;
-  balance[A.Capital] = -capital || 0;
-  balance[A.Retained] = capital + debt - cash - inventory - plant;
+  if (unit === "JPY") {
+    cash = nonnegativeMoney(cash);
+    debt = nonnegativeMoney(debt);
+    inventory = nonnegativeMoney(inventory);
+    plant = nonnegativeMoney(plant);
+    const openingAssets = addMoney(addMoney(cash, inventory), plant);
+    // An insolvent opening with no explicit paid-in capital has retained loss,
+    // not negative paid-in capital. An explicit paid-in amount must be valid.
+    const paidIn = nonnegativeMoney(
+      capital === undefined ? Math.max(0, subtractMoney(openingAssets, debt)) : capital,
+    );
+    balance[A.Cash] = cash;
+    balance[A.Inventory] = inventory;
+    balance[A.Plant] = plant;
+    balance[A.Loan] = -debt || 0;
+    balance[A.Capital] = -paidIn || 0;
+    balance[A.Retained] = subtractMoney(addMoney(paidIn, debt), openingAssets);
+    if (!balanced(balance)) throw Error("貸借残高の不一致");
+  } else {
+    const paidIn = capital === undefined ? cash + inventory + plant - debt : capital;
+    balance[A.Cash] = cash;
+    balance[A.Inventory] = inventory;
+    balance[A.Plant] = plant;
+    balance[A.Loan] = -debt || 0;
+    balance[A.Capital] = -paidIn || 0;
+    balance[A.Retained] = paidIn + debt - cash - inventory - plant;
+  }
   return {
+    ...(unit === "JPY" ? { moneyUnit: unit } : {}),
     balance,
     equipmentCash: newEquipmentCash(),
     delta: zeros(),
@@ -89,12 +126,33 @@ export function openBook(
     stock: {},
   };
 }
-export function carrying(p: Item) {
+function nonnegativeMoney(n: number) {
+  if (assertMoney(n) < 0) throw Error("金額が負数です");
+  return n === 0 ? 0 : n;
+}
+function quantity(n: number) {
+  if (!Number.isSafeInteger(n) || n < 0) throw Error("在庫数量が不正です");
+  return n;
+}
+function quantityAdd(a: number, b: number) {
+  return quantity(quantity(a) + quantity(b));
+}
+
+export function carrying(p: Item, moneyUnit?: MoneyUnit) {
+  if (resolveMoneyUnit(moneyUnit) === "JPY") {
+    const qty = quantity(p.qty ?? 0);
+    if (qty && p.book == null) throw Error("円会計の実在庫簿価がありません");
+    const book = nonnegativeMoney(p.book ?? 0);
+    if (!qty && book) throw Error("在庫数量と簿価の不一致");
+    return book;
+  }
   return p.qty
     ? (p.book ?? Math.round(p.qty * (p.value ?? p.cost ?? p.price)))
     : 0;
 }
 export function playerBook(g: Game) {
+  if (gameMoneyUnit(g) === "JPY")
+    throw Error("円会計の世界初期化はまだ未接続です");
   return openBook(
     g.cash,
     g.debt,
@@ -103,7 +161,72 @@ export function playerBook(g: Game) {
     1000 + g.economy.proceeds,
   );
 }
+type Posting = readonly [dr: A, cr: A, amount: number];
+function validAccount(a: A) {
+  return Number.isSafeInteger(a) && a >= 0 && a < A.Count;
+}
+function balanced(row: number[]) {
+  let sum = 0;
+  for (const value of row) {
+    assertMoney(value);
+    const next = sum + value;
+    if (!Number.isSafeInteger(next))
+      return row.reduce((n, v) => n + BigInt(assertMoney(v)), 0n) === 0n;
+    sum = next;
+  }
+  return sum === 0;
+}
+
+// Validate every consequence before committing even the first entry. The
+// observer is a side effect too: never update its cash counts on a rejected
+// posting. The arrays retain their identity when committed.
+function preflightJPY(b: Book, entries: readonly Posting[]) {
+  if (b.moneyUnit !== "JPY" || b.balance.length !== A.Count || b.delta.length !== A.Count)
+    throw Error("円会計帳簿の形式が不正です");
+  if (!balanced(b.balance) || !balanced(b.delta))
+    throw Error("貸借残高の不一致");
+  const balance = b.balance.slice(), delta = b.delta.slice();
+  let acquired = nonnegativeMoney(b.equipmentCash?.pending.acquired ?? 0);
+  let sold = nonnegativeMoney(b.equipmentCash?.pending.sold ?? 0);
+  for (const [dr, cr, amount] of entries) {
+    if (!validAccount(dr) || !validAccount(cr) || dr === cr)
+      throw Error("仕訳勘定が不正です");
+    const n = nonnegativeMoney(amount);
+    balance[dr] = addMoney(balance[dr], n);
+    balance[cr] = subtractMoney(balance[cr], n);
+    delta[dr] = addMoney(delta[dr], n);
+    delta[cr] = subtractMoney(delta[cr], n);
+    if (dr === A.Plant && cr === A.Cash) acquired = addMoney(acquired, n);
+    if (dr === A.Cash && cr === A.Plant) sold = addMoney(sold, n);
+  }
+  if (!balanced(balance) || !balanced(delta))
+    throw Error("貸借残高の不一致");
+  return { balance, delta };
+}
+function commitJPY(
+  b: Book,
+  entries: readonly Posting[],
+  next: ReturnType<typeof preflightJPY>,
+) {
+  for (const [dr, cr, n] of entries) recordEquipmentCash(b, dr, cr, n);
+  for (let i = 0; i < A.Count; i++) {
+    b.balance[i] = next.balance[i];
+    b.delta[i] = next.delta[i];
+  }
+}
+function gameMoneyUnit(g: Game) {
+  const unit = resolveMoneyUnit(g.moneyUnit);
+  if (g.book && resolveMoneyUnit(g.book.moneyUnit) !== unit)
+    throw Error("世界と帳簿の金額単位が不一致です");
+  return unit;
+}
+
 export function post(b: Book, dr: A, cr: A, n: number) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") {
+    const entries: Posting[] = [[dr, cr, n]];
+    commitJPY(b, entries, preflightJPY(b, entries));
+    return;
+  }
   if (!Number.isSafeInteger(n) || n < 0) throw Error("仕訳金額が不正です");
   recordEquipmentCash(b, dr, cr, n);
   b.balance[dr] += n;
@@ -112,6 +235,20 @@ export function post(b: Book, dr: A, cr: A, n: number) {
   b.delta[cr] -= n;
 }
 export function playerPost(g: Game, dr: A, cr: A, n: number) {
+  const unit = gameMoneyUnit(g);
+  if (unit === "JPY") {
+    const b = g.book;
+    if (!b) throw Error("円会計帳簿がありません");
+    const entries: Posting[] = [[dr, cr, n]];
+    const next = preflightJPY(b, entries);
+    const debt = nonnegativeMoney(
+      subtractMoney(-next.balance[A.Loan], nonnegativeMoney(b.internalDebt ?? 0)),
+    );
+    commitJPY(b, entries, next);
+    g.cash = next.balance[A.Cash];
+    g.debt = debt;
+    return;
+  }
   const b = (g.book ??= playerBook(g));
   post(b, dr, cr, n);
   g.cash = b.balance[A.Cash];
@@ -120,6 +257,7 @@ export function playerPost(g: Game, dr: A, cr: A, n: number) {
 export const liabilities = (v: number[]) =>
   0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
 export function cashPlan(g: Game, excludeUnit?: number) {
+  if (gameMoneyUnit(g) === "JPY") throw Error("円会計の資金計画はまだ未接続です");
   const wages = g.people.reduce((n, p) => n + (p.hired ? p.salary : 0), 0);
   const interest = Math.ceil(
     (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,
@@ -175,10 +313,19 @@ export function cashPlan(g: Game, excludeUnit?: number) {
   };
 }
 export function settle(b: Book) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") {
+    const entries: Posting[] = [
+      [A.Cash, A.Receivable, b.balance[A.Receivable]],
+      [A.Payable, A.Cash, -b.balance[A.Payable]],
+    ];
+    commitJPY(b, entries, preflightJPY(b, entries));
+    return;
+  }
   post(b, A.Cash, A.Receivable, b.balance[A.Receivable]);
   post(b, A.Payable, A.Cash, -b.balance[A.Payable]);
 }
 export function buyEquipment(g: Game) {
+  if (gameMoneyUnit(g) === "JPY") throw Error("円会計の設備投資はまだ未接続です");
   const b = g.book!;
   if (g.cash < 260 || b.equipment.length >= 5)
     throw Error("資金不足または設備上限です");
@@ -194,8 +341,32 @@ export function buyEquipment(g: Game) {
   g.cash = b.balance[A.Cash];
 }
 export function invest(b: Book, amount: number) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の設備投資はまだ未接続です");
   post(b, A.Plant, A.Cash, amount);
   b.equipment.push([amount, 260]);
+}
+function checkInventoryLots(p: Item, qty: number) {
+  for (const lots of [p.batches, p.origins]) {
+    let total = 0;
+    for (const lot of lots ?? []) {
+      if (!quantity(lot.qty)) throw Error("在庫ロット数量が不正です");
+      total = quantityAdd(total, lot.qty);
+    }
+    if (total > qty) throw Error("在庫ロット数量が実在庫を超えています");
+  }
+}
+function withdrawalJPY(p: Item, n: number) {
+  const qty = quantity(p.qty ?? 0);
+  if (quantity(n) > qty) throw Error("対象在庫が不足しています");
+  const total = carrying(p, "JPY");
+  checkInventoryLots(p, qty);
+  const cost = n ? (n === qty ? total : mulDivMoney(total, n, qty, "round")) : 0;
+  const deferred = p.deferred == null
+    ? undefined
+    : subtractMoney(p.deferred, n
+      ? (n === qty ? p.deferred : mulDivMoney(p.deferred, n, qty, "round"))
+      : 0);
+  return { cost, book: subtractMoney(total, cost), qty: qty - n, deferred };
 }
 export function withdraw(
   p: Item,
@@ -204,7 +375,18 @@ export function withdraw(
   taken?: Origin[],
   exact?: StockSlice,
   filter?: StockFilter,
+  moneyUnit?: MoneyUnit,
 ) {
+  if (resolveMoneyUnit(moneyUnit) === "JPY") {
+    const next = withdrawalJPY(p, n);
+    if (!n) return 0;
+    const slices = takeStock(p, n, source, exact, filter);
+    if (taken) taken.push(...transferredOrigins(slices));
+    if (next.deferred !== undefined) p.deferred = next.deferred;
+    p.book = next.book;
+    p.qty = next.qty;
+    return next.cost;
+  }
   if (!Number.isSafeInteger(n) || n < 0 || n > (p.qty ?? 0))
     throw Error("対象在庫が不足しています");
   if (!n) return 0;
@@ -217,6 +399,46 @@ export function withdraw(
   p.qty = p.qty! - n;
   return cost;
 }
+
+// Exact-total receipt for future JPY call sites. This changes only physical
+// inventory; callers must preflight the paired ledger posting before invoking
+// it. Average cost is information/estimation, never the ledger authority.
+// Existing exchange.receive remains untouched.
+export function receiveExactTotal(
+  p: Item,
+  n: number,
+  total: number,
+  quality: number,
+  moneyUnit: MoneyUnit,
+  manufacturer?: Manufacturer,
+) {
+  if (resolveMoneyUnit(moneyUnit) !== "JPY") throw Error("円会計専用の入庫です");
+  quantity(n);
+  nonnegativeMoney(total);
+  if (nonnegativeMoney(p.price) < 1) throw Error("円会計の単価が不正です");
+  if (!Number.isFinite(quality) || !Number.isFinite(p.q) || !Number.isFinite(p.quality ?? p.q))
+    throw Error("在庫品質が不正です");
+  if (!n) {
+    if (total) throw Error("数量0の入庫金額が不正です");
+    return;
+  }
+  const old = quantity(p.qty ?? 0);
+  checkInventoryLots(p, old);
+  const qty = quantityAdd(old, n);
+  const book = addMoney(carrying(p, "JPY"), total);
+  const priorQuality = p.quality ?? p.q;
+  const blendedQuality = Math.round(
+    100 * ((old / qty) * priorQuality + (n / qty) * quality),
+  ) / 100;
+  if (!Number.isFinite(blendedQuality)) throw Error("在庫品質が不正です");
+  freezeLegacyOriginQuality(p);
+  recordProductionBatch(p, n, quality, manufacturer);
+  p.book = book;
+  p.qty = qty;
+  p.value = p.cost = book / qty;
+  p.quality = blendedQuality;
+}
+
 export function sell(
   g: Game,
   p: Item,
@@ -228,6 +450,41 @@ export function sell(
   exact?: StockSlice,
   filter?: StockFilter,
 ) {
+  if (gameMoneyUnit(g) === "JPY") {
+    const b = g.book;
+    if (!b) throw Error("円会計帳簿がありません");
+    nonnegativeMoney(amount);
+    const nextInventory = withdrawalJPY(p, n);
+    if (!n) {
+      if (amount) throw Error("数量0の売上金額が不正です");
+      return;
+    }
+    if (b.balance[A.Inventory] < nextInventory.cost)
+      throw Error("在庫簿価が不足しています");
+    const prior = p.weekly ?? { sold: 0, revenue: 0 };
+    const weekly = {
+      ...prior,
+      sold: quantityAdd(prior.sold, n),
+      revenue: addMoney(nonnegativeMoney(prior.revenue), amount),
+      cost: addMoney(nonnegativeMoney(prior.cost ?? 0), nextInventory.cost),
+    };
+    const entries: Posting[] = [
+      [credit ? A.Receivable : A.Cash, A.Sales, amount],
+      [A.Cost, A.Inventory, nextInventory.cost],
+    ];
+    const nextBook = preflightJPY(b, entries);
+    const debt = nonnegativeMoney(
+      subtractMoney(-nextBook.balance[A.Loan], nonnegativeMoney(b.internalDebt ?? 0)),
+    );
+    // Every numeric update has already been validated. Source/selection
+    // insufficiency is checked by takeStock before it mutates physical lots.
+    withdraw(p, n, source, taken, exact, filter, "JPY");
+    p.weekly = weekly;
+    commitJPY(b, entries, nextBook);
+    g.cash = nextBook.balance[A.Cash];
+    g.debt = debt;
+    return;
+  }
   if (!n) return;
   if (!Number.isSafeInteger(amount) || amount < 0)
     throw Error("売上金額が不正です");
@@ -286,6 +543,7 @@ export function facilityDepreciation(lot: Facility) {
     : Math.round(lot[0] / lot[1]);
 }
 export function closeBook(b: Book, week: number, weeklyLimit = 104) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の決算はまだ未接続です");
   for (const lot of b.equipment) {
     if (!lot[1]) continue;
     const charge = facilityDepreciation(lot);
@@ -303,6 +561,7 @@ export function closeBook(b: Book, week: number, weeklyLimit = 104) {
 }
 // Settle final credit trades and later receipts (e.g. dividends) without restarting operations.
 export function windDown(b: Book, week: number, weeklyLimit = 104) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の整理決算はまだ未接続です");
   if (
     b.failed == null ||
     b.failed >= week ||
@@ -331,6 +590,7 @@ function finish(b: Book, week: number, weeklyLimit: number) {
 }
 export type Period = 1 | 13 | 52;
 export function statements(b: Book, span: Period, current?: number) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の財務諸表はまだ未接続です");
   const rows: number[][] = [];
   for (const d of span === 1 ? b.weeks : b.quarters) {
     append(rows, d, d[A.Count], span, Infinity);
@@ -399,6 +659,7 @@ export function statements(b: Book, span: Period, current?: number) {
 // Read historical charts from finalized entries only, without altering the
 // current open week's ledger or discarding earlier closed weeks in its quarter.
 export function closedStatements(b: Book, span: Period) {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の財務諸表はまだ未接続です");
   if (!b.delta.some(Boolean)) return statements(b, span);
   return statements(
     {
