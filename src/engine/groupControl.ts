@@ -40,6 +40,7 @@ export interface GroupState {
       acquiredUnits?: number;
       acquiredOutstanding?: number;
       acquiredCost?: number;
+      formationNoncash?: {inventory:number;plant:number};
       parent: number;
       week: number;
       net: number;
@@ -57,6 +58,8 @@ export interface GroupState {
   minorityCash?: number;
   exitCash?: number;
   /** Actual native loss of direct control, pending this week’s close. */
+  formationNoncash?: {week:number;from:number;to:number;cash:number;inventory:number;plant:number;
+    lines:{sku:number;quantity:number;cost:number;deferred:number}[]}[];
   exits?: {id:number;parent:number;listed:boolean;week:number;cash:number;net:number;cost:number;goodwill:number;
     priorQty:number;outstanding:number;soldQty:number;soldBasis:number;amount:number;priorRealized:number;gain:number;adjustment:number}[];
   exitGain?: number;

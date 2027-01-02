@@ -99,14 +99,16 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
     "円連結の実内部売上・配当・債権債務が不一致です");
   const assetsTotal=sumMoney([...sums.assets,goodwill,-sumMoney(sums.internalInvestment),-loans,-credit,-deferred]),
     liabilitiesTotal=sumMoney([...sums.liabilities,-loans,-credit]),cash=sumMoney(sums.cash);
+  const formationInventory=sumMoney((ls.formationNoncash??[]).map(r=>r.inventory));
   const report:GroupReport={
-    moneyUnit:"JPY",...(ls.exits?.length?{exits:structuredClone(ls.exits)}:{}),week:w,sales:subtractMoney(sales,internalSales),
+    moneyUnit:"JPY",...(ls.exits?.length?{exits:structuredClone(ls.exits)}:{}),
+    ...(ls.formationNoncash?.length?{formationNoncash:structuredClone(ls.formationNoncash)}:{}),week:w,sales:subtractMoney(sales,internalSales),
     net:sumMoney([...sums.net,-income,-margin,exitGain]),
     operating:sumMoney([...sums.operating,-margin]),
     minorityProfit:sumMoney(sums.minorityProfit),cash,assets:assetsTotal,liabilities:liabilitiesTotal,
     equity:sumMoney([assetsTotal,-liabilitiesTotal,-minorityValue]),minority:minorityValue,goodwill,
-    operatingCF:sumMoney(sums.operatingCF),
-    investingCF:sumMoney([...sums.investingCF,...sums.acquiredCash,-income,capital,-minorityCash,-(ls.exitCash??0)]),
+    operatingCF:sumMoney([...sums.operatingCF,-formationInventory]),
+    investingCF:sumMoney([...sums.investingCF,...sums.acquiredCash,-income,capital,-minorityCash,-(ls.exitCash??0),formationInventory]),
     financingCF:sumMoney([...sums.financingCF,income,-capital,minorityCash]),
     internalSales,deferred,loans,credit,income
   };
@@ -150,5 +152,5 @@ export function closeYenGroup(g:Game,w:number){
   // All validation precedes the one assignment. Preserve existing history
   // without a new retention limit; capacity will be measured before rollup.
   g.group={...ls,rows:[...ls.rows,r],previousMargin:r.deferred,
-    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0,exits:undefined};
+    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0,exits:undefined,formationNoncash:undefined};
 }

@@ -7,6 +7,7 @@ import type { Game } from "./types";
 export interface GroupReport {
   moneyUnit?: "JPY";
   exits?: import("./groupControl").GroupState["exits"];
+  formationNoncash?: import("./groupControl").GroupState["formationNoncash"];
   week: number;
   sales: number;
   net: number;

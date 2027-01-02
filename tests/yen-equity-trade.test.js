@@ -15,6 +15,7 @@ import {captureYenGroupBasis,auditYenGroupBasis,planYenOwnershipTransfer} from "
 import {yenGroupReport} from "../src/engine/yenConsolidation.ts";
 import {syncGroup,closeGroup,standalone,absorbPeriod} from "../src/engine/consolidation.ts";
 import {groupAction,finance,directView,access} from "../src/engine/groupControl.ts";
+import {establishYenInventoryContribution} from "../src/engine/yenFormationInventory.ts";
 import {appendYenEmptyEntity,shiftHome,incorporate} from "../src/engine/startups.ts";
 import {previewReorganization} from "../src/engine/reorganization.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
@@ -1421,4 +1422,63 @@ test("円外部CEOで実社員1人のみ移管、選ばなかった元の稼働�
   assert.equal(q.economy.firms[home].ceo.person,1);assert.equal(q.economy.profiles[0].employer,home);
   assert.equal(q.economy.profiles[0].executive,undefined);assert.equal(q.people[0].hired,false);
   assert.deepEqual(q.units[0].ids,[]);assert.equal(q.units[0].name,"営業");assert.equal(q.economy.firms[home].business.units.length,0);
+});
+
+function inventoryFormation(cost=100,deferred=0){
+  const g=formationFixture(),home=g.companies.length;
+  g.items=[{name:"素材",mat:true,price:300,q:50,qty:3,book:cost,quality:50,deferred,
+      origins:[{company:home,sku:1,qty:1,manufacturer:"home",revision:{quality:40}},
+        {company:home,sku:1,qty:1,manufacturer:"firm:0",revision:{quality:40}}]},
+    {name:"旧自社品",own:true,category:"素材",price:300,q:50,qty:0,book:0}];
+  post(g.book,A.Inventory,A.Cash,cost);g.cash=g.book.balance[A.Cash];
+  return g;
+}
+const formationDraft=g=>({kind:"establish",source:g.companies.length,name:"素材移管",capital:301,mode:"direct",ceo:0,
+  selected:[g.companies.length+":person:0"],placement:{}});
+const contribute=(g,n)=>establishYenInventoryContribution(g,formationDraft(g),new Set([0]),[{sku:0,quantity:n,original:g.items[0]}]);
+test("円設立現物出資：100円/3個の実ロット2個67円、安定製造者を保持、取得時原価と実非現金CFを一度消去",()=>{
+  const g=inventoryFormation(),home=g.companies.length,prior=JSON.stringify(g),cash=totalCash(g),
+    q=contribute(g,2),f=q.economy.firms[home],target=f.business.inventory[0],x=q.economy.exchange[home],basis=q.group.basis[home];
+  assert.equal(JSON.stringify(g),prior);assert.equal(totalCash(q),cash);
+  assert.equal(q.items[0].qty,1);assert.equal(q.items[0].book,33);assert.equal(target.qty,2);assert.equal(target.book,67);
+  assert.deepEqual(target.origins,[{company:home+1,sku:1,qty:1,manufacturer:"home",revision:{quality:40}},
+    {company:home+1,sku:1,qty:1,manufacturer:"firm:0",revision:{quality:40}}]);
+  assert.deepEqual(q.book.stock,{0:[1,33]});assert.deepEqual(f.book.stock,{0:[2,67]});
+  assert.equal(q.book.balance[A.Inventory],33);assert.equal(f.book.balance[A.Inventory],67);
+  assert.equal(q.book.balance[A.Securities],g.book.balance[A.Securities]+368);assert.equal(f.book.balance[A.Capital],-368);
+  assert.equal(f.book.balance[A.Cash],301);assert.equal(x.holders[home+1].cost,368);
+  assert.equal(x.price,4);assert.equal(basis.net,368);assert.equal(basis.acquiredCost,368);assert.equal(basis.goodwill,0);
+  assert.equal(basis.opening[A.Inventory],67);assert.equal(basis.opening[A.Capital],-67);
+  assert.deepEqual(basis.formationNoncash,{inventory:67,plant:0});
+  const record=q.group.formationNoncash[0];assert.deepEqual(record,{week:2,from:home+1,to:home,cash:301,inventory:67,plant:0,
+    lines:[{sku:0,quantity:2,cost:67,deferred:0}]});
+  assert.equal(q.book.equipmentCash.pending.noncash,true);assert.equal(f.book.equipmentCash.pending.noncash,true);
+  assert.equal(q.group.capital,undefined);auditYenGroupBasis(q);
+  const corrupted=structuredClone(q);delete corrupted.group.formationNoncash;
+  unchanged(corrupted,()=>auditYenGroupBasis(corrupted),/欠落/);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  const report=q.group.rows.at(-1);
+  assert.equal(report.operatingCF,-100);assert.equal(report.investingCF,0);assert.equal(report.financingCF,0);
+  assert.equal(report.cash,g.cash);assert.equal(report.net,0);assert.deepEqual(report.formationNoncash,[record]);
+  assert.equal(q.group.formationNoncash,undefined);auditYenGroupBasis(q);
+  const moved=appendYenEmptyEntity(q,"追加slot");
+  assert.deepEqual(moved.group.rows.at(-1).formationNoncash,[{...record,from:home+2}]);auditYenGroupBasis(moved);
+});
+test("円現物出資のゼロ円端数・最終枯渇・符号付き未実現利益、重複依存/原本違い/一般入口は原子拒否",()=>{
+  const g=inventoryFormation(1,-3),move=contribute(g,1),id=g.companies.length,
+    p=move.economy.firms[id].business.inventory[0];
+  assert.equal(p.book,0);assert.equal(p.deferred,-1);assert.equal(move.items[0].book,1);
+  assert.equal(move.items[0].deferred,-2);assert.equal(move.group.formationNoncash[0].inventory,0);
+  assert.equal(move.group.basis[id].acquiredCost,301);
+  const all=contribute(g,3),t=all.economy.firms[id].business.inventory[0];
+  assert.equal(t.book,1);assert.equal(t.deferred,-3);assert.equal(all.items[0].qty,0);assert.equal(all.items[0].book,0);
+  assert.equal(all.items[0].deferred,0);assert.deepEqual(all.book.stock,{});
+  const d=formationDraft(g),r={sku:0,quantity:1,original:g.items[0]};
+  unchanged(g,()=>establishYenInventoryContribution(g,d,new Set(),[r]),/依存在庫/);
+  unchanged(g,()=>establishYenInventoryContribution(g,d,new Set([0]),[r,r]),/依存在庫/);
+  unchanged(g,()=>establishYenInventoryContribution(g,d,new Set([0]),[{...r,original:{...r.original}}]),/依存在庫/);
+  unchanged(g,()=>contribute(g,4),/依存在庫/);
+  unchanged(g,()=>establish(g,{name:"任意"},{inventory:{0:1}}),/接続/);
+  const bad=structuredClone(g);bad.items[0].book=2;
+  unchanged(bad,()=>contribute(bad,1),/簿価/);
 });

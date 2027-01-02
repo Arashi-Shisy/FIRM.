@@ -57,6 +57,30 @@ export function auditYenGroupBasis(g:Game){
       Array.isArray(b.opening)&&b.opening.length===A.Count&&sumMoney(b.opening)===0,
       "円連結取得原価・実持分・取得時簿価が不一致です");
   }
+  const formations=new Set<number>();
+  for(const record of group?.formationNoncash??[]){
+    const b=group!.basis[record.to],lines=record.lines;
+    check(record.week===g.week&&scope.has(record.to)&&!formations.has(record.to)&&
+      b&&b.parent===record.from&&b.week===g.week&&b.goodwill===0&&
+      b.formationNoncash?.inventory===record.inventory&&b.formationNoncash.plant===record.plant&&
+      Number.isSafeInteger(record.cash)&&record.cash>0&&Number.isSafeInteger(record.inventory)&&record.inventory>=0&&
+      record.plant===0&&Array.isArray(lines)&&lines.length>0&&
+      new Set(lines.map(l=>l.sku)).size===lines.length&&lines.every(l=>Number.isSafeInteger(l.sku)&&l.sku>=0&&
+        Number.isSafeInteger(l.quantity)&&l.quantity>0&&Number.isSafeInteger(l.cost)&&l.cost>=0&&
+        Number.isSafeInteger(l.deferred)&&l.deferred<=l.cost)&&
+      sumMoney(lines.map(l=>l.cost))===record.inventory&&
+      b.acquiredCost===sumMoney([record.cash,record.inventory,record.plant])&&b.net===b.acquiredCost&&
+      b.opening.every((n,i)=>n===(i===A.Inventory?record.inventory:i===A.Capital?-record.inventory:0)),
+      "円設立の実現物出資・取得原価・非現金観測が不一致です");
+    formations.add(record.to);
+  }
+  for(const [key,b] of entries)if(b.formationNoncash){
+    const id=+key,closed=group!.rows.find(r=>r.week===b.week)?.formationNoncash?.find(r=>r.to===id),
+      pending=formations.has(id);
+    check((pending||closed)&&!(pending&&closed)&&
+      (!closed||(closed.from===b.parent&&closed.inventory===b.formationNoncash.inventory&&closed.plant===b.formationNoncash.plant)),
+      "円設立の実現物出資観測が欠落または重複しています");
+  }
   if(group?.exits?.length){
     check(group.exits.length===1,"円支配離脱の複数社処理は未接続です");
     const r=group.exits[0],x=a.stocks[r.id],h=x?.holders[r.parent];

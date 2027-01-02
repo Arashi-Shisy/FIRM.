@@ -305,6 +305,7 @@ function validateYenCompanyRefs(g:Game,forbidden?:number){
     if(ls.focus!=null)npc(ls.focus);
     for(const l of [...ls.loans,...ls.moves]){entity(l.from);entity(l.to);}
     for(const [key,b] of Object.entries(ls.basis)){npc(+key);entity(b.parent);}
+    for(const r of [...(ls.formationNoncash??[]),...ls.rows.flatMap(row=>row.formationNoncash??[])]){npc(r.to);entity(r.from);}
     for(const r of [...(ls.exits??[]),...ls.rows.flatMap(row=>row.exits??[])]){
       npc(r.id);entity(r.parent);
     }
@@ -332,6 +333,8 @@ export function appendYenEmptyEntity(source:Game,name:string):Game{
   }
   if(g.group)for(const r of [...(g.group.exits??[]),...g.group.rows.flatMap(row=>row.exits??[])])
     if(r.parent===home)r.parent=next;
+  if(g.group)for(const r of [...(g.group.formationNoncash??[]),...g.group.rows.flatMap(row=>row.formationNoncash??[])])
+    if(r.from===home)r.from=next;
   g.companies.push({name,rate:100,plants:0,buys:[],makes:[]});
   e.firms.push({
     business:{units:[],inventory:{},groups:[],bank:0,brand:0},
