@@ -7,10 +7,11 @@ import {
   decodeYenCheckpoint,
 } from "../src/storage/yenCheckpoint.ts";
 import { sumMoney } from "../src/engine/money.ts";
+const mass=process.argv.includes("--mass");
 const seed = Number(process.argv[2] ?? 42),
   weeks = Number(process.argv[3] ?? 260);
 assert.ok(Number.isSafeInteger(weeks) && weeks > 0);
-let g = seedYenScenario(seed),
+let g = seedYenScenario(seed,mass?{population:100_000_000}:undefined),
   total = 0,
   worst = 0;
 const strategies = g.economy.firms.map((f) => {

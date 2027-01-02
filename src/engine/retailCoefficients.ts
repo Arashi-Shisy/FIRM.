@@ -1,4 +1,8 @@
 import { allocateCompleteIntervals } from "./retailIntervals";
+import { yenScaleProfile } from "./yenScaleProfile";
+import { equipmentTicksPerPoint } from "./equipmentUsage";
+import type { Item } from "./types";
+type RetailItem=Pick<Item,"name"|"category"|"yenMassProfile">;
 
 /**
  * Independent retail productivity assumptions, not production coefficients.
@@ -115,25 +119,32 @@ export const retailCoefficients: Readonly<Record<string, number>> =
     電動自転車: 1,
   });
 
-export function retailCoefficient(item: { name: string; category?: string }) {
+export function retailCoefficient(item: RetailItem) {
+  if(item.yenMassProfile==="mass-v1")return yenScaleProfile(item).retail??1;
   const key = item.category ?? item.name;
   return Object.hasOwn(retailCoefficients, key) ? retailCoefficients[key] : 1;
 }
 
 // All supported coefficients divide 24 ticks exactly.
 export const retailTicksPerPoint = 24;
-export function retailUnitTicks(item: { name: string; category?: string }) {
-  return retailTicksPerPoint / retailCoefficient(item);
+export function retailTickScale(item: RetailItem) {
+  return item.yenMassProfile==="mass-v1"?equipmentTicksPerPoint:retailTicksPerPoint;
+}
+export function retailUnitTicks(item: RetailItem, scale=retailTickScale(item)) {
+  return scale / retailCoefficient(item);
+}
+export function retailPointsForUnits(item: RetailItem, quantity: number) {
+  return (quantity * retailUnitTicks(item))/retailTickScale(item);
 }
 export function retailCapacity(
   points: number,
-  item: { name: string; category?: string },
+  item: RetailItem,
 ) {
   if (!Number.isFinite(points)) return 0;
   return Math.max(
     0,
     Math.floor(
-      (Math.max(0, points) * retailTicksPerPoint) / retailUnitTicks(item),
+      (Math.max(0, points) * retailTickScale(item)) / retailUnitTicks(item),
     ),
   );
 }
@@ -141,7 +152,7 @@ export function retailCapacity(
 export interface RetailLine {
   /** Unique inventory/selection identifier. Duplicate identifiers never get extra capacity. */
   key: string;
-  item: { name: string; category?: string };
+  item: RetailItem;
   /** True stock or forecast need; omitted for an unconstrained planning estimate. */
   available?: number;
 }
@@ -155,10 +166,14 @@ export function allocateRetail(points: number, lines: readonly RetailLine[]) {
   const unique = new Map<string, RetailLine>();
   for (const line of lines)
     if (!unique.has(line.key)) unique.set(line.key, line);
+  const mass=[...unique.values()].some(line=>line.item.yenMassProfile==="mass-v1");
+  if(mass&&[...unique.values()].some(line=>line.item.yenMassProfile!=="mass-v1"))
+    throw Error("円量産店舗への旧品目混入を拒否");
+  const scale=mass?equipmentTicksPerPoint:retailTicksPerPoint;
   const entries = [...unique.values()].map((line) => ({
     key: line.key,
     category: line.item.category ?? line.item.name,
-    cost: retailUnitTicks(line.item),
+    cost: retailUnitTicks(line.item,scale),
     limit:
       line.available == null
         ? Infinity
@@ -169,12 +184,33 @@ export function allocateRetail(points: number, lines: readonly RetailLine[]) {
     used: 0,
   }));
   let left = Number.isFinite(points)
-    ? Math.max(0, Math.floor(points * retailTicksPerPoint))
+    ? Math.max(0, Math.floor(points * scale))
     : 0;
   if (!Number.isSafeInteger(left))
     throw Error("小売配分の能力が安全整数を超えています");
   const categoryWork = new Map<string, number>();
-  if (left >= 96 * Math.max(8, entries.length))
+  if(mass){
+    const costs=new Map<string,number>();
+    for(const row of entries){
+      if(!Number.isSafeInteger(row.cost)||row.cost<=0||
+        (costs.has(row.category)&&costs.get(row.category)!==row.cost))
+        throw Error("円量産店舗の稼働目盛が不正です");
+      costs.set(row.category,row.cost);
+    }
+    // The single line case needs no per-unit loop, even for millions of goods.
+    if(entries.length===1){
+      const row=entries[0];row.count=Math.min(row.limit,Math.floor(left/row.cost));
+      row.used=row.count*row.cost;left-=row.used;
+    }else if(entries.length){
+      // Exact common multiple of per-item costs; all costs use the same
+      // physical denominator. The old scheduling interval remains 96.
+      const gcd=(a:number,b:number):number=>b?gcd(b,a%b):a;
+      const interval=[...costs.values()].reduce((a,b)=>a/gcd(a,b)*b,1);
+      if(!Number.isSafeInteger(interval))throw Error("円量産店舗の配分間隔が不正です");
+      if(left>=interval*Math.max(8,entries.length))
+        left=allocateCompleteIntervals(entries,left,categoryWork,interval);
+    }
+  } else if (left >= 96 * Math.max(8, entries.length))
     left = allocateCompleteIntervals(entries, left, categoryWork);
   while (left > 0) {
     let winner: (typeof entries)[number] | undefined;
@@ -205,7 +241,7 @@ export function allocateRetail(points: number, lines: readonly RetailLine[]) {
   return {
     units: new Map(entries.map((row) => [row.key, row.count])),
     usedPoints:
-      entries.reduce((n, row) => n + row.used, 0) / retailTicksPerPoint,
-    unusedPoints: left / retailTicksPerPoint,
+      entries.reduce((n, row) => n + row.used, 0) / scale,
+    unusedPoints: left / scale,
   };
 }

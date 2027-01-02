@@ -1,7 +1,7 @@
 import type { Game, Unit } from "./types";
 import { fieldStaffManagement, observeFieldStaffWork } from "./fieldStaff";
 import { productCategory } from "./productAffinity";
-import { retailUnitTicks, retailTicksPerPoint } from "./retailCoefficients";
+import { retailPointsForUnits } from "./retailCoefficients";
 import { pointTicks } from "./equipmentUsage";
 
 // Provisional calibration for the internal expanded simulation. Units are
@@ -97,7 +97,7 @@ export function storeWork(g: Game, u: Unit) {
     )
       throw Error("店舗実績が不正です");
     const ticks = pointTicks(
-      (row.qty * retailUnitTicks(p)) / retailTicksPerPoint,
+      retailPointsForUnits(p,row.qty),
     );
     total += ticks;
     if (!Number.isSafeInteger(total)) throw Error("店舗実績が範囲外です");

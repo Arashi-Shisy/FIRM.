@@ -1,6 +1,7 @@
 import { seedCatalog, materials } from "./catalog";
 import { addMoney, sumMoney, transactionAmount } from "./money";
 import type { Item } from "./types";
+import { yenScaleProfile } from "./yenScaleProfile";
 
 // Simulation inputs in yen per physical unit. Processing covers variable
 // power, fuel and process services only. Neither a BOM nor a salary schedule.
@@ -159,7 +160,7 @@ const terms: Readonly<
   電動自転車: [155000, 3500],
 };
 
-export function seedYenCatalog(rng: { seed: number }): Item[] {
+export function seedYenCatalog(rng: { seed: number }, profile?: "mass-v1"): Item[] {
   const { items } = seedCatalog(rng, { companies: 500, categories: 100 });
   if (
     items.length !== Object.keys(terms).length ||
@@ -170,6 +171,7 @@ export function seedYenCatalog(rng: { seed: number }): Item[] {
     if (!Object.hasOwn(terms, p.name))
       throw Error("円単価がありません " + p.name);
     [p.price, p.yenProcessing] = terms[p.name];
+    if(profile === "mass-v1"){yenScaleProfile(p);p.yenMassProfile=profile;}
   }
   for (const p of items) {
     const inputs = materials(p);

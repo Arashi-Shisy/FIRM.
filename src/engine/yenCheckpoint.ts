@@ -6,6 +6,7 @@ import { auditFacilityCohortWorld } from "./facilityCohorts";
 import { yenEquipmentSummary } from "./yenEquipment";
 import { sumMoney, subtractMoney } from "./money";
 import { validateYenCompanyRefs } from "./startups";
+import { yenScaleProfile } from "./yenScaleProfile";
 import { verifyCurrentYenContract } from "./yenContractSuccession";
 
 function check(ok: unknown, message: string): asserts ok {
@@ -31,6 +32,12 @@ export function auditYenCheckpoint(g: Game) {
       (g.controlledId == null || g.controlledId === home),
     "円保存には拡張世界の正本と乱数状態が必要です",
   );
+  const mass=g.yenPopulation!==undefined;
+  check(!mass||(Number.isSafeInteger(g.yenPopulation)&&g.yenPopulation!>0),"円量産人口が不正です");
+  const validateProfile=(p:import("./types").Item)=>{
+    check(mass?p.yenMassProfile==="mass-v1":p.yenMassProfile===undefined,"円量産品目版が一致しません");
+    if(mass)yenScaleProfile(p);
+  };
   const { a } = auditYenGroupBasis(g);
   validateYenCompanyRefs(g);
   auditFieldStaffWorld(g);
@@ -52,6 +59,7 @@ export function auditYenCheckpoint(g: Game) {
     const inventory = i === home ? g.items : Object.values(business!.inventory);
     const total = sumMoney(
       inventory.map((p) => {
+        validateProfile(p);
         const cost = carrying(p, "JPY"),
           qty = p.qty ?? 0;
         check(

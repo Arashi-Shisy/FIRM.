@@ -1,3 +1,5 @@
+import { yenScaleProfile } from "./yenScaleProfile";
+import type { Item } from "./types";
 // Nagi: initial, deliberately game-scaled production coefficients.
 // Covers all 150 base catalog categories in FIRM. f77c899.
 // These are candidate balance values, not real factory productivity data.
@@ -170,7 +172,8 @@ export const productionCoefficients: Readonly<Record<string, number>> = Object.f
   "電動自転車": 2,
 });
 
-export function productionCoefficient(item: { name: string; category?: string }): number {
+export function productionCoefficient(item: Pick<Item,"name"|"category"|"yenMassProfile">): number {
+  if(item.yenMassProfile==="mass-v1")return yenScaleProfile(item).production;
   const key = item.category ?? item.name;
   return Object.hasOwn(productionCoefficients, key)
     ? productionCoefficients[key]

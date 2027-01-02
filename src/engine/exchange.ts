@@ -7,7 +7,7 @@ import {
   type Manufacturer,
 } from "./companySegments";
 import { shopUnits } from "./retailDemand";
-import { retailTicksPerPoint, retailUnitTicks } from "./retailCoefficients";
+import { retailTicksPerPoint, retailUnitTicks, retailPointsForUnits } from "./retailCoefficients";
 import {
   chooseSellerItem,
   selectedStock,
@@ -29,6 +29,7 @@ import {
   shelfOffers,
   type StockSlice,
 } from "./inventoryLots";
+import { weeklyConsumerUnits } from "./yenScaleProfile";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
@@ -766,7 +767,7 @@ export function settleYenRetail(
     filter: { selection: { kind: "category" }, ownRef: x.own ? { company: c.id, sku: item } : undefined },
     execution: {
       channel: "retail", seller: c, unit: u, revenues, market,
-      usage: (sold * retailUnitTicks(x)) / retailTicksPerPoint, facilityIndices,
+      usage: retailPointsForUnits(x,sold), facilityIndices,
     },
   });
 }
@@ -1033,7 +1034,9 @@ function runMarkets(g:Game,week:number,all:Company[],snapshots:ReturnType<typeof
       products.reduce((s, x) => s + x.price * x.supply, 0) /
       Math.max(1, supply);
     const launches = launchCount.get(p.name) ?? 0;
-    const base = g.worldSize
+    const base = yen&&p.yenMassProfile==="mass-v1"
+      ? Math.max(1,weeklyConsumerUnits(p,g.yenPopulation!))
+      : g.worldSize
       ? potentialDemand(g.worldSize, !!g.industrial, yen?p.price/10000:p.price, id)
       : 14 +
         ((id * 7) % 10) +

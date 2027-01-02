@@ -27,8 +27,8 @@ export function allocateCompleteIntervals(
   rows: Row[],
   budget: number,
   work: Map<string, number>,
+  interval = 96,
 ) {
-  const interval = 96;
   const groups = new Map<string, { rows: Row[]; cap: number }>();
   for (const row of rows) {
     if (interval % row.cost !== 0) return budget;

@@ -49,9 +49,10 @@ function openingStock(capital: number): Stock {
 
 // Private calibration scenario. No public new-game entry. The opening
 // distribution describes assignments only, never eligibility for a new task.
-export function seedYenScenario(seed: number) {
+export function seedYenScenario(seed: number, mass?: {population:number}) {
+  if(mass&&(!Number.isSafeInteger(mass.population)||mass.population<=0))throw Error("円試験の人口が不正です");
   const rng = { seed },
-    items = seedYenCatalog(rng),
+    items = seedYenCatalog(rng,mass?"mass-v1":undefined),
     name = "創業社";
   // Industry allocation still compares 25/60 万円 price bands. Only
   // this transient classification view uses that scale.
@@ -69,6 +70,7 @@ export function seedYenScenario(seed: number) {
     controlledId: companies.length,
     economyScale: "expanded-v1",
     moneyUnit: "JPY",
+    ...(mass?{yenPopulation:mass.population}:{}),
     cash: capital,
     book: openBook(capital, 0, 0, 0, capital, "JPY"),
     debt: 0,

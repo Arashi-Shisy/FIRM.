@@ -2,6 +2,8 @@ import type { Economy } from "./economy";
 export interface Item {
   /** Variable processing charge per physical unit in new JPY catalogues only. */
   yenProcessing?: number;
+  /** Explicit experimental physical-quantity profile; absent preserves the old pilot. */
+  yenMassProfile?: "mass-v1";
   deferred?: number;
   efficiency?: number;
   life?: import("./lifecycle").Life;
@@ -150,6 +152,8 @@ export interface Game {
   moneyUnit?: import("./money").MoneyUnit;
   /** Missing mode is legacy. Only a future generator may opt into expanded-v1. */
   economyScale?: import("./fieldStaff").EconomyScale;
+  /** Native-yen mass experiment: actual resident count used for final demand. */
+  yenPopulation?: number;
   /** Canonical world owns this finite pool. Never mutate it from a company projection. */
   fieldStaffPool?: import("./fieldStaff").FieldLaborPool;
   productProfit?: import("./productProfitCapture").ProductProfitState;
