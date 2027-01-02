@@ -24,7 +24,7 @@ export function establishYenCashSubsidiary(source:Game,d:ReorganizationDraft,all
     (external?d.ceo==null&&d.selected.length===0:d.selected.length===1&&d.selected[0]===parent+":person:"+ceo)&&
     d.placement&&Object.keys(d.placement).length===0&&
     (!allocation||(!(allocation.products?.length)&&!Object.keys(allocation.inventory??{}).length&&
-      !allocation.equipment?.length&&!allocation.contracts?.length))&&["autonomous","direct"].includes(d.mode),
+      !Object.keys(allocation.cohorts??{}).length&&!allocation.equipment?.length&&!allocation.contracts?.length))&&["autonomous","direct"].includes(d.mode),
     "円設立は現金と内部CEO1名または外部CEO1名のみ接続しています");
   check(!source.group?.exits?.length,"円支配離脱と同週の設立は未接続です");
   const stopped=new Set(source.economy.firms.flatMap((f,i)=>

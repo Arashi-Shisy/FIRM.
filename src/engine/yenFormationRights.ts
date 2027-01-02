@@ -25,7 +25,7 @@ export function verifyFormationRights(g:Game,parent:number,eligible:ReadonlySet<
   }
   return base.length;
 }
-export function moveFormationRights(g:Game,parent:number,child:number,rights:readonly VerifiedFormationRight[],base:number){
+export function moveFormationRights(g:Game,parent:number,child:number,rights:readonly VerifiedFormationRight[],base:number,contracts?:ReadonlySet<number>){
   const src=inventory(g,parent),dst=inventory(g,child),home=g.companies.length,
     entries=Object.entries(src).map(([key,p])=>[+key,p] as const),
     moved=new Map(rights.map((r,i)=>[r.sku,base+i])),kept=new Map<number,number>();
@@ -39,11 +39,15 @@ export function moveFormationRights(g:Game,parent:number,child:number,rights:rea
     check(!moved.has(i),"円製品権利の稼働依存は未接続です");
     return i<base?i:(kept.get(i)??(()=>{throw Error("円製品権利の実SKU参照が不明です")})());
   };
+  const mapChild=(i:number)=>{
+    check(Number.isSafeInteger(i)&&i>=0&&(i<base||moved.has(i)),"円移管先のSKUが不明です");
+    return moved.get(i)??i;
+  };
   const refs=new Set<Ref>(),seenItems=new Set<Item>(),seenTasks=new Set<Task>();
   const addRef=(r:Ref)=>{if(r.company===parent){check(r.sku<base||moved.has(r.sku)||kept.has(r.sku),"円製品権利の実参照が不明です");refs.add(r)}};
   function selection(s?:ProductSelection){
     if(s?.kind==="product"&&s.ref.company===parent){
-      check(!moved.has(s.ref.sku),"円製品権利の取引選択依存は未接続です");addRef(s.ref);
+      check(contracts||!moved.has(s.ref.sku),"円製品権利の取引選択依存は未接続です");addRef(s.ref);
     }
     // A maker selection names a legal counterparty, not the individual right.
   }
@@ -51,11 +55,12 @@ export function moveFormationRights(g:Game,parent:number,child:number,rights:rea
     for(const u of units){
       for(const t of [u.task,u.vacancy])if(t&&!seenTasks.has(t)){
         seenTasks.add(t);
-        for(const l of lines(t)){selection(l.selection);if(id===parent)l.item=mapLocal(l.item)}
+        const map=id===parent?mapLocal:id===child?mapChild:undefined;
+        for(const l of lines(t)){selection(l.selection);if(map)l.item=map(l.item)}
         if(t.role===3){
           Object.values(t.selections??{}).forEach(values=>values.forEach(selection));
-          if(id===parent){t.list=t.list.map(mapLocal);if(t.selections)t.selections=Object.fromEntries(Object.entries(t.selections).map(([i,v])=>[mapLocal(+i),v]));}
-        }else if(id===parent&&!lines(t).length&&t.item!=null)t.item=mapLocal(t.item);
+          if(map){t.list=t.list.map(map);if(t.selections)t.selections=Object.fromEntries(Object.entries(t.selections).map(([i,v])=>[map(+i),v]));}
+        }else if(map&&!lines(t).length&&t.item!=null)t.item=map(t.item);
         if(id===parent&&t.role===0&&t.predecessor!=null)t.predecessor=mapLocal(t.predecessor);
       }
       if(id===parent){
@@ -65,11 +70,23 @@ export function moveFormationRights(g:Game,parent:number,child:number,rights:rea
     }
   }
   for(const c of g.economy.contracts){
+    if(contracts?.has(c.id)){
+      if(c.seller===parent)c.sku=mapChild(c.sku);
+      selection(c.selection);
+      continue;
+    }
     // Closed contracts are historical facts too. Never rewrite their seller or SKU.
+    if(contracts&&["expired","closed","rejected"].includes(c.status)){
+      check([c.id,c.sku,c.item,c.count,c.amount,c.delivered,c.due].every(n=>Number.isSafeInteger(n)&&n>=0)&&
+        Number.isSafeInteger(c.profit),"円製品権利の契約履歴が不正です");
+      continue;
+    }
     if(c.seller===parent)check(!changed(c.sku),"円製品権利の契約履歴・稼働契約依存は未接続です");
     if(c.selection?.kind==="product"&&c.selection.ref.company===parent)
       check(!changed(c.selection.ref.sku),"円製品権利の契約選択履歴依存は未接続です");
   }
+  for(const o of g.economy.firms[child].business!.groups)
+    for(const r of o.plan?.production??[])r.item=mapChild(r.item);
   const b=parent===home?undefined:g.economy.firms[parent].business!,
     groups=b?.groups??g.economy.groups,orgWeek=b?.orgWeek??g.orgWeek;
   const actual=(a?:import("./orgManagement").OrgActual)=>{if(a)check([...Object.keys(a.sold),...Object.keys(a.production)].every(i=>!changed(+i)),"円製品権利の組織実績依存は未接続です")};

@@ -35,6 +35,8 @@ export interface Allocation {
   products?: number[];
   inventory?: Record<number, number>;
   equipment?: number[];
+  /** Reserved batches following selected units in a yen formation. */
+  cohorts?: Record<string, number>;
   contracts?: number[];
 }
 const view = (g: Game, i: number) =>
@@ -183,6 +185,7 @@ export function reorganize(
   npcParent?: number,
 ) {
   requirePlayableMoneyWorld(g);
+  ensure(!Object.keys(a.cohorts??{}).length,"集計設備の選択は円設立専用です");
   const preview =
     npcParent == null
       ? previewReorganization(g, d)

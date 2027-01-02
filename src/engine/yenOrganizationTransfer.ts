@@ -25,7 +25,7 @@ function verifyFieldWorld(g:Game){
   // Canonical root arrays are unchanged by the current interactive company id.
   return auditFieldStaffWorld({...g,controlledId:g.companies.length});
 }
-function planOrganization(g:Game,d:ReorganizationDraft){
+function planOrganization(g:Game,d:ReorganizationDraft,operating:boolean){
   const {a,scope}=auditYenGroupBasis(g),home=g.companies.length,parent=d.source;
   check(d.kind==="establish"&&Number.isSafeInteger(parent)&&(parent===home||scope.has(parent))&&
     Array.isArray(d.selected)&&new Set(d.selected).size===d.selected.length,"円組織移管の選択が不正です");
@@ -75,9 +75,9 @@ function planOrganization(g:Game,d:ReorganizationDraft){
   const beforeField=verifyFieldWorld(g);
   for(const id of units){
     const u=source.units[id];
-    check(!u.task&&!u.vacancy&&u.inbound==null&&!u.trades?.length&&!u.retailSales&&!u.milestoneMetric&&
+    check((operating||!u.task&&!u.vacancy)&&u.inbound==null&&!u.trades?.length&&!u.retailSales&&!u.milestoneMetric&&
       !Object.keys(u.usage??{}).length&&
-      !b.facilityCohorts?.some(c=>c.allocations.some(r=>r.unitId===u.facilityAllocationId)),
+      (operating||!b.facilityCohorts?.some(c=>c.allocations.some(r=>r.unitId===u.facilityAllocationId))),
       "円組織移管の稼働タスク・取引・設備・実績は未接続です");
     if(u.fieldStaff)check(economyScale(g)==="expanded-v1"&&beforeField&&assertMoney(u.fieldStaff.weeklyWage)>0,
       "円組織移管の集計現場スタッフが不正です");
@@ -85,7 +85,7 @@ function planOrganization(g:Game,d:ReorganizationDraft){
   for(const [i,o] of source.groups.entries()){
     const moves=groups.has(i),changed=moves||o.manager!=null&&people.has(o.manager)||
       o.children.some(child=>(o.division?groups:units).has(child));
-    if(changed)check(!o.proposal&&!o.delegation&&!o.plan&&!o.actual&&!o.decisions?.length,
+    if(changed)check(!o.proposal&&!o.delegation&&(!o.plan||operating&&moves)&&!o.actual&&!o.decisions?.length,
       "円組織移管の計画・委任・実績は未接続です");
   }
   // No task's actual dependency or asset allocation is silently omitted.
@@ -94,11 +94,15 @@ function planOrganization(g:Game,d:ReorganizationDraft){
 /** Extend the already validated cash/CEO establishment transaction only with
  * actual idle organization/personnel relocation, preserving old history. */
 export function establishYenOrganizationSubsidiary(source:Game,d:ReorganizationDraft,allocation?:Allocation):Game{
+  return organizationDraft(source,d,allocation,false);
+}
+/** Internal unpublished draft. Operating units require completion by the formation planner. */
+export function organizationDraft(source:Game,d:ReorganizationDraft,allocation:Allocation|undefined,operating:boolean):Game{
   const external=d.externalCEO!=null,expected=external?[]:[d.source+":person:"+d.ceo];
   check(Array.isArray(d.selected),"円組織移管の選択が不正です");
   if(d.selected.length===expected.length&&d.selected.every((s,i)=>s===expected[i]))
     return establishYenCashSubsidiary(source,d,allocation);
-  const plan=planOrganization(source,d);
+  const plan=planOrganization(source,d,operating);
   check(external||plan.people.has(d.ceo!),"円組織移管の内部CEO候補を選択してください");
   const g=establishYenCashSubsidiary(source,{...d,selected:expected},allocation),home=g.companies.length,
     child=home-1,parent=d.source===source.companies.length?home:d.source,from=org(g,parent),to=org(g,child),

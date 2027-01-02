@@ -196,7 +196,7 @@ function totals(nodes: readonly OrgNode[]) {
     wages: people.reduce((sum, n) => sum + (n.salary ?? 0), 0),
   };
 }
-function dependencies(
+export function reorganizationDependencies(
   s: Game,
   company: number,
   moved: Unit[],
@@ -250,7 +250,7 @@ function dependencies(
               name: p.name,
               own: !!p.own,
               qty: p.qty ?? 0,
-              value: carrying(p),
+              value: carrying(p, s.moneyUnit),
               shared: kept.has(id),
             },
           ]
@@ -506,7 +506,7 @@ function project(g: Game, draft: ReorganizationDraft, parent?: number) {
     warnings.push(
       "同名組織があります。実行時に名称・参照IDを調整してください。",
     );
-  const dependenciesView = dependencies(
+  const dependenciesView = reorganizationDependencies(
     s,
     draft.source,
     movedUnits,

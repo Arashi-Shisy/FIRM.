@@ -1585,3 +1585,63 @@ test("円設備現物出資：稼働済・専用予約・不明原本・free不�
   assert.deepEqual(one.economy.firms[free.companies.length].book.facilityCohorts[0].allocations,[]);
   unchanged(g,()=>establish(g,{name:"任意"},{equipment:[0]}),/接続/);
 });
+
+function operatingFixture(){
+  const g=organizationFixture(),base=equipmentFormation();
+  g.book=base.book;g.items=base.items;g.cash=base.cash;
+  g.units[1].task={role:1,item:0,label:"生産",target:8};
+  g.units[1].facilityLine="small";g.book.equipment[0][2].used=4;
+  g.economy.groups[1].plan={budget:301,production:[{item:0,quantity:8}]};
+  return g;
+}
+test("円稼働設立：実人員・計画・専用機使用量・実在庫の同時出資と翌決算",()=>{
+  const g=operatingFixture(),id=g.companies.length,before=JSON.stringify(g);
+  const q=establish(g,{selected:orgSelection(g)},{equipment:[0],inventory:{0:2}}),child=q.economy.firms[id];
+  assert.equal(JSON.stringify(g),before);
+  assert.deepEqual(child.business.units[0].task,g.units[1].task);
+  assert.deepEqual(child.business.groups[1].plan,g.economy.groups[1].plan);
+  assert.deepEqual(child.book.equipment,g.book.equipment);
+  assert.deepEqual(child.business.units[0].fieldStaff,g.units[1].fieldStaff);
+  assert.equal(child.book.balance[A.Inventory],67);
+  assert.equal(q.group.basis[id].acquiredCost,718);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  assert.equal(child.book.equipment[0][0],315);
+  assert.equal(q.group.rows.at(-1).investingCF,-650);
+  assert.equal(q.group.rows.at(-1).operatingCF,-100);
+  auditYenGroupBasis(q);
+});
+test("円稼働設立：集計予約の使用量と残留割当を分離、選択漏れ・過大台数は原子拒否",()=>{
+  const g=operatingFixture(),id=g.companies.length,d={selected:orgSelection(g)};
+  delete g.units[1].facilityLine;g.units[1].facilityAllocationId="A";
+  g.units.push({role:1,ids:[],name:"残留",facilityAllocationId:"B",vacancy:{role:1,item:0,label:"生産"}});
+  const a={unitId:"A",count:2,used:19},b={unitId:"B",count:1,used:6};
+  g.book.facilityCohorts[0].allocations=[a,b];
+  for(const count of [0,1,3])unchanged(g,()=>establish(g,d,{cohorts:{free:count}}),/コホート/);
+  unchanged(g,()=>establish(g,d,{}),/実設備/);
+  const q=establish(g,d,{cohorts:{free:2}}),child=q.economy.firms[id];
+  assert.deepEqual(child.book.facilityCohorts,[{...g.book.facilityCohorts[0],count:2,allocations:[a]}]);
+  assert.deepEqual(q.book.facilityCohorts,[{...g.book.facilityCohorts[0],count:1,allocations:[b]}]);
+  assert.equal(q.group.basis[id].acquiredCost,501);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  assert.equal(child.book.balance[A.Plant],180);
+  assert.equal(q.group.rows.at(-1).investingCF,-650);
+});
+test("円稼働設立：欠員の卸売SKU再索引と明示契約、履行履歴・製造者を保存",()=>{
+  const g=rightFormation(),id=g.companies.length;
+  const selection={kind:"product",ref:{company:id,sku:2}};
+  g.units.push({role:2,ids:[],name:"卸売",vacancy:{role:2,buy:false,company:0,item:2,count:1,label:"卸売",contractId:3,selection,
+    more:[{role:2,buy:false,company:0,item:0,count:2,label:"素材"}]}});
+  const c={id:3,owner:id,seller:id,buyer:0,item:0,sku:2,selection:structuredClone(selection),price:300,count:1,term:4,
+    status:"pending",opened:2,start:3,end:6,due:0,delivered:0,amount:0,profit:0,misses:{},trust:50,credit:false};
+  g.economy.contracts=[c,{...c,id:2,status:"closed",due:1,delivered:1,amount:300,profit:1,history:[{week:1,delivered:1,missing:0}]}];
+  const d={selected:[id+":person:0",id+":unit:1"]},a={products:[2],contracts:[3]};
+  unchanged(g,()=>establish(g,d,{products:[2]}),/承継/);
+  c.delivered=1;unchanged(g,()=>establish(g,d,a),/履行/);c.delivered=0;
+  const q=establish(g,d,a),t=q.economy.firms[id].business.units[0].vacancy;
+  assert.equal(t.item,1);assert.equal(t.more[0].item,0);
+  assert.deepEqual(t.selection.ref,{company:id,sku:1});
+  assert.equal(q.economy.contracts[0].seller,id);assert.equal(q.economy.contracts[0].sku,1);
+  assert.deepEqual(q.economy.contracts[1],{...g.economy.contracts[1],owner:id+1,seller:id+1,selection:{kind:"product",ref:{company:id+1,sku:2}}});
+  assert.equal(q.items[0].origins.at(-1).manufacturer,"home");
+  assert.equal(q.group.basis[id].acquiredCost,301);
+});
