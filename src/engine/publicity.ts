@@ -1,3 +1,5 @@
+import { advertisingFee } from "./activityCosts";
+import { requirePlayableMoneyWorld } from "./money";
 import { recordProductAdvertisement } from "./productProfitCapture";
 import { recordCareerFact } from "./careerMilestones";
 import { observeOrgOperation } from "./orgManagement";
@@ -120,8 +122,9 @@ function profile(g: Game): Publicity {
   return (g.publicity ??= { fame: g.brand });
 }
 export function publicize(g: Game, t: Media, ability: number, competition = 0) {
+  requirePlayableMoneyWorld(g);
   if (finished(t)) return "完了・解除待ち";
-  const fee = t.budget ?? 5;
+  const fee = advertisingFee(t.budget, g.moneyUnit);
   if (g.cash < fee) return "広報費不足";
   const pr = profile(g);
   let message = "";
@@ -179,6 +182,7 @@ export function publicize(g: Game, t: Media, ability: number, competition = 0) {
 }
 // Reserve funded campaigns together before calculating each category's competition.
 export function runMedia(all: Company[]) {
+  for (const { state } of all) requirePlayableMoneyWorld(state);
   const totals = new Map<string, number>();
   const actions: (() => void)[] = [],
     announcements: (() => void)[] = [];
@@ -199,7 +203,7 @@ export function runMedia(all: Company[]) {
         continue;
       }
       const key = x?.category ?? x?.name ?? "";
-      const fee = t.budget ?? 5;
+      const fee = advertisingFee(t.budget, g.moneyUnit);
       if (t.mode === 2) {
         announcements.push(() => {
           u.status = observeOrgOperation(g, u, () =>

@@ -1,3 +1,5 @@
+import { advertisingFee, recruitmentFee } from "./activityCosts";
+import { addMoney, resolveMoneyUnit } from "./money";
 import { skill } from "./catalog";
 import { forecast } from "./design";
 import { available } from "./lifecycle";
@@ -11,6 +13,10 @@ export function activitySpending(
   excludeUnit?: number,
   include?: ReadonlySet<number>,
 ) {
+  const yen = resolveMoneyUnit(g.moneyUnit) === "JPY";
+  if (yen !== (resolveMoneyUnit(g.book?.moneyUnit) === "JPY"))
+    throw Error("活動予測と帳簿の金額単位が不一致です");
+  const add = (a: number, b: number) => yen ? addMoney(a, b) : a + b;
   let research = 0,
     advertising = 0,
     recruiting = 0,
@@ -26,10 +32,10 @@ export function activitySpending(
       const spec = forecast(g, t, skill(g, u), u.ids.length);
       if (p.own && spec.q === p.q && spec.efficiency <= (p.efficiency ?? 1))
         continue;
-      if (counted) research += spec.fee;
+      if (counted) research = add(research, spec.fee);
     } else if (t.role === 4) {
       if (counted && t.campaign && !t.campaign.result)
-        recruiting += t.campaign.mode === 2 ? 4 : 2;
+        recruiting = add(recruiting, recruitmentFee(t.campaign.mode, g.moneyUnit));
     } else if (t.role === 5) {
       if (finished(t)) continue;
       if (t.mode === 0) {
@@ -46,7 +52,7 @@ export function activitySpending(
           continue;
         ir = true;
       }
-      if (counted) advertising += t.budget ?? 5;
+      if (counted) advertising = add(advertising, advertisingFee(t.budget, g.moneyUnit));
     }
   }
   return { research, advertising, recruiting };

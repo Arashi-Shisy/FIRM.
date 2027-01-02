@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { tradeViews, ownerOf, lines } from "./portfolio";
 import type { Game, Unit } from "./types";
 import { loadPoints, tradePoints } from "./types";
@@ -10,6 +11,7 @@ import { canTrade, tradeStaffing } from "./partners";
 // A funding scenario, not the actual weekly simulation. Do not mutate state,
 // use RNG, or hide funding requirements merely because the company lacks cash.
 export function operatingForecast(g: Game, excludeUnit?: number) {
+  requirePlayableMoneyWorld(g);
   const scope =
     excludeUnit == null
       ? g
