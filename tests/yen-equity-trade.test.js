@@ -12,6 +12,7 @@ import {clearMarket} from "../src/engine/auction.ts";
 import {proposals} from "../src/engine/capitalPolicy.ts";
 import {publishQuarter} from "../src/engine/disclosure.ts";
 import {captureYenGroupBasis,auditYenGroupBasis,planYenOwnershipTransfer} from "../src/engine/yenGroupBasis.ts";
+import {yenGroupReport} from "../src/engine/yenConsolidation.ts";
 import {syncGroup,closeGroup,standalone,absorbPeriod} from "../src/engine/consolidation.ts";
 import {groupAction,finance,directView,access} from "../src/engine/groupControl.ts";
 import {previewReorganization} from "../src/engine/reorganization.ts";
@@ -960,4 +961,71 @@ test("円監督下の非上場少数株主付き子会社に実総額配当：�
   unchanged(q,()=>command(11),/倍数/);unchanged(q,()=>command(110),/剰余金/);
   unchanged(q,()=>groupAction(q,{type:"groupAction",action:"fund",id:1,amount:10}),/完全支配/);
   q.group.income=MAX_MONEY;unchanged(q,()=>command(10),/安全/);
+});
+
+function closeGroupFixture(g,week){
+  g.week=week;g.items??=[];
+  closeBook(g.book,week);g.cash=g.book.balance[A.Cash];
+  for(const f of g.economy.firms)if(f.business)closeBook(f.book,week);
+  return g;
+}
+test("円純粋連結実報告：取得前売上を除外、取得時純資産/現金と取得後税・営業CFを区別",()=>{
+  const g=acquisitionFixture();post(g.economy.firms[1].book,A.Cash,A.Sales,100);
+  const q=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6});
+  post(q.economy.firms[1].book,A.Cash,A.Sales,200);closeGroupFixture(q,1);
+  const before=JSON.stringify(q),r=yenGroupReport(q,1);
+  assert.equal(JSON.stringify(q),before);assert.equal(r.moneyUnit,"JPY");
+  assert.equal(r.sales,200);assert.equal(r.operating,200);assert.equal(r.net,140);
+  assert.equal(r.goodwill,540);assert.equal(r.minority,496);assert.equal(r.minorityProfit,56);
+  assert.equal(r.cash,1739);assert.equal(r.assets,2580);assert.equal(r.liabilities,0);assert.equal(r.equity,2084);
+  assert.equal(r.operatingCF,140);assert.equal(r.investingCF,-101);assert.equal(r.financingCF,0);
+  assert.equal(q.group.rows.length,0);
+});
+test("円純粋連結の内部貸付/出資/配当/掛売買と実在庫未実現利益を同時消去・CF一致",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  post(q.economy.firms[1].book,A.Cash,A.Sales,100);closeGroupFixture(q,1);
+  const opening=yenGroupReport(q,1),cash=opening.cash;q.week=2;
+  const action=(g,action,amount)=>groupAction(g,{type:"groupAction",action,id:1,amount});
+  const r=action(action(action(q,"loan",301),"fund",1),"dividend",40),b=r.economy.firms[1].book;
+  post(r.book,A.Inventory,A.Cash,60);
+  post(r.book,A.Receivable,A.Sales,100);post(r.book,A.Cost,A.Inventory,60);
+  post(b,A.Inventory,A.Payable,100);
+  r.economy.firms[1].business.inventory={product:{qty:1,book:100,deferred:40}};
+  r.group.sales=100;r.group.credit=100;
+  closeGroupFixture(r,2);
+  const before=JSON.stringify(r),report=yenGroupReport(r,2);
+  assert.equal(JSON.stringify(r),before);assert.equal(report.sales,0);assert.equal(report.operating,0);
+  assert.equal(report.net,-16);assert.equal(report.internalSales,100);assert.equal(report.deferred,40);
+  assert.equal(report.credit,100);assert.equal(report.loans,301);assert.equal(report.income,40);
+  assert.equal(report.minority,0);assert.equal(report.minorityProfit,0);
+  assert.equal(report.operatingCF,-76);assert.equal(report.investingCF,0);assert.equal(report.financingCF,0);
+  assert.equal(report.cash,cash-76);assert.equal(report.assets,report.equity+report.liabilities);
+  assert.equal(r.group.capital,302);assert.equal(r.group.previousMargin,0);assert.equal(r.group.rows.length,0);
+});
+test("円連結の実議決権の入れ子は有理比で少数持分を計算、内部保有原価/貸付も消去",()=>{
+  const g=acquisitionFixture(),x=g.economy.exchange;
+  x[0].holders[1].qty=6;x[0].founder=1;
+  x[1].founder=4;x[1].holders[2]={qty:6,cost:1200,realized:0,income:0};
+  post(g.book,A.Securities,A.Cash,1200);g.cash-=1200;
+  g.economy.firms[0].business={inventory:{},groups:[]};g.items=[];
+  g.group.basis={1:captureYenGroupBasis(g,1),0:captureYenGroupBasis(g,0)};
+  closeGroupFixture(g,1);closeGroupFixture(g,2);
+  const r=yenGroupReport(g,2);
+  assert.equal(r.minority,1040);assert.equal(r.loans,300);
+  assert.equal(r.goodwill,1);assert.equal(r.assets,r.equity+r.liabilities+r.minority);
+  assert.equal(r.operatingCF,0);assert.equal(r.investingCF,0);assert.equal(r.financingCF,0);
+});
+test("円純粋連結は未閉鎖/欠測、実在庫/内部消去過大、再編未接続の状態を変更せず拒否",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  unchanged(q,()=>yenGroupReport(q,1),/実閉鎖|実決算/);
+  closeGroupFixture(q,1);
+  unchanged(q,()=>yenGroupReport(q,2),/実決算週/);
+  const missing=structuredClone(q);missing.economy.firms[1].book.weeks=[];
+  unchanged(missing,()=>yenGroupReport(missing,1),/実決算/);
+  const inv=structuredClone(q);inv.economy.firms[1].business.inventory={p:{qty:1,book:1}};
+  unchanged(inv,()=>yenGroupReport(inv,1),/在庫簿価/);
+  const credit=structuredClone(q);credit.group.credit=1;
+  unchanged(credit,()=>yenGroupReport(credit,1),/内部売上/);
+  const reorg=structuredClone(q);reorg.group.noncash={operating:0,investing:0,financing:0};
+  unchanged(reorg,()=>yenGroupReport(reorg,1),/再編/);
 });

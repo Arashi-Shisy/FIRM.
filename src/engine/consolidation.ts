@@ -4,6 +4,7 @@ import { ownershipGraph, subsidiaries, votingRatio } from "./ownership";
 import { ledger } from "./groupControl";
 import type { Game } from "./types";
 export interface GroupReport {
+  moneyUnit?: "JPY";
   week: number;
   sales: number;
   net: number;
