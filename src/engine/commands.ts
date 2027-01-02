@@ -835,6 +835,9 @@ export function restore(value: unknown): Game {
     !Array.isArray(g.history)
   )
     throw Error("セーブデータを読み込めません");
+  requirePlayableMoneyWorld(g);
+  for (const firm of g.economy?.firms ?? [])
+    requirePlayableMoneyWorld({ moneyUnit: g.moneyUnit, book: firm.book });
   auditFieldStaffWorld(g);
   auditFacilityCohortWorld(g);
   g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;

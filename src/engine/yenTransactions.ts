@@ -1,5 +1,6 @@
 import { A, carrying, playerPost, receiveExactTotal, sell } from "./accounting";
-import { sliceQuality, sliceRange, stockSlices } from "./inventoryLots";
+import { sliceQuality, sliceRange, stockSlices, type StockSlice } from "./inventoryLots";
+import type { Manufacturer } from "./companySegments";
 import { addLots, saleable, type Origin } from "./lifecycle";
 import { matchesProduct, type StockFilter } from "./productSelection";
 import { addMoney, assertMoney, subtractMoney, transactionAmount } from "./money";
@@ -9,10 +10,30 @@ export interface YenTradeParty {
   state: Game;
   item: Item;
   sku: number;
+  /** Authoritative Company.id for actual caller; home keeps its normal ID. */
+  companyId: number;
 }
 export interface YenTradeTotals {
   quantity: number;
   amount: number;
+}
+export interface YenObservationTotals extends YenTradeTotals {
+  cost: number;
+}
+export interface YenSalePart {
+  quantity: number;
+  amount: number;
+  manufacturer?: Manufacturer;
+  ref?: { company: number; sku: number };
+  /** Only explicit retail slices have individually observed carrying costs. */
+  cost?: number;
+}
+export interface YenSaleObservation extends YenObservationTotals {
+  sellerId: number;
+  sku: number;
+  category: number;
+  channel: "wholesale" | "retail";
+  parts: readonly YenSalePart[];
 }
 interface YenTradeOptions {
   seller: YenTradeParty;
@@ -21,6 +42,10 @@ interface YenTradeOptions {
   unitPrice: number;
   credit?: boolean;
   filter?: StockFilter;
+  /** Actual retail reservations; original pointers must still belong to seller. */
+  exactSlices?: readonly StockSlice[];
+  /** Common event-level observation, preflighted before any posting commits. */
+  previousObservation?: YenObservationTotals;
   /** Optional caller-owned aggregate; return a new value only on success. */
   previous?: YenTradeTotals;
 }
@@ -32,7 +57,7 @@ function nonnegative(value: number) {
 
 // Only mutable ledger and stock fields are staged. No world/history clone,
 // no retained prepared transaction, no external callback between preflight and commit.
-function stage({ state, item, sku }: YenTradeParty): YenTradeParty {
+function stage({ state, item, sku, companyId }: YenTradeParty): YenTradeParty {
   const b = state.book;
   if (state.moneyUnit !== "JPY" || b?.moneyUnit !== "JPY" || b.failed != null || b.closed)
     throw Error("円会計の有効な帳簿がありません");
@@ -44,6 +69,7 @@ function stage({ state, item, sku }: YenTradeParty): YenTradeParty {
     throw Error("在庫簿価が元帳残高を超えています");
   return {
     sku,
+    companyId,
     state: {
       ...state,
       book: { ...b, balance: b.balance.slice(), delta: b.delta.slice() },
@@ -86,21 +112,100 @@ function commit(original: YenTradeParty, draft: YenTradeParty) {
   Object.assign(original.item, draft.item);
 }
 
+// Original references in a reserved retail slice refer to live inventory;
+// translate by identity, not by SKU name or an untrusted revision/quality.
+function translateOriginal(original: Item, draft: Item) {
+  const map = new Map<NonNullable<StockSlice["original"]>, NonNullable<StockSlice["original"]>>();
+  for (const key of ["batches", "origins"] as const)
+    for (const [i, lot] of (original[key] ?? []).entries())
+      map.set(lot, draft[key]![i]);
+  return map;
+}
+
+function exactRetailParts(
+  seller: YenTradeParty,
+  from: YenTradeParty,
+  reservations: readonly StockSlice[],
+  quantity: number,
+  unitPrice: number,
+  filter: StockFilter | undefined,
+  origins: Origin[],
+) {
+  const originalMap = translateOriginal(seller.item, from.item);
+  const actual: StockSlice[] = [], rows: YenSalePart[] = [];
+  let total = 0;
+  for (const reservation of reservations) {
+    const n = nonnegative(reservation.qty);
+    if (!n) throw Error("予約ロット数量が不正です");
+    total = addMoney(total, n);
+    if (total > quantity) throw Error("予約ロット数量が取引数量と不一致です");
+    const target = reservation.original && originalMap.get(reservation.original);
+    if (reservation.original && !target) throw Error("予約ロットの所属が不一致です");
+    const part = stockSlices(from.item, filter?.ownRef).find((slice) =>
+      slice.kind === reservation.kind &&
+      (target ? slice.original === target : slice.kind === "unknown" && !reservation.original) &&
+      matchesProduct(slice, filter?.selection));
+    if (!part || n > part.qty) throw Error("予約ロットの実在庫が不足しています");
+    const selected = { ...part, qty: n };
+    actual.push(selected);
+    const prior = carrying(from.item, "JPY"), amount = transactionAmount(unitPrice, n);
+    sell(from.state, from.item, n, amount, false, undefined, origins, selected, filter);
+    rows.push(salePart(selected, unitPrice, subtractMoney(prior, carrying(from.item, "JPY"))));
+  }
+  if (total !== quantity) throw Error("予約ロット数量が取引数量と不一致です");
+  return { actual, rows };
+}
+
+function salePart(part: StockSlice, price: number, cost?: number): YenSalePart {
+  return {
+    quantity: part.qty,
+    amount: transactionAmount(price, part.qty),
+    ...(part.manufacturer ? { manufacturer: part.manufacturer } : {}),
+    ...(part.ref ? { ref: { ...part.ref } } : {}),
+    ...(cost === undefined ? {} : { cost }),
+  };
+}
+
+// All observers consume one event, not both its header and parts. The parts
+// only break down the same quantity/revenue by actual provenance.
+function observation(
+  event: YenSaleObservation,
+  previous?: YenObservationTotals,
+) {
+  let quantity = 0, amount = 0, cost = 0;
+  const exactCosts = event.parts.every((row) => row.cost !== undefined);
+  for (const row of event.parts) {
+    quantity = addMoney(quantity, row.quantity);
+    amount = addMoney(amount, row.amount);
+    if (exactCosts) cost = addMoney(cost, row.cost!);
+  }
+  if (quantity !== event.quantity || amount !== event.amount || (exactCosts && cost !== event.cost))
+    throw Error("取引観測の実績総額が不一致です");
+  return {
+    quantity: addMoney(nonnegative(previous?.quantity ?? 0), event.quantity),
+    amount: addMoney(nonnegative(previous?.amount ?? 0), event.amount),
+    cost: addMoney(nonnegative(previous?.cost ?? 0), event.cost),
+  };
+}
+
 /**
  * Native integer-yen trade ledger + stock transaction for explicit fixtures.
- * Cash/credit B2B share the exact same amount on both sides; cash-only retail
- * has no fictitious buyer book. No market, group, or policy side effects yet.
- * The caller must not use this as a full market transfer until those observers
- * have joined the same preflight boundary.
+ * No actual market/group/policy observer is connected yet. The single returned
+ * event is the authority for subsequently preparing those observers.
  */
 export function transactJPY({
   seller, buyer, quantity, unitPrice, credit = false, filter, previous,
+  exactSlices, previousObservation,
 }: YenTradeOptions) {
   if (nonnegative(quantity) < 1 || nonnegative(unitPrice) < 1)
     throw Error("取引単価または数量が不正です");
   const amount = transactionAmount(unitPrice, quantity);
+  nonnegative(seller.companyId);
+  if (buyer) nonnegative(buyer.companyId);
   if (credit && !buyer) throw Error("小売の掛売りは未接続です");
+  if (exactSlices && buyer) throw Error("卸売は集約払出を使用します");
   if (buyer && (
+    seller.companyId === buyer.companyId ||
     seller.state === buyer.state || seller.state.book === buyer.state.book ||
     seller.item === buyer.item || buyer.item.own
   )) throw Error("取引当事者または仕入在庫が不正です");
@@ -113,7 +218,7 @@ export function transactJPY({
     if (soldCategory.category !== boughtCategory.category || soldCategory.name !== boughtCategory.name)
       throw Error("売買の品目カテゴリが不一致です");
   }
-  if (seller.item.own && filter?.ownRef?.sku !== seller.sku)
+  if (seller.item.own && (filter?.ownRef?.sku !== seller.sku || filter?.ownRef?.company !== seller.companyId))
     throw Error("自社製品の実際の品目参照が必要です");
   const totals = {
     quantity: addMoney(nonnegative(previous?.quantity ?? 0), quantity),
@@ -128,27 +233,38 @@ export function transactJPY({
       : to.state.cash;
     if (available < amount) throw Error("仕入資金が不足しています");
   }
-  const parts = sliceRange(
-    stockSlices(from.item, filter?.ownRef).filter((slice) =>
-      matchesProduct(slice, filter?.selection)),
-    quantity,
-  );
-  if (parts.reduce((n, part) => addMoney(n, part.qty), 0) !== quantity)
-    throw Error("対象在庫が不足しています");
-  const quality = sliceQuality(parts, from.item.quality ?? from.item.q);
   const priorCost = carrying(from.item, "JPY");
   const origins: Origin[] = [];
-  sell(from.state, from.item, quantity, amount, credit, undefined, origins, undefined, filter);
+  let parts: StockSlice[], rows: YenSalePart[];
+  if (exactSlices) {
+    const result = exactRetailParts(seller, from, exactSlices, quantity, unitPrice, filter, origins);
+    parts = result.actual;
+    rows = result.rows;
+  } else {
+    parts = sliceRange(
+      stockSlices(from.item, filter?.ownRef).filter((slice) =>
+        matchesProduct(slice, filter?.selection)),
+      quantity,
+    );
+    if (parts.reduce((n, part) => addMoney(n, part.qty), 0) !== quantity)
+      throw Error("対象在庫が不足しています");
+    sell(from.state, from.item, quantity, amount, credit, undefined, origins, undefined, filter);
+    rows = parts.map((part) => salePart(part, unitPrice));
+  }
+  const quality = sliceQuality(parts, seller.item.quality ?? seller.item.q);
   const cost = subtractMoney(priorCost, carrying(from.item, "JPY"));
+  const event: YenSaleObservation = {
+    sellerId: seller.companyId, sku: seller.sku, category: soldCategory.category,
+    channel: buyer ? "wholesale" : "retail", quantity, amount, cost, parts: rows,
+  };
+  const observed = observation(event, previousObservation);
   if (to) {
     playerPost(to.state, A.Inventory, credit ? A.Payable : A.Cash, amount);
     receiveExactTotal(to.item, quantity, amount, quality, "JPY");
     if (origins.length) addLots(to.item, origins);
-    // Price and quantity cannot independently regenerate a previously rounded
-    // book value. The exact total is the single monetary authority.
     carrying(to.item, "JPY");
   }
   commit(seller, from);
   if (buyer && to) commit(buyer, to);
-  return { quantity, unitPrice, amount, cost, quality, origins, totals };
+  return { quantity, unitPrice, amount, cost, quality, origins, totals, event, observed };
 }

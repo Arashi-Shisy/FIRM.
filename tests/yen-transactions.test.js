@@ -5,13 +5,15 @@ import { MAX_MONEY } from "../src/engine/money.ts";
 import { transactJPY } from "../src/engine/yenTransactions.ts";
 import { advance, prepareMarkets } from "../src/engine/week.ts";
 import { markets } from "../src/engine/economy.ts";
-import { apply } from "../src/engine/commands.ts";
+import { stockSlices } from "../src/engine/inventoryLots.ts";
+import { apply, restore } from "../src/engine/commands.ts";
 
+let nextCompany=10;
 const party = (cash, qty=0, value=0, own=false) => {
   const book=openBook(cash,0,value,0,undefined,"JPY");
   const item={name:own?"製品A":"品目",price:300,q:60,qty,book:value,...(own?{own:true,category:"品目"}: {})};
   const items=own?[{name:"品目",price:300,q:60},item]:[item];
-  return {state:{moneyUnit:"JPY",book,cash,debt:0,items},item,sku:own?1:0};
+  return {state:{moneyUnit:"JPY",book,cash,debt:0,items},item,sku:own?1:0,companyId:own?7:nextCompany++};
 };
 const balance = (p) => p.state.book.balance;
 const exact = (p) => {
@@ -123,4 +125,73 @@ test("正規カテゴリ・当事者所属・閉鎖済帳簿・在庫額の不�
   const own=party(0,1,1,true);b.item.qty=0;b.item.book=0;
   reject({...opts,seller:own,filter:{selection:{kind:"category"},ownRef:{company:7,sku:0}}},/品目参照/);
   assert.equal(transactJPY({...opts,seller:own,filter:{selection:{kind:"category"},ownRef:{company:7,sku:1}}}).amount,300);
+});
+
+test("実予約ロットを原本からdraftに対応し、端数原価の計と観測の総額を一致",()=>{
+  const s=party(0,0,0,true);
+  receiveExactTotal(s.item,2,1,80,"JPY","firm:7");
+  s.item.version=2;
+  receiveExactTotal(s.item,1,1,90,"JPY","firm:7");
+  s.state.book=openBook(0,0,2,0,undefined,"JPY");
+  const ref={company:7,sku:1}, filter={selection:{kind:"category"},ownRef:ref};
+  const originalLots=s.item.batches.slice();
+  const reservation=stockSlices(s.item,ref).map((p)=>({...p,qty:1}));
+  const previousObservation={quantity:3,amount:900,cost:10};
+  const r=transactJPY({seller:s,quantity:2,unitPrice:300,filter,exactSlices:reservation,previousObservation});
+  assert.equal(r.cost,2);
+  assert.deepEqual(r.event,{sellerId:7,sku:1,category:0,channel:"retail",quantity:2,amount:600,cost:2,
+    parts:[{quantity:1,amount:300,manufacturer:"firm:7",ref,cost:1},
+      {quantity:1,amount:300,manufacturer:"firm:7",ref,cost:1}]});
+  assert.deepEqual(r.observed,{quantity:5,amount:1500,cost:12});
+  assert.deepEqual(previousObservation,{quantity:3,amount:900,cost:10});
+  assert.equal(balance(s)[A.Sales],-600);
+  assert.equal(s.item.weekly.revenue,600);
+  assert.equal(s.item.weekly.cost,2);
+  assert.equal(s.item.qty,1);assert.equal(s.item.book,0);
+  assert.equal(s.item.batches[0].qty,1);
+  assert.deepEqual(originalLots.map(x=>x.qty),[2,1]); // original reserved objects were not mutated
+  const remaining=stockSlices(s.item,ref);
+  transactJPY({seller:s,quantity:1,unitPrice:1,filter,exactSlices:remaining});
+  assert.equal(s.item.qty,0);assert.equal(s.item.book,0);exact(s);
+});
+
+test("予約ロットの他社参照、重複超過、数量不一致、観測原価overflowなら全状態不変",()=>{
+  const s=party(0,0,0,true);
+  receiveExactTotal(s.item,2,5,80,"JPY","firm:7");
+  s.state.book=openBook(0,0,5,0,undefined,"JPY");
+  const filter={selection:{kind:"category"},ownRef:{company:7,sku:1}};
+  const [a]=stockSlices(s.item,filter.ownRef);
+  const opts={seller:s,quantity:2,unitPrice:300,filter};
+  reject({...opts,exactSlices:[{...a,original:{...a.original}}]},/所属/);
+  reject({...opts,exactSlices:[{...a,qty:1}]},/数量/);
+  reject({...opts,quantity:3,exactSlices:[{...a,qty:2},{...a,qty:1}]},/在庫/);
+  reject({...opts,exactSlices:[a],previousObservation:{quantity:1,amount:1,cost:MAX_MONEY}},/安全/);
+  reject({...opts,filter:{...filter,ownRef:{company:99,sku:1}},exactSlices:[a]},/品目参照/);
+  assert.equal(s.item.qty,2);assert.equal(s.item.book,5);exact(s);
+});
+
+test("既知でない匿名ロットの予約は実数量だけを使い、売上を一度だけ観測",()=>{
+  const s=party(0,3,5), [a]=stockSlices(s.item);
+  const r=transactJPY({seller:s,quantity:2,unitPrice:1,exactSlices:[{...a,qty:1},{...a,qty:1}]});
+  assert.equal(r.event.parts.length,2);
+  assert.equal(r.event.amount,2);assert.equal(r.observed.amount,2);
+  assert.equal(r.event.cost,r.event.parts.reduce((n,p)=>n+p.cost,0));
+  assert.equal(r.event.parts.some(p=>p.ref||p.manufacturer),false);
+  assert.equal(s.item.book+r.cost,5);exact(s);
+});
+
+test("未対応円保存の復元は移行前に拒否し、入力を変更しない",()=>{
+  const raw={id:"test",units:[],items:[],history:[],moneyUnit:"JPY",book:openBook(10,0,0,0,undefined,"JPY")};
+  const json=JSON.stringify(raw);
+  assert.throws(()=>restore(raw),/円会計のゲーム実行/);
+  assert.equal(JSON.stringify(raw),json);
+  delete raw.moneyUnit;
+  const mismatch=JSON.stringify(raw);
+  assert.throws(()=>restore(raw),/金額単位が不一致/);
+  assert.equal(JSON.stringify(raw),mismatch);
+  delete raw.book;
+  raw.economy={firms:[{book:openBook(1,0,0,0,undefined,"JPY")}]};
+  const nested=JSON.stringify(raw);
+  assert.throws(()=>restore(raw),/金額単位が不一致/);
+  assert.equal(JSON.stringify(raw),nested);
 });
