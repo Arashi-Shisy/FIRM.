@@ -1538,3 +1538,50 @@ test("円製品権利の在庫なし・複数権利、別側前世代/契約/実
   unchanged(g,()=>establishYenInventoryContribution(g,formationDraft(g),new Set(),[],[{sku:1,original:g.items[1]}]),/検証済SKU/);
   unchanged(g,()=>establish(g,{name:"任意"},{products:[1]}),/接続/);
 });
+
+function equipmentFormation(){
+  const g=inventoryFormation();
+  // Actual cash acquisition this week; original lot and cohort records are native yen.
+  g.book.equipment.push([350,10,{key:"素材生産設備",capacity:10,fee:5,cost:350,life:10,used:0}]);
+  g.book.facilityCohorts=[{id:"free",key:"素材生産設備",kind:"production",acquiredWeek:2,capacity:10,unitCost:100,unitFee:1,life:10,count:3,remaining:10,unitValue:100,usageWeek:2,allocations:[]}];
+  post(g.book,A.Plant,A.Cash,650);g.cash=g.book.balance[A.Cash];
+  return g;
+}
+const contributeEquipment=(g,opts)=>establishYenInventoryContribution(g,formationDraft(g),new Set([0]),[],[],opts??{eligible:new Set([0,"free"]),requests:[{kind:"individual",index:0,original:g.book.equipment[0]},{kind:"cohort",id:"free",count:2,original:g.book.facilityCohorts[0]}]});
+test("円設備現物出資：実個別lot＋free cohort、取得週・原価・残存期間維持、投資CFは実現金取得のみ",()=>{
+  const g=equipmentFormation(),before=JSON.stringify(g),id=g.companies.length,q=contributeEquipment(g),f=q.economy.firms[id];
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(q),totalCash(g));
+  assert.deepEqual(f.book.equipment,g.book.equipment);assert.deepEqual(q.book.equipment,[]);
+  assert.deepEqual(f.book.facilityCohorts,[{...g.book.facilityCohorts[0],count:2}]);
+  assert.deepEqual(q.book.facilityCohorts,[{...g.book.facilityCohorts[0],count:1}]);
+  assert.equal(q.book.balance[A.Plant],100);assert.equal(f.book.balance[A.Plant],550);
+  assert.equal(f.book.balance[A.Capital],-851);assert.equal(q.group.basis[id].acquiredCost,851);
+  assert.equal(q.group.basis[id].opening[A.Plant],550);assert.equal(q.group.basis[id].goodwill,0);
+  assert.equal(q.group.formationNoncash[0].plant,550);assert.deepEqual(q.group.formationNoncash[0].lines,[]);
+  assert.equal(q.group.formationNoncash[0].equipment.length,2);
+  const corrupted=structuredClone(q);delete corrupted.group.formationNoncash[0].equipment;
+  unchanged(corrupted,()=>auditYenGroupBasis(corrupted),/現物出資/);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  const r=q.group.rows.at(-1);
+  assert.equal(r.cash,g.cash);assert.equal(r.operatingCF,-100);
+  assert.equal(r.investingCF,-650);assert.equal(r.financingCF,0);
+  assert.equal(q.book.balance[A.Plant],90);assert.equal(f.book.balance[A.Plant],495);
+  assert.equal(f.book.equipment[0][1],9);assert.equal(f.book.facilityCohorts[0].remaining,9);
+  assert.equal(r.formationNoncash[0].plant,550);auditYenGroupBasis(q);
+});
+test("円設備現物出資：稼働済・専用予約・不明原本・free不足は原子拒否",()=>{
+  const g=equipmentFormation(),r={kind:"individual",index:0,original:g.book.equipment[0]};
+  unchanged(g,()=>contributeEquipment(g,{eligible:new Set([0]),requests:[r,r]}),/重複/);
+  unchanged(g,()=>contributeEquipment(g,{eligible:new Set([0]),requests:[{...r,original:structuredClone(r.original)}]}),/個別設備/);
+  const used=equipmentFormation();used.book.equipment[0][2].used=.5;
+  unchanged(used,()=>contributeEquipment(used),/予約\/稼働/);
+  const dedicated=equipmentFormation();dedicated.units.push({name:"専用",role:1,ids:[],facilityLine:"small",task:{role:1,item:0,label:"専用"}});
+  unchanged(dedicated,()=>contributeEquipment(dedicated),/予約\/稼働/);
+  const free=equipmentFormation();free.units.push({name:"集約",role:1,ids:[],facilityAllocationId:"allocated",task:{role:1,item:0,label:"集約"}});
+  free.book.facilityCohorts[0].allocations=[{unitId:"allocated",count:2,used:0}];
+  unchanged(free,()=>contributeEquipment(free),/freeコホート/);
+  const one=contributeEquipment(free,{eligible:new Set(["free"]),requests:[{kind:"cohort",id:"free",count:1,original:free.book.facilityCohorts[0]}]});
+  assert.deepEqual(one.book.facilityCohorts[0].allocations,free.book.facilityCohorts[0].allocations);
+  assert.deepEqual(one.economy.firms[free.companies.length].book.facilityCohorts[0].allocations,[]);
+  unchanged(g,()=>establish(g,{name:"任意"},{equipment:[0]}),/接続/);
+});

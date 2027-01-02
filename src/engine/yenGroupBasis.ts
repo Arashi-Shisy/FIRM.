@@ -2,7 +2,7 @@ import type {Game} from "./types";
 import type {GroupState} from "./groupControl";
 import type {Stock} from "./stocks";
 import {A,assets,liabilities,closedStatements} from "./accounting";
-import {addMoney,subtractMoney,mulDivMoney,assertMoney,sumMoney} from "./money";
+import {addMoney,subtractMoney,mulDivMoney,assertMoney,sumMoney,multiplyMoney} from "./money";
 import {ownershipGraph,subsidiaries,votingRatio} from "./ownership";
 import {groupAuthority} from "./groupManagement";
 import {auditYenEquity,type EquityLeg} from "./yenEquityTrade";
@@ -64,13 +64,15 @@ export function auditYenGroupBasis(g:Game){
       b&&b.parent===record.from&&b.week===g.week&&b.goodwill===0&&
       b.formationNoncash?.inventory===record.inventory&&b.formationNoncash.plant===record.plant&&
       Number.isSafeInteger(record.cash)&&record.cash>0&&Number.isSafeInteger(record.inventory)&&record.inventory>=0&&
-      record.plant===0&&Array.isArray(lines)&&lines.length>0&&
+      Number.isSafeInteger(record.plant)&&record.plant>=0&&Array.isArray(lines)&&(lines.length>0||!!record.equipment?.length)&&
       new Set(lines.map(l=>l.sku)).size===lines.length&&lines.every(l=>Number.isSafeInteger(l.sku)&&l.sku>=0&&
         Number.isSafeInteger(l.quantity)&&(l.right===true?l.quantity>=0&&Number.isSafeInteger(l.destinationSku)&&l.destinationSku!>=0:l.quantity>0&&l.destinationSku==null)&&Number.isSafeInteger(l.cost)&&l.cost>=0&&(l.quantity!==0||l.cost===0)&&
         Number.isSafeInteger(l.deferred)&&l.deferred<=l.cost)&&
       sumMoney(lines.map(l=>l.cost))===record.inventory&&
+      (record.equipment??[]).every(r=>Number.isSafeInteger(r.count)&&r.count>0&&Number.isSafeInteger(r.unitCost)&&r.unitCost>=0&&Number.isSafeInteger(r.unitValue)&&r.unitValue>=0&&r.unitValue<=r.unitCost&&Number.isSafeInteger(r.life)&&r.life>0&&Number.isSafeInteger(r.remaining)&&r.remaining>=0&&r.remaining<=r.life&&r.cost===multiplyMoney(r.count,r.unitValue)&&(r.kind==="individual"?r.count===1&&Number.isSafeInteger(r.index)&&r.index!>=0&&Number.isSafeInteger(r.destination):r.kind==="cohort"&&typeof r.id==="string"&&typeof r.destination==="string"&&Number.isSafeInteger(r.acquiredWeek)&&Number.isSafeInteger(r.usageWeek)))&&
+      sumMoney((record.equipment??[]).map(r=>r.cost))===record.plant&&
       b.acquiredCost===sumMoney([record.cash,record.inventory,record.plant])&&b.net===b.acquiredCost&&
-      b.opening.every((n,i)=>n===(i===A.Inventory?record.inventory:i===A.Capital?-record.inventory:0)),
+      b.opening.every((n,i)=>n===(i===A.Inventory?record.inventory:i===A.Plant?record.plant:i===A.Capital?-sumMoney([record.inventory,record.plant]):0)),
       "円設立の実現物出資・取得原価・非現金観測が不一致です");
     formations.add(record.to);
   }
