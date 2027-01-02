@@ -87,6 +87,8 @@ export const tradePoints = (ability: number) => 4 + Math.floor(ability / 25);
 export const loadPoints = { talk: 3, spot: 2, contract: 1 } as const;
 export type Role = Task["role"];
 export interface Unit {
+  /** Optional aggregate field staff: production/retail only, owned by this unit. */
+  fieldStaff?: import("./fieldStaff").FieldStaff;
   milestoneMetric?: import("./careerMetrics").CareerMetricWindow;
   manual?: boolean;
   facilityLine?: "small" | "large";
@@ -140,6 +142,10 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  /** Missing mode is legacy. Only a future generator may opt into expanded-v1. */
+  economyScale?: import("./fieldStaff").EconomyScale;
+  /** Canonical world owns this finite pool. Never mutate it from a company projection. */
+  fieldStaffPool?: import("./fieldStaff").FieldLaborPool;
   productProfit?: import("./productProfitCapture").ProductProfitState;
   orgWeek?: import("./orgManagement").OrgWeek;
   technology?: import("./design").Technology;
