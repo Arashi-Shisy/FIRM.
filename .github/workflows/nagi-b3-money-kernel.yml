@@ -1,0 +1,17 @@
+name: B3-0 integrated money kernel verification
+on: push
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f6d3c8c48c8369cb5f864703d74309b751dd9e46
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --import tsx --test tests/money.test.js
+      - run: npm run build
+      - run: npm test
