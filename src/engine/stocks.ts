@@ -1,3 +1,5 @@
+import { auditYenEquity, settleYenEquityTransfer, type EquityLeg } from "./yenEquityTrade";
+import { groupAuthority } from "./groupManagement";
 import { reweightSectorIndex } from "./sectorIndex";
 import type { PublicFinancial } from "./companyFinancials";
 import type { PublicSegments } from "./companySegments";
@@ -24,6 +26,7 @@ import {
   post,
   playerBook,
   statements,
+  closedStatements,
   upgradeBook,
   type Book,
 } from "./accounting";
@@ -31,8 +34,8 @@ import type { Game } from "./types";
 import { listingFor } from "./economy";
 import { allocateStockCapacity } from "./stockAllocation";
 import { initialStockTerms, fairStockPrice, assertYenStockPrice, yenIssuedShares,
-  displayedYenShare, yenStockAmount, boundedYenQuote } from "./stockPricing";
-import { requirePlayableMoneyWorld, resolveMoneyUnit, sumMoney } from "./money";
+  displayedYenShare, yenStockAmount, boundedYenQuote, fairYenStockPrice } from "./stockPricing";
+import { requirePlayableMoneyWorld, resolveMoneyUnit, sumMoney, addMoney } from "./money";
 
 export interface Holding {
   qty: number;
@@ -449,6 +452,7 @@ function blocked(g: Game, buyer: number, target: number) {
   return false;
 }
 export function offerQuote(g: Game, c: Offer, buyer = owner(g)) {
+  if(g.moneyUnit==="JPY")return yenOfferPlan(g,c,buyer);
   requirePlayableMoneyWorld(g);
   legacyStock(g.economy.exchange?.[c.target]);
   const e = g.economy,
@@ -820,7 +824,142 @@ export function quoteStock(x: Stock, buy: boolean, week: number, qty = 1) {
     ),
   );
 }
+/** Only synthetic explicit yen worlds may exercise the direct stock order
+ * boundary until all capital and consolidated bookkeeping is connected. */
+function nativeOrderAuthority(g:Game,id:number) {
+  const a=auditYenEquity(g),home=g.companies.length;
+  check(Number.isSafeInteger(g.week)&&g.week>=1,"円株式の取引週が不正です");
+  const stopped=new Set(a.books.flatMap((b,i)=>b.failed!=null||b.closed?[i]:[]));
+  check((id===home||g.economy.firms[id]?.business?.direct===true)&&
+    groupAuthority(a.stocks,ownershipGraph(a.stocks),home,id,stopped).mayDirect,
+    "直接経営できる法人のみ株式取引できます");
+  return a;
+}
+function privateYenReference(g:Game,id:number,x:Stock,b:Book) {
+  const n=outstanding(x),t=nativeTerms(x);
+  check(n>0,"流通株式がありません");
+  const rows=closedStatements(b,13).filter(r=>r.moneyUnit==="JPY"&&r.complete===true&&r.last<g.week).slice(0,4);
+  const net=equity(b.balance,"JPY");
+  if(!rows.length)return boundedYenQuote(t,Math.max(0,net)/n);
+  const weeks=rows.length*13,annual=sumMoney(rows.map(r=>r.net))/weeks*52;
+  const growth=rows[1]&&rows[0].first===rows[1].last+1&&rows[1].sales>0
+    ? rows[0].sales/rows[1].sales-1 : 0;
+  return fairYenStockPrice(t,net/n,annual/n,growth);
+}
+function yenOfferPlan(g:Game,c:Offer,buyer:number) {
+  const a=nativeOrderAuthority(g,buyer),x=a.stocks[c.target],b=a.books[buyer],target=a.books[c.target];
+  check(Number.isSafeInteger(c.target)&&x&&target&&target.failed==null&&!target.closed&&
+    !blocked(g,buyer,c.target),"自己取得・循環所有・無断の支配移転はできません");
+  const terms=nativeTerms(x);
+  assertYenStockPrice(terms,c.price);
+  if(x.listed)check(Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=g.week,"円株式の約定週が不正です");
+  const reference=x.listed?x.price:privateYenReference(g,c.target,x,target);
+  check([c.qty,c.minimum].every(n=>Number.isSafeInteger(n)&&n>0&&n<=1000000)&&
+    c.minimum<=c.qty&&c.price>=reference,"買付価格は基準以上、最低取得数は希望数以内です");
+  const premium=c.price/reference-1;
+  const sellers:{kind:"founder"|"fund"|"company";id:number;qty:number}[]=[];
+  let left=c.qty;
+  const consent=(kind:typeof sellers[number]["kind"],id:number,n:number,required:number)=>{
+    if(n<=0||!left||premium+1e-9<required)return;
+    const qty=Math.min(n,left);sellers.push({kind,id,qty});left-=qty;
+  };
+  x.funds.forEach((n,i)=>consent("fund",i,n,0.03+0.22*(g.economy.investors[i].profile?.risk??0.5)));
+  consent("founder",-1,x.founder,x.listed?0.3:0.2);
+  for(const [key,h] of Object.entries(x.holders)){
+    const id=+key;
+    if(id===buyer||id===owner(g)||id===g.companies.length||a.books[id].failed!=null||a.books[id].closed||
+      h.cost>yenStockAmount(terms,c.price,h.qty))continue;
+    consent("company",id,h.qty,h.qty*2>outstanding(x)?0.45:0.25);
+  }
+  const qty=c.qty-left,amount=yenStockAmount(terms,c.price,qty);
+  return {reference,premium,qty,amount,sellers,
+    reason:qty<c.minimum?"売主の同意が最低取得数に届きません":amount>b.balance[A.Cash]?"買収資金が不足しています":"",
+    ratio:percent(x,qty+(x.holders[buyer]?.qty??0))};
+}
+/** Changing an existing or creating a new related/control stake requires the
+ * not-yet-connected native consolidated basis. Minor holdings remain allowed. */
+function guardYenGroupTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[]){
+  const x=g.economy.exchange![target],n=outstanding(x);
+  for(const [legs,sign] of [[buys,1],[sells,-1]] as const)
+    for(const l of legs)if(l.party.kind==="company"){
+      const id=l.party.id,q=x.holders[id]?.qty??0,next=addMoney(q,sign*l.quantity);
+      check(next>=0,"保有株数が不足しています");
+      check(!g.group?.basis?.[target]||g.group.basis[target].parent!==id,
+        "円建て連結取得原価の変更は未接続です");
+      check(BigInt(q)*5n<BigInt(n)&&BigInt(next)*5n<BigInt(n),
+        "円建て関連会社・支配持分の変更は未接続です");
+    }
+}
+function printYenOrder(g:Game,target:number,price:number,qty:number){
+  const x=g.economy.exchange![target],terms=nativeTerms(x);
+  check(x.listed&&Number.isSafeInteger(g.week)&&g.week>=1&&
+    Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=g.week,
+    "円株式の約定週が不正です");
+  const valid=(r:Candle)=>{
+    check(Number.isSafeInteger(r.week)&&r.week>=1&&r.week<=g.week&&
+      Number.isSafeInteger(r.volume)&&r.volume>=0,"円株式の価格履歴が不正です");
+    for(const p of [r.open,r.high,r.low,r.close])assertYenStockPrice(terms,p);
+    check(r.low<=Math.min(r.open,r.close)&&r.high>=Math.max(r.open,r.close),"円株式のOHLCが不正です");
+  };
+  check(x.bars.length<=104,"円株式の価格履歴が不正です");
+  for(const rows of [x.bars,x.archive??[]])for(let i=0;i<rows.length;i++){
+    valid(rows[i]);check(i===0||rows[i-1].week<rows[i].week,"円株式の価格履歴が不正です");
+  }
+  const prev=x.bars.at(-1);
+  check(!prev||prev.week<=x.quoteWeek!&&prev.close===x.price,"円株式の実約定と価格が不一致です");
+  if(prev?.week===g.week)addMoney(prev.volume,qty);
+  if(x.bars.length===104&&prev?.week!==g.week){
+    const archived=x.archive?.at(-1),first=x.bars[0];
+    if(archived&&Math.floor((archived.week-1)/13)===Math.floor((first.week-1)/13))addMoney(archived.volume,first.volume);
+  }
+  print(g,target,g.week,price,qty);
+  x.bars.forEach(valid);x.archive?.forEach(valid);
+  x.quoteWeek=g.week;
+}
+function nativeStockOrder(state:Game,c:StockCommand):Game {
+  check(c.type==="buy"||c.type==="sell"||c.type==="acquire","円株式の資本政策は未接続です");
+  const id=owner(state),a=nativeOrderAuthority(state,id),target=c.target,x=a.stocks[target];
+  check(Number.isSafeInteger(target)&&x&&target!==id&&a.books[target].failed==null&&!a.books[target].closed,
+    "取引対象を確認してください");
+  check(Number.isSafeInteger(c.qty)&&c.qty>0&&c.qty<=1000000,"数量は1〜100万の整数です");
+  const corp={kind:"company",id} as const;
+  let buys:EquityLeg[],sells:EquityLeg[],price:number,qty:number;
+  if(c.type==="acquire"){
+    const q=yenOfferPlan(state,c,id);check(!q.reason,q.reason);
+    price=c.price;qty=q.qty;
+    buys=[{party:corp,quantity:qty}];
+    sells=q.sellers.map(s=>({party:s.kind==="founder"?{kind:"founder"}:{kind:s.kind,id:s.id},quantity:s.qty}));
+  }else{
+    check(x.listed,"取引対象を確認してください");
+    const buy=c.type==="buy";qty=c.qty;price=quoteStock(x,buy,state.week,qty);
+    const capacities=x.funds.map((held,i)=>buy?held:Math.floor(state.economy.investors[i].budget/price));
+    const counts=allocateStockCapacity(capacities,qty);
+    check(counts,buy?"売り出し株数が不足しています":"投資家の買付余力が不足しています");
+    const legs:EquityLeg[]=counts.flatMap((quantity,i)=>quantity?[{party:{kind:"fund",id:i},quantity}]:[]);
+    const company=[{party:corp,quantity:qty}];
+    buys=buy?company:legs;sells=buy?legs:company;
+  }
+  guardYenGroupTransfer(state,target,buys,sells);
+  const old=state.economy,home=state.companies.length,e={...old,firms:old.firms.slice(),
+    investors:old.investors.map(v=>({...v})),exchange:old.exchange!.slice()};
+  const g={...state,economy:e};
+  e.exchange[target]=structuredClone(x);
+  if(c.type==="acquire")e.exchange[id]=structuredClone(a.stocks[id]);
+  const touched=new Set([target,...[...buys,...sells].flatMap(l=>l.party.kind==="company"?[l.party.id]:[])]);
+  for(const i of touched)if(i===home)g.book=structuredClone(a.books[i]);else{
+    const f=old.firms[i];e.firms[i]={...f,book:structuredClone(f.book),history:f.history.slice()};
+  }
+  const result=settleYenEquityTransfer(g,{issuer:target,price,buys,sells});
+  if(x.listed)printYenOrder(g,target,price,qty);
+  if(c.type==="acquire"){
+    const y=e.exchange[target],text=(g.companies[id]?.name??g.name)+"が"+(g.companies[target]?.name??g.name)+
+      "の株式を"+(y.listed?"公開買付":"相対交渉")+"で取得（"+shares(y,qty)+"株・"+result.amount+"円、"+equityRelationship(y,id)+"）";
+    milestone(y,g.week,text,{passive:true});milestone(e.exchange[id],g.week,text,{target});
+  }
+  return g;
+}
 export function stockOrder(state: Game, c: StockCommand) {
+  if(state.moneyUnit==="JPY")return nativeStockOrder(state,c);
   legacyStockWorld(state);
   const id = owner(state),
     target = "target" in c ? c.target : id;

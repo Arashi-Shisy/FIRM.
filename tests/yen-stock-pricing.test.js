@@ -63,16 +63,16 @@ test("円公表価格計算、注文目標・auction値の整数域と巨大中�
   assert.equal(quoteStock(x,false,1),100);assert.equal(quoteStock(x,true,1),101);
   const before=JSON.stringify(x);quoteStock(x,true,1,5);assert.equal(JSON.stringify(x),before);
 });
-test("価格は純粋・実株式注文/成立/資本実行はJPY世界または混在銘柄で事前拒否",()=>{
+test("価格は純粋・不完全JPY世界または混在銘柄の注文/未接続資本実行は事前拒否",()=>{
   const x=stock(),b=openBook(1000,0,0,0,undefined,"JPY");
   const g={moneyUnit:"JPY",book:b,week:1,economy:{exchange:[x]},companies:[]};
-  unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/未接続/);
+  unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/不正/);
   unchanged(g,()=>matchStocks(g,1),/未接続/);
   unchanged(g,()=>capitalDecisions(g,1),/未接続/);
   unchanged(g,()=>initializeStocks(g),/未接続/);
   unchanged(g,()=>distribute(g,0,1),/未接続/);
   unchanged(g,()=>tradeRoom(g,x,true,1),/未接続/);
-  unchanged(g,()=>offerQuote(g,{target:0,qty:1,price:300,minimum:1}),/未接続/);
+  unchanged(g,()=>offerQuote(g,{target:0,qty:1,price:300,minimum:1}),/不正/);
   unchanged(g,()=>ipoReference(g,0),/未接続/);
   unchanged(g,()=>recordStockIndex(g,1),/未接続/);
   unchanged(g,()=>recordSectorIndex(g,1),/未接続/);

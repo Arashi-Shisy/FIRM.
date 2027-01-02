@@ -51,6 +51,7 @@ interface EquityAudit {
 export function auditYenEquity(g:Game):EquityAudit {
   const e=g.economy,home=g.companies.length,stocks=e.exchange;
   if(g.moneyUnit!=="JPY"||g.homeView||!g.book||!stocks||
+      !Array.isArray(e.firms)||!Array.isArray(e.investors)||
       stocks.length!==home+1||e.firms.length!==home||
       new Set(stocks).size!==stocks.length||new Set(e.investors).size!==e.investors.length)
     throw Error("円株式の正本世界または所有者が不正です");
