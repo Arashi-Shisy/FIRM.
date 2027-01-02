@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { A, assets, post, carrying } from "./accounting";
 import { firmState } from "./business";
 import { groupAuthority } from "./groupManagement";
@@ -19,6 +20,7 @@ import type { ReorganizationDraft } from "./reorganization";
 import { syncGroup, absorbPeriod } from "./consolidation";
 
 export interface GroupState {
+  moneyUnit?: "JPY";
   focus?: number;
   loans: { from: number; to: number; amount: number }[];
   moves: {
@@ -31,6 +33,10 @@ export interface GroupState {
   basis: Record<
     number,
     {
+      moneyUnit?: "JPY";
+      acquiredUnits?: number;
+      acquiredOutstanding?: number;
+      acquiredCost?: number;
       parent: number;
       week: number;
       net: number;
@@ -56,6 +62,7 @@ export interface GroupState {
   previousMargin: number;
 }
 export function ledger(g: Game): GroupState {
+  requirePlayableMoneyWorld(g);
   return (g.group ??= {
     loans: [],
     moves: [],
@@ -118,12 +125,13 @@ export function ensure(
 export function access(g: Game, target: number, root = g.companies.length) {
   const stocks = g.economy.exchange!,
     stopped = new Set(
-      g.economy.firms.flatMap((f, i) => (f.book.failed != null ? [i] : [])),
+      g.economy.firms.flatMap((f, i) => (f.book.failed != null || (g.moneyUnit==="JPY"&&(f.book.closed||f.business?.absorbed)) ? [i] : [])),
     );
-  if (g.book?.failed != null) stopped.add(g.companies.length);
+  if (g.book?.failed != null||(g.moneyUnit==="JPY"&&g.book?.closed)) stopped.add(g.companies.length);
   return groupAuthority(stocks, ownershipGraph(stocks), root, target, stopped);
 }
 export function directView(g: Game, id = g.group?.focus) {
+  requirePlayableMoneyWorld(g);
   if (id == null) return g;
   const b = g.economy.firms[id]?.business;
   ensure(b?.direct && access(g, id).mayDirect, "直接経営の権限がありません");
@@ -167,6 +175,7 @@ export function directView(g: Game, id = g.group?.focus) {
   return v;
 }
 export function revoke(g: Game) {
+  requirePlayableMoneyWorld(g);
   if (!g.group && !g.economy.firms.some((f) => f.business?.direct)) return;
   for (const [i, f] of g.economy.firms.entries()) {
     const b = f.business;
@@ -189,6 +198,7 @@ export function revoke(g: Game) {
     delete g.group.focus;
 }
 export function notice(g: Game, ids: number[], text: string) {
+  requirePlayableMoneyWorld(g);
   for (const id of ids)
     (g.economy.exchange![id].capitalHistory ??= []).push({
       week: g.week,
@@ -214,6 +224,7 @@ export function notice(g: Game, ids: number[], text: string) {
 }
 export const title = (g: Game, id: number) => g.companies[id]?.name ?? g.name;
 export function refresh(g: Game, id: number) {
+  requirePlayableMoneyWorld(g);
   const f = g.economy.firms[id],
     b = bookOf(g, id);
   if (f) {
@@ -236,6 +247,7 @@ export function movePerson(
   to: number,
   reason: string,
 ) {
+  requirePlayableMoneyWorld(g);
   const p = g.economy.profiles[i],
     person = g.people[i];
   ensure(
@@ -259,6 +271,7 @@ export function movePerson(
   );
 }
 export function appoint(g: Game, id: number, i: number, initial = false) {
+  requirePlayableMoneyWorld(g);
   const f = g.economy.firms[id],
     p = g.economy.profiles[i];
   ensure(
@@ -296,6 +309,7 @@ export function appoint(g: Game, id: number, i: number, initial = false) {
   p.career.push("第" + g.week + "週 " + title(g, id) + " 代表就任");
 }
 export function returns(g: Game) {
+  requirePlayableMoneyWorld(g);
   if (!g.group) return;
   g.group.moves = g.group.moves.filter((m) => {
     const p = g.economy.profiles[m.person];
@@ -324,6 +338,7 @@ export function finance(
   action: "fund" | "loan" | "repay" | "dividend",
   amount: number,
 ) {
+  requirePlayableMoneyWorld(g);
   const x = g.economy.exchange![id],
     a = bookOf(g, parent),
     b = bookOf(g, id),
@@ -376,6 +391,7 @@ export function finance(
   refresh(g, id);
 }
 export function groupAction(state: Game, c: GroupCommand) {
+  requirePlayableMoneyWorld(state);
   let g = structuredClone(state);
   bookOf(g, g.companies.length);
   syncGroup(g);

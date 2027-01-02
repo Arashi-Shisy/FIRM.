@@ -11,6 +11,10 @@ import {planYenAuction} from "../src/engine/yenAuction.ts";
 import {clearMarket} from "../src/engine/auction.ts";
 import {proposals} from "../src/engine/capitalPolicy.ts";
 import {publishQuarter} from "../src/engine/disclosure.ts";
+import {captureYenGroupBasis,auditYenGroupBasis} from "../src/engine/yenGroupBasis.ts";
+import {syncGroup,closeGroup,standalone,absorbPeriod} from "../src/engine/consolidation.ts";
+import {groupAction,finance,directView,access} from "../src/engine/groupControl.ts";
+import {previewReorganization} from "../src/engine/reorganization.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
 const leg=(party,quantity)=>({party,quantity});
@@ -22,7 +26,7 @@ function fixture(){
   const x0=stock(3,[2,1],{1:{qty:4,cost:1,realized:0,income:0}}),
     x1=stock(10,[0,0]),x2=stock(7,[2,1]);
   return {moneyUnit:"JPY",week:1,book:home,cash:1700,debt:0,companies:[{name:"A"},{name:"B"}],name:"Home",
-    group:{loans:[{from:2,to:0,amount:300}]},
+    group:{moneyUnit:"JPY",loans:[{from:2,to:0,amount:300}],moves:[],basis:{},rows:[],sales:0,credit:0,income:0,previousMargin:0},
     economy:{exchange:[x0,x1,x2],firms:[{book:b0,assets:1300,history:[{week:1,price:300}]},{book:b1,assets:1000,history:[]}],
       investors:[{budget:2000,shares:2},{budget:2000,shares:1}]}};
 }
@@ -129,10 +133,12 @@ test("非上場相対取引は実Bookから基準を算出して創業者財布�
   assert.equal(x.publicFinancials,undefined);assert.equal(x.report,undefined);
   assert.equal(x.capitalHistory.length,1);
 });
-test("公開買付の同意・最低数量・未接続関連持分/既存basis/権限・資本政策の不正条件拒否は原本不変",()=>{
+test("公開買付の同意・最低数量・関連持分と不整合basis/権限・資本政策の不正条件拒否は原本不変",()=>{
   const g=fixture();
   unchanged(g,()=>stockOrder(g,{type:"acquire",target:0,qty:1,minimum:1,price:301}),/同意/);
-  unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:2}),/関連会社/);
+  const related=stockOrder(g,{type:"buy",target:0,qty:2});
+  assert.equal(related.economy.exchange[0].holders[2].qty,2);assert.deepEqual(related.group.basis,{});
+  auditYenGroupBasis(related);
   g.group.basis={0:{parent:2}};
   unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/取得原価/);
   delete g.group.basis;
@@ -154,6 +160,7 @@ test("100%直営子会社が自身の実財布で少数投資、ホームcash不
   x.founder=0;x.holders[2]={qty:10,cost:1,realized:0,income:0};
   post(g.book,A.Securities,A.Cash,1);g.cash--;// existing explicit basis
   g.economy.firms[1].business={direct:true};
+  g.group.basis[1]=captureYenGroupBasis(g,1);
   g.controlledId=1;
   // Choose a different issuer with no existing stake by this subsidiary.
   const home=g.economy.exchange[2];home.founder=7; // funds unchanged
@@ -224,7 +231,7 @@ function internalDividend(){
   const g=fixture(),x=g.economy.exchange[1];x.founder=0;
   x.holders[2]={qty:10,cost:1,realized:0,income:0};
   post(g.book,A.Securities,A.Cash,1);g.cash--;
-  g.group.basis={1:{parent:2,ratio:1,cost:1,realized:0}};
+  g.group.basis={1:captureYenGroupBasis(g,1)};
   g.group.income=0;
   g.economy.firms[1].business={direct:true};g.controlledId=1;
   profit(g,1,20);
@@ -774,4 +781,70 @@ test("円実auctionでは実停止銘柄の約定/quoteを更新せず、真の�
   assert.deepEqual(stopped.bars,x.bars);assert.equal(stopped.events[0].text,"倒産・売買停止");
   assert.equal(g.economy.exchange[1],other);
   const after=JSON.stringify(g);matchStocks(g,2);assert.equal(JSON.stringify(g),after);
+});
+
+function acquisitionFixture(){
+  const g=fixture(),x=g.economy.exchange[1],f=g.economy.firms[1];
+  x.listed=false;delete x.quoteWeek;
+  f.business={inventory:{},direct:false,groups:[]};
+  return g;
+}
+test("円実支配取得1社：株式代金は実売手へ、実当週PL込純資産・取得原価・Goodwill・openingを同一取引で記録",()=>{
+  const g=acquisitionFixture(),target=g.economy.firms[1].book;
+  post(target,A.Cash,A.Sales,100);
+  const before=JSON.stringify(g),cash=totalCash(g),q=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6});
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(q),cash);auditYenEquity(q);
+  const x=q.economy.exchange[1],basis=q.group.basis[1];
+  assert.equal(x.holders[2].qty,6);assert.equal(x.holders[2].cost,1200);assert.equal(x.founderCash,1200);
+  assert.equal(q.cash,500);assert.equal(q.book.balance[A.Securities],1500);
+  assert.equal(basis.moneyUnit,"JPY");assert.equal(basis.parent,2);assert.equal(basis.week,1);
+  assert.equal(basis.net,1100);assert.equal(basis.cost,1200);assert.equal(basis.ratio,.6);
+  assert.equal(basis.goodwill,540);assert.equal(basis.acquiredUnits,6);assert.equal(basis.acquiredOutstanding,10);
+  assert.equal(basis.acquiredCost,1200);assert.deepEqual(basis.opening,target.delta);
+  assert.deepEqual(q.economy.firms[1].book,target);assert.equal(q.economy.firms[1].assets,1100);
+  assert.equal(q.economy.firms[1].business.direct,false);assert.equal(access(q,1).maySupervise,true);
+  assert.equal(access(q,1).mayDirect,false);auditYenGroupBasis(q);
+  assert.equal(x.quoteWeek,undefined);assert.deepEqual(x.bars,[]);
+  assert.deepEqual(q.group.rows,[]);
+});
+test("円100%取得は実議決権と正確な取得basis、既定は自律経営のまま",()=>{
+  const g=acquisitionFixture(),before=JSON.stringify(g),cash=totalCash(g);
+  const q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(q),cash);auditYenGroupBasis(q);
+  const x=q.economy.exchange[1],b=q.group.basis[1];
+  assert.equal(x.holders[2].qty,10);assert.equal(x.founder,0);assert.equal(b.ratio,1);
+  assert.equal(b.goodwill,200);assert.equal(b.acquiredCost,1200);assert.equal(access(q,1).mayDirect,true);
+  assert.equal(q.economy.firms[1].business.direct,false);
+});
+test("円支配取得の実basisは負の純資産も保持、現金等の旧万円連結関数へ誤流入しない",()=>{
+  const g=acquisitionFixture(),target=g.economy.firms[1].book;
+  post(target,A.Admin,A.Unpaid,2000);
+  const q=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6}),b=q.group.basis[1];
+  assert.equal(b.net,-1000);assert.equal(b.goodwill,1800);auditYenGroupBasis(q);
+  for(const action of [()=>syncGroup(q),()=>closeGroup(q,1),()=>standalone(q,1,1),
+    ()=>absorbPeriod(q,1),()=>groupAction(q,{type:"groupAction",action:"mode",id:1,direct:true}),
+    ()=>finance(q,2,1,"loan",1),()=>directView(q,1),()=>previewReorganization(q,{})])
+    unchanged(q,action,/未接続/);
+});
+test("円既存支配維持・離脱、対象が持つ別子会社・未接続貸付/内部利益・不整合basisを拒否",()=>{
+  const original=acquisitionFixture();
+  const q=stockOrder(original,{type:"acquire",target:1,price:200,qty:6,minimum:6});
+  unchanged(q,()=>stockOrder(q,{type:"acquire",target:1,price:200,qty:1,minimum:1}),/支配維持/);
+  q.economy.exchange[1].listed=true;q.economy.exchange[1].quoteWeek=1;
+  unchanged(q,()=>stockOrder(q,{type:"sell",target:1,qty:1}),/支配離脱/);
+  const bad=acquisitionFixture(),x=bad.economy.exchange[0];
+  x.holders[1].qty=6;x.founder-=2;
+  unchanged(bad,()=>stockOrder(bad,{type:"acquire",target:1,price:200,qty:6,minimum:6}),/複数社/);
+  const deferred=acquisitionFixture();
+  deferred.economy.firms[1].business.inventory={p:{deferred:1}};
+  unchanged(deferred,()=>stockOrder(deferred,{type:"acquire",target:1,price:200,qty:6,minimum:6}),/内部利益/);
+  const loan=acquisitionFixture();
+  post(loan.book,A.Securities,A.Cash,1);loan.cash--;
+  post(loan.economy.firms[1].book,A.Cash,A.Loan,1);loan.economy.firms[1].book.internalDebt=1;
+  loan.group.loans.push({from:2,to:1,amount:1});
+  unchanged(loan,()=>stockOrder(loan,{type:"acquire",target:1,price:200,qty:6,minimum:6}),/貸付/);
+  const mixed=acquisitionFixture();delete mixed.group.moneyUnit;
+  unchanged(mixed,()=>stockOrder(mixed,{type:"acquire",target:1,price:200,qty:6,minimum:6}),/単位/);
+  q.group.basis[1].goodwill++;
+  unchanged(q,()=>stockOrder(q,{type:"buy",target:0,qty:1}),/取得原価/);
 });

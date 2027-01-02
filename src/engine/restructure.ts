@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { reweightSectorIndex } from "./sectorIndex";
 import { markNoncashReorganization } from "./equipmentCash";
 import { remapProductProfitAfterReorganization } from "./productProfitCapture";
@@ -181,6 +182,7 @@ export function reorganize(
   a: Allocation = {},
   npcParent?: number,
 ) {
+  requirePlayableMoneyWorld(g);
   const preview =
     npcParent == null
       ? previewReorganization(g, d)

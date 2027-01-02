@@ -1,0 +1,124 @@
+import type {Game} from "./types";
+import type {GroupState} from "./groupControl";
+import type {Stock} from "./stocks";
+import {A,assets,liabilities} from "./accounting";
+import {addMoney,subtractMoney,mulDivMoney,assertMoney,sumMoney} from "./money";
+import {ownershipGraph,subsidiaries,votingRatio} from "./ownership";
+import {auditYenEquity,type EquityLeg} from "./yenEquityTrade";
+
+type Basis=GroupState["basis"][number];
+function check(ok:unknown,message:string):asserts ok{if(!ok)throw Error(message)}
+function positiveUnits(q:number,n:number){
+  return Number.isSafeInteger(q)&&Number.isSafeInteger(n)&&q>0&&n>0&&q<=n;
+}
+function majority(q:number,n:number){return positiveUnits(q,n)&&BigInt(q)*2n>BigInt(n)}
+function netBook(g:Game,id:number){
+  const b=g.economy.firms[id]?.book??(id===g.companies.length?g.book:undefined);
+  check(b?.moneyUnit==="JPY","円連結取得の実法人帳簿が不正です");
+  return {book:b,net:subtractMoney(assets(b.balance,"JPY"),liabilities(b.balance,"JPY"))};
+}
+/** Actual acquisition observation, not a reconstructed historical opening.
+ * Capital-unit records are immutable acquisition facts; current voting
+ * quantities always come from the actual stock ledger (also after splits). */
+export function captureYenGroupBasis(g:Game,id:number):Basis{
+  const a=auditYenEquity(g),home=g.companies.length,graph=ownershipGraph(a.stocks),x=a.stocks[id],
+    parent=graph.parent.get(id),target=a.books[id],h=parent==null?undefined:x?.holders[parent];
+  check(Number.isSafeInteger(g.week)&&g.week>=1&&id!==home&&parent!=null&&
+    subsidiaries(graph,home).includes(id)&&target&&target.failed==null&&!target.closed&&h,
+    "円連結取得の実所有関係が不正です");
+  const n=x.issued-x.treasury,q=h.qty;
+  check(majority(q,n)&&target.delta.length===A.Count&&sumMoney(target.delta)===0,
+    "円連結取得の議決権または当週仕訳が不正です");
+  const {net}=netBook(g,id),cost=assertMoney(h.cost);
+  return {moneyUnit:"JPY",parent,week:g.week,net,cost,ratio:q/n,realized:h.realized,
+    goodwill:subtractMoney(cost,mulDivMoney(net,q,n,"round")),opening:target.delta.slice(),
+    acquiredUnits:q,acquiredOutstanding:n,acquiredCost:cost};
+}
+function emptyGroup():GroupState{
+  return {moneyUnit:"JPY",loans:[],moves:[],basis:{},rows:[],sales:0,credit:0,income:0,previousMargin:0};
+}
+/** Group acquisition basis exists exactly for the real home control tree;
+ * stale/missing/legacy basis cannot grant group authority. */
+export function auditYenGroupBasis(g:Game){
+  const a=auditYenEquity(g),home=g.companies.length,graph=ownershipGraph(a.stocks),
+    scope=new Set(subsidiaries(graph,home)),group=g.group,entries=Object.entries(group?.basis??{});
+  check(Number.isSafeInteger(g.week)&&g.week>=1,"円連結取得の実週が不正です");
+  check(!group||group.moneyUnit==="JPY","円連結取得原価と旧グループ単位が不一致です");
+  check(entries.length===scope.size&&entries.every(([key])=>String(+key)===key&&scope.has(+key)),
+    "円連結取得原価と実所属が不一致です");
+  for(const [key,b] of entries){
+    const id=+key,x=a.stocks[id],parent=graph.parent.get(id),h=parent==null?undefined:x.holders[parent];
+    check(b.moneyUnit==="JPY"&&!b.legacy&&h&&b.parent===parent&&b.ratio===votingRatio(x,parent!)&&
+      b.cost===h.cost&&b.realized===h.realized&&Number.isSafeInteger(b.week)&&b.week>=1&&b.week<=g.week&&
+      majority(b.acquiredUnits!,b.acquiredOutstanding!)&&Number.isSafeInteger(b.acquiredCost)&&b.acquiredCost!>=0&&
+      Number.isSafeInteger(b.net)&&Number.isSafeInteger(b.goodwill)&&b.goodwill===
+      subtractMoney(b.acquiredCost!,mulDivMoney(b.net,b.acquiredUnits!,b.acquiredOutstanding!,"round"))&&
+      Array.isArray(b.opening)&&b.opening.length===A.Count&&sumMoney(b.opening)===0,
+      "円連結取得原価・実持分・取得時簿価が不一致です");
+  }
+  return {a,graph,scope};
+}
+interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[]}
+export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[]):OwnershipPlan{
+  const {a,graph,scope}=auditYenGroupBasis(g),home=g.companies.length,x=a.stocks[target];
+  check(Number.isSafeInteger(target)&&target>=0&&target<=home&&x,"円株式の所有対象が不正です");
+  const stocks=a.stocks.slice(),preview:Stock={...x,holders:{...x.holders}};
+  const parties=new Set<number>();
+  for(const [legs,sign] of [[buys,1],[sells,-1]] as const)
+    for(const l of legs)if(l.party.kind==="company"){
+      const id=l.party.id;
+      check(Number.isSafeInteger(id)&&id>=0&&id<=home&&id!==target&&!parties.has(id),
+        "円株式の所有当事者が不正です");parties.add(id);
+      const old=preview.holders[id]??{qty:0,cost:0,realized:0,income:0},qty=addMoney(old.qty,sign*l.quantity);
+      check(qty>=0&&qty<=x.issued-x.treasury,"保有株数が不足しています");
+      preview.holders[id]={...old,qty};
+    }
+  stocks[target]=preview;
+  const nextGraph=ownershipGraph(stocks),after=new Set(subsidiaries(nextGraph,home)),
+    added=[...after].filter(id=>!scope.has(id)),removed=[...scope].filter(id=>!after.has(id)),
+    priorParent=graph.parent.get(target),parent=nextGraph.parent.get(target);
+  check(!removed.length,"円建て支配離脱は未接続です");
+  if(!added.length){
+    check(!scope.has(target)||!parties.size,"円建て支配維持・連結取得原価の変更は未接続です");
+    check(priorParent===parent,"円建て外部の支配関係変更は未接続です");
+    // Non-controlling related investments are true Securities holdings,
+    // not fictitious acquisition/consolidation basis.
+    return {target,acquired:false,scope:[...after]};
+  }
+  check(added.length===1&&added[0]===target&&target!==home&&
+    parent===(g.controlledId??home)&&parent!=null&&
+    (parent===home||scope.has(parent))&&subsidiaries(nextGraph,target).length===0,
+    "円建て複数社・支配移動を伴う取得は未接続です");
+  const f=g.economy.firms[target],b=a.books[target];
+  check(f?.business&&f.business.inventory&&b.failed==null&&!b.closed&&!f.business.absorbed&&
+    !f.business.direct&&!Object.values(f.business.inventory).some(p=>(p.deferred??0)!==0)&&
+    !g.group?.loans.some(l=>l.amount&&(l.from===target||l.to===target)),
+    "円建て取得対象の実事業・内部利益・貸付が未接続です");
+  const group=g.group??emptyGroup();
+  check(group.moneyUnit==="JPY"&&Array.isArray(group.loans)&&Array.isArray(group.moves)&&
+    Array.isArray(group.rows)&&group.basis&&[group.sales,group.credit,group.income,group.previousMargin].every(Number.isSafeInteger),
+    "円連結取得原価の実グループ記録が不正です");
+  return {target,acquired:true,parent,scope:[...after]};
+}
+/** Called only after exact stock settlement on an immutable command draft.
+ * No other company is silently brought into or removed from the group. */
+export function commitYenOwnershipTransfer(source:Game,draft:Game,plan:OwnershipPlan){
+  const home=draft.companies.length,graph=ownershipGraph(draft.economy.exchange!),scope=subsidiaries(graph,home);
+  check(scope.length===plan.scope.length&&scope.every(id=>plan.scope.includes(id)),
+    "円株式の所有計画と実所有関係が不一致です");
+  if(!plan.acquired){auditYenGroupBasis(draft);return;}
+  const id=plan.target;
+  check(graph.parent.get(id)===plan.parent,"円連結取得の実親会社が不一致です");
+  const before=source.economy.firms[id].book,after=draft.economy.firms[id].book;
+  check(before.balance.every((n,i)=>n===after.balance[i])&&before.delta.every((n,i)=>n===after.delta[i]),
+    "取得対象の実帳簿を株式代金で変更できません");
+  const group=structuredClone(source.group??emptyGroup());
+  check(!group.basis[id],"円連結取得原価の重複です");
+  group.basis[id]=captureYenGroupBasis(draft,id);
+  draft.group=group;
+  // The target's actual accounting is not changed by purchasing its shares;
+  // refresh only its numerical display mirror from the actual book.
+  const f=draft.economy.firms[id];
+  draft.economy.firms[id]={...f,assets:assets(after.balance,"JPY")};
+  auditYenGroupBasis(draft);
+}
