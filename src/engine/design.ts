@@ -1,3 +1,5 @@
+import { nativeActivityFee } from "./activityCosts";
+import { addMoney } from "./money";
 import { productionCoefficient } from "./productionCoefficients";
 import { field, materials } from "./catalog";
 import type { Game, Item, Task } from "./types";
@@ -152,8 +154,8 @@ export function forecast(g: Game, t: Project, ability: number, members = 1) {
     difficulty(p) *
       (p.own ? 0.65 : t.predecessor != null ? 0.85 : tech ? 1 : 1.25),
   );
-  const fee = t.investment ?? d.fee;
-  const boost = Math.sqrt(fee / d.fee);
+  const fee = nativeActivityFee(t.investment, d.fee, g.moneyUnit);
+  const boost = Math.sqrt(fee / nativeActivityFee(undefined, d.fee, g.moneyUnit));
   const focus = t.focus ?? 0;
   const progress = t.progress ?? 0;
   const old = t.project ?? {
@@ -228,7 +230,7 @@ export function forecast(g: Game, t: Project, ability: number, members = 1) {
     : weighted.efficiency * (1 + tech / 450);
   const next: Work = {
     ...old,
-    cost: old.cost + fee,
+    cost: g.moneyUnit === "JPY" ? addMoney(old.cost, fee) : old.cost + fee,
     weeks: old.weeks + 1,
     units: old.units + Math.min(pace, remaining),
     focus: old.focus + step * focus,

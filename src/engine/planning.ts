@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { shopUnits, demandRoom, type Assortment } from "./retailDemand";
 import type { ProductSelection } from "./productSelection";
 import { saleable } from "./lifecycle";
@@ -21,6 +22,7 @@ export function productionPlan(
   deals: Contract[] = g.economy.contracts,
   company = g.controlledId ?? g.companies.length,
 ) {
+  requirePlayableMoneyWorld(g);
   const pools = holdings(g.book),
     shops = new Map<Unit, number>();
   const demand = new Map<string, number>(),

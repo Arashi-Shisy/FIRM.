@@ -1,3 +1,4 @@
+import { weeklyYenInterest } from "./yenCashPlan";
 import { yenPayrollSummary, payYenPayroll } from "./yenPayroll";
 import { yenOperatingCost } from "./yenProduction";
 import { resolveMoneyUnit, transactionAmount, addMoney, requirePlayableMoneyWorld } from "./money";
@@ -1251,7 +1252,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       a,
       A.Interest,
       A.Cash,
-      Math.ceil((a.debt * (g.economy.rate - 3 * a.economy.bank)) / 10000),
+      a.moneyUnit === "JPY" ? weeklyYenInterest(a) : Math.ceil((a.debt * (g.economy.rate - 3 * a.economy.bank)) / 10000),
     );
 
     b.running = 0;

@@ -1,3 +1,5 @@
+import { recruitmentFee } from "./activityCosts";
+import { requirePlayableMoneyWorld } from "./money";
 import { recordRecruitmentMilestone } from "./careerMilestones";
 import {
   applicantAssessment,
@@ -145,8 +147,9 @@ export function recruitment(
   };
 }
 export function progress(g: Game, c: Campaign, s: number) {
+  requirePlayableMoneyWorld(g);
   if (c.result) return summary(c);
-  const fee = c.mode === 2 ? 4 : 2;
+  const fee = recruitmentFee(c.mode, g.moneyUnit);
   if (g.cash < fee) return "活動費不足";
   playerPost(g, A.Admin, A.Cash, fee);
   c.cost += fee;

@@ -26,6 +26,7 @@ import {
   subtractMoney,
   type MoneyUnit,
 } from "./money";
+import { yenCashPlan, type YenCashPlanInput } from "./yenCashPlan";
 import { closeYenBook, windDownYenBook } from "./yenClosing";
 import { yenFacilityDepreciation } from "./yenFacilityMath";
 import { operatingForecast } from "./operatingForecast";
@@ -261,8 +262,12 @@ export function playerPost(g: Game, dr: A, cr: A, n: number) {
 }
 export const liabilities = (v: number[]) =>
   0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
-export function cashPlan(g: Game, excludeUnit?: number) {
-  if (gameMoneyUnit(g) === "JPY") throw Error("円会計の資金計画はまだ未接続です");
+export function cashPlan(g: Game, excludeUnit?: number, yen?: YenCashPlanInput) {
+  if (gameMoneyUnit(g) === "JPY") {
+    if (!yen || yen.company.state !== g) throw Error("明示円の資金計画入力がありません");
+    return yenCashPlan(yen.company, yen.plan, excludeUnit);
+  }
+  if (yen !== undefined) throw Error("万円世界に円資金計画は適用できません");
   const wages = g.people.reduce((n, p) => n + (p.hired ? p.salary : 0), 0);
   const interest = Math.ceil(
     (g.debt * (g.economy.rate - 3 * g.economy.bank)) / 10000,

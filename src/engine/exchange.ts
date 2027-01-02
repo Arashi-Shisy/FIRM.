@@ -408,6 +408,7 @@ export function negotiate(
   week = g.week,
   peer?: Company,
 ) {
+  requirePlayableMoneyWorld(g);
   const id = category(g, t.item),
     base = g.items[t.item],
     selection = specificSelection(t.selection),
