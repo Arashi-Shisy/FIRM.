@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { planDelegation } from "./commands";
 import { consumerMarketMetrics } from "./marketDiagnostics";
 import { closeVoluntarily } from "./closure";
@@ -20,6 +21,7 @@ function personnelRound(g: Game) {
   return events;
 }
 export function prepareMarkets(g: Game, progress?: (week: number) => void) {
+  requirePlayableMoneyWorld(g);
   for (let w = 1; w <= 104; w++) {
     beginWeek(g);
     markets(g, g.week, true, true);
@@ -44,6 +46,7 @@ export function prepareMarkets(g: Game, progress?: (week: number) => void) {
   }
 }
 export function advance(g: Game) {
+  requirePlayableMoneyWorld(g);
   if (g.book?.failed) throw Error("倒産した会社です");
   beginWeek(g);
   const { wages, interest } = cashPlan(g);

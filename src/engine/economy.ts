@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { recordSectorIndex, type SectorIndex } from "./sectorIndex";
 import { directoryObservation, observationValue } from "./personnelKnowledge";
 import { initializeCareerExperience } from "./careerExperience";
@@ -326,6 +327,7 @@ export function markets(
   observeIndex = true,
   beforeFounding = false,
 ) {
+  requirePlayableMoneyWorld(g);
   const e = g.economy;
   capitalDecisions(g, week);
   if (week > 1 && week % 13 === 1) reviewGroups(g);
