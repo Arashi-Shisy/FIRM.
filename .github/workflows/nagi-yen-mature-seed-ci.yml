@@ -1,0 +1,70 @@
+name: Nagi mature economy seed candidate
+on:
+  push:
+    branches: [nagi/yen-mature-seed-20270102-ci]
+permissions:
+  contents: read
+jobs:
+  unit-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  old-sha:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c785a3e9564d5da95fb86d84d64e6e955517509
+          path: baseline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          cd candidate
+          npm ci
+          cd ../baseline
+          ln -s ../candidate/node_modules node_modules
+          node --import tsx tests/legacy-sha.sim.js > ../baseline-sha.txt
+          cd ../candidate
+          node --import tsx tests/legacy-sha.sim.js > ../candidate-sha.txt
+          cd ..
+          test "$(wc -l < baseline-sha.txt)" -eq 30
+          test "$(wc -l < candidate-sha.txt)" -eq 30
+          diff -u baseline-sha.txt candidate-sha.txt
+          echo "All 30 legacy states identical."
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: node --import tsx tests/yen-worker.browser.js
+  mature-diagnostic:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 7, 2026]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx tests/yen-world.sim.js ${{ matrix.seed }} 52 --mature
