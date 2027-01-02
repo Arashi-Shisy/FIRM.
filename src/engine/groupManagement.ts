@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { A, earnings } from "./accounting";
 import {
   equityRelationship,
@@ -106,6 +107,7 @@ export interface GroupInvestment {
  * Minority holdings only expose already-published stock reports.
  */
 export function groupSnapshot(g: Game) {
+  requirePlayableMoneyWorld(g);
   const home = g.companies.length,
     stocks = g.economy.exchange ?? [];
   const graph = ownershipGraph(stocks);

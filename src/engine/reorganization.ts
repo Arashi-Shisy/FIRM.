@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { seeking } from "./recruitment";
 import { ownershipGraph, votingRatio } from "./ownership";
 import { A, carrying, liabilities } from "./accounting";
@@ -44,6 +45,7 @@ const key = (company: number, kind: OrgKind, id: number) =>
 // Only the player's company or an intact wholly-owned chain is visible here.
 // Actual legal/economic operations must re-check these permissions when executed.
 export function reorganizationOptions(g: Game) {
+  requirePlayableMoneyWorld(g);
   const { home, companies } = groupSnapshot(g);
   return {
     home,
@@ -148,6 +150,7 @@ export function reorganizationOrganization(
   g: Game,
   company: number,
 ): OrgView | undefined {
+  requirePlayableMoneyWorld(g);
   if (!reorganizationOptions(g).sources.some((c) => c.id === company))
     return undefined;
   return buildOrganization(g, company);
@@ -316,6 +319,7 @@ function dependencies(
 /** Validate and project only. No dispatch, book posting, NPC re-employment,
  * ID allocation, or saved-state mutation. The executor will revalidate fresh IDs. */
 export function previewReorganization(g: Game, draft: ReorganizationDraft) {
+  requirePlayableMoneyWorld(g);
   return project(g, draft);
 }
 // The autonomous path can only project an absorption by the immediate owner.
@@ -324,6 +328,7 @@ export function npcAbsorption(
   draft: ReorganizationDraft,
   parent: number,
 ) {
+  requirePlayableMoneyWorld(g);
   const stocks = g.economy.exchange!;
   if (
     draft.kind !== "absorb" ||

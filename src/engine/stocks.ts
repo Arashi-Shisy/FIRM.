@@ -1,4 +1,5 @@
 import { auditYenEquity, settleYenEquityTransfer, type EquityLeg } from "./yenEquityTrade";
+import {planYenOwnershipTransfer,commitYenOwnershipTransfer} from "./yenGroupBasis";
 import { groupAuthority } from "./groupManagement";
 import { reweightSectorIndex } from "./sectorIndex";
 import type { PublicFinancial } from "./companyFinancials";
@@ -1017,20 +1018,6 @@ function yenOfferPlan(g:Game,c:Offer,buyer:number) {
     reason:qty<c.minimum?"売主の同意が最低取得数に届きません":amount>b.balance[A.Cash]?"買収資金が不足しています":"",
     ratio:percent(x,qty+(x.holders[buyer]?.qty??0))};
 }
-/** Changing an existing or creating a new related/control stake requires the
- * not-yet-connected native consolidated basis. Minor holdings remain allowed. */
-function guardYenGroupTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[]){
-  const x=g.economy.exchange![target],n=outstanding(x);
-  for(const [legs,sign] of [[buys,1],[sells,-1]] as const)
-    for(const l of legs)if(l.party.kind==="company"){
-      const id=l.party.id,q=x.holders[id]?.qty??0,next=addMoney(q,sign*l.quantity);
-      check(next>=0,"保有株数が不足しています");
-      check(!g.group?.basis?.[target]||g.group.basis[target].parent!==id,
-        "円建て連結取得原価の変更は未接続です");
-      check(BigInt(q)*5n<BigInt(n)&&BigInt(next)*5n<BigInt(n),
-        "円建て関連会社・支配持分の変更は未接続です");
-    }
-}
 /** Native revisions are actual noncash capital actions. They do not
  * reconstruct the intervening trades or issuance history. */
 function yenCapitalRevision(x:Stock,week:number){
@@ -1386,7 +1373,7 @@ function nativeStockOrder(state:Game,c:StockCommand):Game {
     const company=[{party:corp,quantity:qty}];
     buys=buy?company:legs;sells=buy?legs:company;
   }
-  guardYenGroupTransfer(state,target,buys,sells);
+  const ownership=planYenOwnershipTransfer(state,target,buys,sells);
   const old=state.economy,home=state.companies.length,e={...old,firms:old.firms.slice(),
     investors:old.investors.map(v=>({...v})),exchange:old.exchange!.slice()};
   const g={...state,economy:e};
@@ -1397,6 +1384,7 @@ function nativeStockOrder(state:Game,c:StockCommand):Game {
     const f=old.firms[i];e.firms[i]={...f,book:structuredClone(f.book),history:f.history.slice()};
   }
   const result=settleYenEquityTransfer(g,{issuer:target,price,buys,sells});
+  commitYenOwnershipTransfer(state,g,ownership);
   if(x.listed)printYenOrder(g,target,price,qty);
   if(c.type==="acquire"){
     const y=e.exchange[target],text=(g.companies[id]?.name??g.name)+"が"+(g.companies[target]?.name??g.name)+

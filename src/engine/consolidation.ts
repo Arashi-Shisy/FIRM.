@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { A, assets, liabilities, earnings, type Book } from "./accounting";
 import { ownershipGraph, subsidiaries, votingRatio } from "./ownership";
 import { ledger } from "./groupControl";
@@ -26,6 +27,7 @@ export interface GroupReport {
 const book = (g: Game, id: number) => g.economy.firms[id]?.book ?? g.book!;
 const netAssets = (b: Book) => assets(b.balance) - liabilities(b.balance);
 export function syncGroup(g: Game, legacy = false) {
+  requirePlayableMoneyWorld(g);
   const stocks = g.economy.exchange!,
     graph = ownershipGraph(stocks),
     home = g.companies.length;
@@ -119,6 +121,7 @@ function flow(d: number[]) {
 // Include operations up to the merger even though the closed company will
 // no longer participate in this week's standalone close.
 export function absorbPeriod(g: Game, id: number) {
+  requirePlayableMoneyWorld(g);
   const ls = ledger(g),
     entry = ls.basis[id],
     b = book(g, id);
@@ -168,6 +171,7 @@ export function standalone(
   };
 }
 export function closeGroup(g: Game, w: number) {
+  requirePlayableMoneyWorld(g);
   const ls = g.group;
   if (
     !ls ||
