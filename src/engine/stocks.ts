@@ -267,6 +267,10 @@ export function initializeStocks(g: Game, seed = false) {
 // Issuer-side valuation only. A private company has no observable stock
 // quote. Use its actual book and completed quarters for the offering reference.
 export function ipoReference(g: Game, id = owner(g)) {
+  if(g.moneyUnit==="JPY"){
+    const a=nativeOrderAuthority(g,id);
+    return privateYenReference(g,id,a.stocks[id],a.books[id]);
+  }
   requirePlayableMoneyWorld(g);
   legacyStock(g.economy.exchange?.[id]);
   const x = g.economy.exchange![id];
@@ -993,15 +997,18 @@ function guardYenGroupTransfer(g:Game,target:number,buys:readonly EquityLeg[],se
         "円建て関連会社・支配持分の変更は未接続です");
     }
 }
-function printYenOrder(g:Game,target:number,price:number,qty:number){
+function printYenOrder(g:Game,target:number,price:number,qty:number,ipo=false){
   const x=g.economy.exchange![target],terms=nativeTerms(x);
+  assertYenStockPrice(terms,price);
   check(x.listed&&Number.isSafeInteger(g.week)&&g.week>=1&&
-    Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=g.week,
+    (ipo?x.quoteWeek==null&&!x.bars.length&&!x.archive?.length:
+     Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=g.week),
     "円株式の約定週が不正です");
   const valid=(r:Candle)=>{
     check(Number.isSafeInteger(r.week)&&r.week>=1&&r.week<=g.week&&
       Number.isSafeInteger(r.volume)&&r.volume>=0,"円株式の価格履歴が不正です");
-    for(const p of [r.open,r.high,r.low,r.close])assertYenStockPrice(terms,p);
+    // Historical issuance/lot counts are not available for actual prior bars.
+    for(const p of [r.open,r.high,r.low,r.close])check(assertMoney(p)>0,"円株式の価格履歴が不正です");
     check(r.low<=Math.min(r.open,r.close)&&r.high>=Math.max(r.open,r.close),"円株式のOHLCが不正です");
   };
   check(x.bars.length<=104,"円株式の価格履歴が不正です");
@@ -1035,7 +1042,112 @@ function nativeDividendOrder(state:Game,qty?:number):Game {
   settleYenDividend(g,id,amount);
   return g;
 }
+/** Existing IPO eligibility, native yen money thresholds only. Closed actual
+ * weeks must be continuous; no opening/forecast sales fill missing weeks. */
+export function yenListingFor(g:Game,id=owner(g)){
+  const a=nativeOrderAuthority(g,id),b=a.books[id],f=g.economy.firms[id];
+  const founded=f?(f.foundedWeek??(f.founded-2026+1)*52):(g.playerFoundedWeek??1);
+  const age=Math.max(0,g.week-founded);
+  const weeks=closedStatements(b,1).filter(r=>r.first>=g.week-13&&r.last<g.week);
+  const complete=weeks.length===13&&weeks.every((r,i)=>r.moneyUnit==="JPY"&&r.complete===true&&
+    r.first===g.week-1-i&&r.last===r.first);
+  const sales=complete?sumMoney(weeks.map(r=>r.sales)):undefined;
+  const staff=f?g.economy.profiles.filter(p=>p.employer===id&&!p.retired).length:g.people.filter(p=>p.hired).length;
+  const netCash=f?addMoney(b.balance[A.Cash],b.balance[A.Loan]):subtractMoney(g.cash,g.debt);
+  return {age,staff,sales,netCash,eligible:Number.isSafeInteger(age)&&age>=13&&staff>=5&&sales!=null&&sales>=3000000&&netCash>=1000000};
+}
+function guardYenOutstandingChange(g:Game,id:number,next:number){
+  const x=g.economy.exchange![id],n=outstanding(x);
+  check(Number.isSafeInteger(next)&&next>0,"円株式の流通数が不正です");
+  if(next===n)return;
+  check(!g.group?.basis?.[id],"円建て連結取得原価の変更は未接続です");
+  for(const h of Object.values(x.holders))if(h.qty){
+    check(BigInt(h.qty)*5n<BigInt(n)&&BigInt(h.qty)*5n<BigInt(next),
+      "円建て関連会社・支配持分の変更は未接続です");
+  }
+}
+function checkYenTreasury(x:Stock,b:Book){
+  const cost=b.balance[A.Treasury];check(assertMoney(cost)>=0&&(x.treasury===0?cost===0:cost>0),
+    "自己株式の保有数と元帳簿価が不一致です");
+}
+/** Preserve investor preference/capacity model; actual cash transfers
+ * use exact checked integer amounts, not the behavioral ratio estimates. */
+function yenIssueCapacity(g:Game,x:Stock,price:number,reference:number){
+  const terms=nativeTerms(x);
+  return x.funds.map((held,i)=>{
+    const v=g.economy.investors[i],p=v.profile,limit=Math.floor(v.budget/price);
+    if(!p)return limit;
+    check([p.risk,p.reserve,p.maxPosition].every(n=>Number.isFinite(n)&&n>=0&&n<=1),
+      "円建て投資家の選好が不正です");
+    if(price>reference*(0.96+0.24*p.risk))return 0;
+    const heldValue=yenStockAmount(terms,reference,held),value=addMoney(v.budget,heldValue);
+    return Math.max(0,Math.min(limit,Math.floor(Math.min(
+      v.budget-value*p.reserve,value*p.maxPosition-heldValue)/price)));
+  });
+}
+function nativeIssueOrder(state:Game,c:{type:"ipo"|"issue";qty?:number;price?:number;guidance?:FinancialResult}):Game{
+  const id=owner(state),a=nativeOrderAuthority(state,id),old=state.economy,home=state.companies.length,
+    x=a.stocks[id],b=a.books[id],ipo=c.type==="ipo",qty=c.qty??(ipo?9:10);
+  checkYenTreasury(x,b);
+  check(ipo?!x.listed&&yenListingFor(state,id).eligible:x.listed,"上場条件を確認してください");
+  if(ipo)check(x.quoteWeek==null&&!x.bars.length&&!x.archive?.length&&x.report==null&&
+    !x.outlook?.actuals.length&&!x.outlook?.guidance.length&&!x.outlook?.consensus.length&&
+    !x.outlook?.surprises.length&&!x.outlook?.reviews.length&&!x.publicFinancials?.length&&!x.publicSegments?.length,
+    "IPO前の公表情報が不正です");
+  else check(Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=state.week,"円株式の約定週が不正です");
+  const n=outstanding(x);
+  check(Number.isSafeInteger(qty)&&qty>0&&qty<=n&&qty<=1000000&&addMoney(x.issued,qty)<=1000000,
+    "発行数は流通株数以下・発行後100万取引単位以内です");
+  const terms={issued:addMoney(x.issued,qty),lot:x.lot??1};
+  const reference=ipo?privateYenReference(state,id,x,b):x.price,price=c.price??reference;
+  assertYenStockPrice(terms,price);
+  check(BigInt(price)*10n>=BigInt(reference)*7n&&BigInt(price)*10n<=BigInt(reference)*12n,
+    "発行価格は基準の70〜120%です");
+  guardYenOutstandingChange(state,id,addMoney(n,qty));
+  const counts=allocateStockCapacity(yenIssueCapacity(state,x,price,reference),qty);
+  check(counts,"投資家の買付余力が不足しています");
+  const amount=yenStockAmount(terms,price,qty);
+  const e={...old,firms:old.firms.slice(),investors:old.investors.map(v=>({...v})),exchange:old.exchange!.slice()},
+    g={...state,economy:e},y=e.exchange[id]=structuredClone(x);
+  let issuer:Book;
+  if(id===home)issuer=g.book=structuredClone(b);else{
+    const f=old.firms[id];
+    check(f.business,"円株式の実事業法人が不正です");
+    issuer=structuredClone(b);
+    e.firms[id]={...f,book:issuer,business:{...f.business},history:f.history.slice()};
+  }
+  for(const [i,count] of counts.entries())if(count){
+    const cost=yenStockAmount(terms,price,count);
+    e.investors[i].budget=subtractMoney(e.investors[i].budget,cost);
+    check(e.investors[i].budget>=0,"投資家の買付余力が不足しています");
+    y.funds[i]=addMoney(y.funds[i],count);
+  }
+  post(issuer,A.Cash,A.Capital,amount);
+  y.issued=terms.issued;y.listed=true;
+  y.adjustment=addMoney(ipo?0:y.adjustment??0,amount);
+  if(id===home){
+    g.cash=issuer.balance[A.Cash];
+    e.investors.forEach((v,i)=>v.shares=y.funds[i]);
+  }else e.firms[id].assets=assets(issuer.balance,"JPY");
+  if(ipo){
+    if(id===home){e.listed=g.week;e.proceeds=amount;}
+    else{e.firms[id].business!.listed=g.week;e.firms[id].business!.proceeds=amount;}
+    // Native publication excludes this period's IPO proceeds from the actual
+    // closed financial statements and does not use the old annualized report.
+    const last=issuer.quarters.findLast(r=>r[A.Count]>0&&r[A.Count+1]<g.week);
+    if(last)publishQuarter(g,id,last,g.week,true);
+    if(c.guidance)publishGuidance(g,id,c.guidance,"JPY");
+  }
+  printYenOrder(g,id,price,qty,ipo);
+  milestone(y,g.week,(ipo?"IPO ":"公募増資 ")+shares(y,qty)+"株 × "+sharePrice(y,price));
+  const spent=counts.map((count,i)=>subtractMoney(old.investors[i].budget,e.investors[i].budget));
+  check(sumMoney(spent)===amount&&subtractMoney(issuer.balance[A.Cash],b.balance[A.Cash])===amount,
+    "円新株発行の現金総額が不一致です");
+  checkYenTreasury(y,issuer);auditYenEquity(g);
+  return g;
+}
 function nativeStockOrder(state:Game,c:StockCommand):Game {
+  if(c.type==="ipo"||c.type==="issue")return nativeIssueOrder(state,{...c,type:c.type});
   if(c.type==="dividend")return nativeDividendOrder(state,c.qty);
   check(c.type==="buy"||c.type==="sell"||c.type==="acquire","円株式の資本政策は未接続です");
   const id=owner(state),a=nativeOrderAuthority(state,id),target=c.target,x=a.stocks[target];

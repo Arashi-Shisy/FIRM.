@@ -73,7 +73,7 @@ test("価格は純粋・不完全JPY世界または混在銘柄の注文/未接�
   unchanged(g,()=>distribute(g,0,1),/不正/);
   unchanged(g,()=>tradeRoom(g,x,true,1),/未接続/);
   unchanged(g,()=>offerQuote(g,{target:0,qty:1,price:300,minimum:1}),/不正/);
-  unchanged(g,()=>ipoReference(g,0),/未接続/);
+  unchanged(g,()=>ipoReference(g,0),/不正/);
   unchanged(g,()=>recordStockIndex(g,1),/未接続/);
   unchanged(g,()=>recordSectorIndex(g,1),/未接続/);
   unchanged(g,()=>indexCapital(g),/未接続/);
