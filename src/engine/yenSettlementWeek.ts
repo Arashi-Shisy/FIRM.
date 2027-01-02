@@ -38,6 +38,7 @@ import { facilityAccess, facilityAllocation, lineSkill } from "./facilities";
 import { settleYenStoresOnDraft } from "./exchange";
 import { materials } from "./catalog";
 import { renewPolicyContracts } from "./yenRenewal";
+import { expandPolicyRetail } from "./yenPolicyRetail";
 import { releaseYenAssignments } from "./yenSettlementExit";
 import { execute } from "./operations";
 import type { Unit } from "./types";
@@ -185,6 +186,7 @@ export function advanceYenSettlementWeek(source: Game) {
       c.state.cash = b.balance[A.Cash];
     }
   }
+  expandPolicyRetail(g, all, scope);
   payYenPayrollsOnDraft(all);
   const operations = weeklyOperations(g, all);
   const active = new Set<number>();
