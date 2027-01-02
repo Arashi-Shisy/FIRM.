@@ -1,3 +1,5 @@
+import { allocateCompleteIntervals } from "./retailIntervals";
+
 /**
  * Independent retail productivity assumptions, not production coefficients.
  * One selling point represents the work to sell one typical phone. Low-touch
@@ -169,7 +171,11 @@ export function allocateRetail(points: number, lines: readonly RetailLine[]) {
   let left = Number.isFinite(points)
     ? Math.max(0, Math.floor(points * retailTicksPerPoint))
     : 0;
+  if (!Number.isSafeInteger(left))
+    throw Error("小売配分の能力が安全整数を超えています");
   const categoryWork = new Map<string, number>();
+  if (left >= 96 * Math.max(8, entries.length))
+    left = allocateCompleteIntervals(entries, left, categoryWork);
   while (left > 0) {
     let winner: (typeof entries)[number] | undefined;
     for (const row of entries) {

@@ -129,13 +129,15 @@ export function planExpansion(x: ExpansionInput): ExpansionPlan | undefined {
   // capacity. When staffing is expanded, usable spare equipment can help.
   const free = e && hire ? Math.max(0, e.free) : 0;
   if (e && !maxPackages && !free) return;
-  const max = Math.min(
-    999,
-    Math.ceil(x.requested),
-    hire ? maxHires * x.staffCapacity : Infinity,
-    e ? free + maxPackages * e.capacity : Infinity,
+  const max = Math.floor(
+    Math.min(
+      Math.ceil(x.requested),
+      hire ? maxHires * x.staffCapacity : Infinity,
+      e ? free + maxPackages * e.capacity : Infinity,
+    ),
   );
-  for (let quantity = Math.floor(max); quantity > 0; quantity--) {
+  if (!Number.isSafeInteger(max) || max < 1 || x.unitMargin <= 0) return;
+  function estimate(quantity: number) {
     const hires = hire ? Math.ceil(quantity / x.staffCapacity) : 0;
     const packages = e
       ? Math.ceil(Math.max(0, quantity - free) / e.capacity)
@@ -146,8 +148,36 @@ export function planExpansion(x: ExpansionInput): ExpansionPlan | undefined {
       (e ? packages * e.cost : 0) +
       fixed * x.reserve +
       x.unitCost * quantity * 2;
-    if (x.unitMargin * quantity > fixed && investment <= x.spare)
-      return { quantity, hires, packages, fixed, investment };
+    return { quantity, hires, packages, fixed, investment };
+  }
+  let best = estimate(max);
+  // Only the budget predicate is monotone. Profit may fall at either
+  // staffing or equipment boundaries, so never binary-search the margin.
+  if (best.investment > x.spare) {
+    let low = 0,
+      high = max;
+    while (high - low > 1) {
+      const mid = low + Math.floor((high - low) / 2);
+      const candidate = estimate(mid);
+      if (candidate.investment <= x.spare) {
+        low = mid;
+        best = candidate;
+      } else high = mid;
+    }
+    if (!low) return;
+  }
+  while (best.quantity > 0) {
+    if (x.unitMargin * best.quantity > best.fixed && best.investment <= x.spare)
+      return best;
+    const staffStep = best.hires ? (best.hires - 1) * x.staffCapacity : 0;
+    const plantStep =
+      e && best.packages ? free + (best.packages - 1) * e.capacity : 0;
+    const next = Math.min(
+      best.quantity - 1,
+      Math.floor(Math.max(staffStep, plantStep)),
+    );
+    if (next <= 0) return;
+    best = estimate(next);
   }
 }
 

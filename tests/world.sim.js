@@ -180,10 +180,15 @@ try {
       };
       const first = new Map();
       let fills = 0;
+      let advanceMs = 0, worstMs = 0;
       const started = performance.now();
       for (let i = 0; i < weeks; i++) {
         Object.assign(context, { phase: "weekly audit", week: g.week });
+        const tick = performance.now();
         advance(g);
+        const elapsed = performance.now() - tick;
+        advanceMs += elapsed;
+        worstMs = Math.max(worstMs, elapsed);
         fills += g.economy.auction.fills;
         audit(g, context);
         for (const f of g.economy.firms.slice(companies))
@@ -299,6 +304,11 @@ try {
         final: markets(g),
         generated,
         average,
+        advanceAverageMs: Math.round(advanceMs / weeks),
+        advanceWorstMs: Math.round(worstMs),
+        maxStaff: Math.max(...indexFor(g).staff.map(s => s.count)),
+        maxAnnualSales: Math.max(...firms.map(f => f.book.failed == null
+          ? f.history.slice(-52).reduce((sum, h) => sum + h.sales, 0) : 0)),
         founded: firms.length - companies,
         cohort: cohort(g, companies, first),
         closed: firms.filter((f) => f.book.closed).length,
@@ -336,10 +346,15 @@ try {
         if (result.final.active < 75)
           thinMarkets.push({ seed, active: result.final.active });
       }
-      if (companies === 500 && (seed === 42 || options.mode !== "full")) {
+      if (companies === 500) {
         context.phase = "save roundtrip";
+        const encoding = performance.now();
         const saved = await encode(g);
+        result.encodeMs = Math.round(performance.now() - encoding);
+        result.gzipBytes = Buffer.from(saved.gzip,"base64").length;
+        const decoding = performance.now();
         const loaded = await decode({ state: saved, revision: 1 });
+        result.decodeMs = Math.round(performance.now() - decoding);
         advance(g);
         advance(loaded);
         assert.equal(loaded.seed, g.seed);
