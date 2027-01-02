@@ -24,6 +24,19 @@ export function addMoney(a: number, b: number): number {
   return assertMoney(assertMoney(a) + assertMoney(b));
 }
 
+// Exact signed sum. Use BigInt only for an unsafe intermediate; the returned
+// total still must be a representable integer, and no BigInt is persisted.
+export function sumMoney(values: readonly number[]): number {
+  let total = 0;
+  for (const v of values) {
+    const next = total + assertMoney(v);
+    if (!Number.isSafeInteger(next))
+      return assertMoney(Number(values.reduce((n, value) => n + BigInt(assertMoney(value)), 0n)));
+    total = next;
+  }
+  return assertMoney(total);
+}
+
 export function subtractMoney(a: number, b: number): number {
   return assertMoney(assertMoney(a) - assertMoney(b));
 }
