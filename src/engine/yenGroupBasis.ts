@@ -1,7 +1,7 @@
 import type {Game} from "./types";
 import type {GroupState} from "./groupControl";
 import type {Stock} from "./stocks";
-import {A,assets,liabilities} from "./accounting";
+import {A,assets,liabilities,closedStatements} from "./accounting";
 import {addMoney,subtractMoney,mulDivMoney,assertMoney,sumMoney} from "./money";
 import {ownershipGraph,subsidiaries,votingRatio} from "./ownership";
 import {groupAuthority} from "./groupManagement";
@@ -57,9 +57,24 @@ export function auditYenGroupBasis(g:Game){
       Array.isArray(b.opening)&&b.opening.length===A.Count&&sumMoney(b.opening)===0,
       "円連結取得原価・実持分・取得時簿価が不一致です");
   }
+  if(group?.exits?.length){
+    check(group.exits.length===1,"円支配離脱の複数社処理は未接続です");
+    const r=group.exits[0],x=a.stocks[r.id],h=x?.holders[r.parent];
+    check(Number.isSafeInteger(r.id)&&r.id!==home&&!scope.has(r.id)&&r.week===g.week&&
+      (r.parent===home||scope.has(r.parent))&&x?.listed&&h&&positiveUnits(r.priorQty,r.outstanding)&&
+      majority(r.priorQty,r.outstanding)&&positiveUnits(r.soldQty,r.priorQty)&&
+      !majority(r.priorQty-r.soldQty,r.outstanding)&&x.issued-x.treasury===r.outstanding&&
+      h.qty===r.priorQty-r.soldQty&&h.cost===subtractMoney(r.cost,r.soldBasis)&&
+      [r.cash,r.cost,r.soldBasis,r.amount].every(n=>Number.isSafeInteger(n)&&n>=0)&&
+      r.soldBasis<=r.cost&&r.amount>0&&r.soldBasis===mulDivMoney(r.cost,r.soldQty,r.priorQty,"round")&&
+      r.gain===subtractMoney(r.amount,r.soldBasis)&&h.realized===addMoney(r.priorRealized,r.gain)&&
+      r.adjustment===sumMoney([r.cost,-r.goodwill,-mulDivMoney(r.net,r.priorQty,r.outstanding,"round")])&&
+      group.exitCash===r.cash&&group.exitGain===r.adjustment,
+      "円支配離脱の実記録と持分・簿価・現金が不一致です");
+  }else check(!(group?.exitCash??0),"円支配離脱の実記録が不明です");
   return {a,graph,scope};
 }
-interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[];retained?:"buy"|"sell";quantity?:number}
+interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[];retained?:"buy"|"sell";quantity?:number;exited?:boolean}
 export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[]):OwnershipPlan{
   const {a,graph,scope}=auditYenGroupBasis(g),home=g.companies.length,x=a.stocks[target];
   check(Number.isSafeInteger(target)&&target>=0&&target<=home&&x,"円株式の所有対象が不正です");
@@ -78,7 +93,29 @@ export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly Equi
   const nextGraph=ownershipGraph(stocks),after=new Set(subsidiaries(nextGraph,home)),
     added=[...after].filter(id=>!scope.has(id)),removed=[...scope].filter(id=>!after.has(id)),
     priorParent=graph.parent.get(target),parent=nextGraph.parent.get(target);
-  check(!removed.length,"円建て支配離脱は未接続です");
+  if(g.group?.exits?.length)
+    check(target!==g.group.exits[0].id&&!added.length&&!removed.length&&!(scope.has(target)&&parties.size),
+      "円建て支配離脱と同週の追加支配変動は未接続です");
+  if(removed.length){
+    const group=g.group!,actor=g.controlledId??home,b=a.books[target],f=g.economy.firms[target],basis=group.basis[target];
+    check(removed.length===1&&removed[0]===target&&added.length===0&&priorParent===actor&&
+      parent==null&&x.listed&&subsidiaries(graph,target).length===0&&
+      sells.length===1&&sells[0].party.kind==="company"&&sells[0].party.id===actor&&
+      buys.every(l=>l.party.kind==="fund")&&basis&&basis.week<g.week&&group.rows.at(-1)?.week===g.week-1&&
+      group.rows.at(-1)?.moneyUnit==="JPY"&&group.previousMargin===group.rows.at(-1)!.deferred&&Object.values(group.basis).every(v=>v.week<g.week)&&b.failed==null&&!b.closed&&!b.delta.some(Boolean)&&f?.business?.inventory&&
+      !Object.values(f.business.inventory).some(p=>(p.deferred??0)!==0)&&
+      !group.loans.some(l=>l.amount&&(l.from===target||l.to===target))&&
+      !group.moves.some(m=>m.from===target||m.to===target)&&
+      [group.sales,group.credit,group.income,group.capital??0,group.minorityCash??0,group.exitGain??0,group.exitCash??0].every(v=>v===0)&&
+      !group.noncash&&!group.absorbedPL&&!group.exits?.length,
+      "円建て支配離脱は実前回決算後の単体上場外部売却のみです（当週取引・内部残高なし）");
+    check(sumMoney([home,...scope].map(i=>subtractMoney(a.books[i].balance[A.Cash],a.books[i].delta[A.Cash])))===group.rows.at(-1)!.cash,
+      "円支配離脱の前回連結現金が不一致です");
+    const last=closedStatements(b,1)[0];
+    check(last?.complete&&last.first===g.week-1&&last.last===g.week-1&&last.end.every((v,i)=>v===b.balance[i]),
+      "円支配離脱の実前回閉鎖残高が不明です");
+    return {target,acquired:false,parent:actor,scope:[...after],exited:true,quantity:sells[0].quantity};
+  }
   if(!added.length){
     if(scope.has(target)&&parties.size){
       const actor=g.controlledId??home;
@@ -116,6 +153,28 @@ export function commitYenOwnershipTransfer(source:Game,draft:Game,plan:Ownership
   const home=draft.companies.length,graph=ownershipGraph(draft.economy.exchange!),scope=subsidiaries(graph,home);
   check(scope.length===plan.scope.length&&scope.every(id=>plan.scope.includes(id)),
     "円株式の所有計画と実所有関係が不一致です");
+  if(plan.exited){
+    const id=plan.target,parent=plan.parent!,old=source.group!.basis[id],
+      x=source.economy.exchange![id],prior=x.holders[parent],after=draft.economy.exchange![id].holders[parent],
+      {book:b,net}=netBook(source,id),cash=b.balance[A.Cash],
+      gain=subtractMoney(after.realized,prior.realized),
+      adjustment=sumMoney([old.cost,-old.goodwill,-mulDivMoney(net,prior.qty,x.issued-x.treasury,"round")]);
+    check(result.quantity===plan.quantity&&prior.qty-after.qty===result.quantity&&
+      subtractMoney(prior.cost,after.cost)===result.transferredBasis&&gain===subtractMoney(result.amount,result.transferredBasis)&&
+      subtractMoney(netBook(draft,parent).book.balance[A.Cash],netBook(source,parent).book.balance[A.Cash])===result.amount&&
+      graph.parent.get(id)==null,"円支配離脱の実売却・現金・原価が不一致です");
+    const group=structuredClone(source.group!);delete group.basis[id];
+    group.exitCash=cash;group.exitGain=adjustment;
+    group.exits=[{id,parent,week:draft.week,cash,net,cost:old.cost,goodwill:old.goodwill,
+      priorQty:prior.qty,outstanding:x.issued-x.treasury,soldQty:result.quantity,soldBasis:result.transferredBasis,
+      amount:result.amount,priorRealized:prior.realized,gain,adjustment}];
+    if(group.focus===id)delete group.focus;
+    draft.group=group;
+    const f=draft.economy.firms[id],business=f.business!;
+    draft.economy.firms[id]={...f,business:{...business,direct:undefined,reserve:undefined,
+      groups:business.groups.map(u=>({...u,proposal:undefined,delegation:undefined}))}};
+    auditYenGroupBasis(draft);return;
+  }
   if(plan.retained){
     const id=plan.target,parent=plan.parent!,old=source.group!.basis[id],
       x=draft.economy.exchange![id],h=x.holders[parent],

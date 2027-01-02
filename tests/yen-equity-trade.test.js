@@ -1079,3 +1079,50 @@ test("円連結初観測は実週だけ保存・欠測/旧単位履歴拒否、�
   // Reverse relative to latest report, but not before the real acquisition week.
   q.week=5;unchanged(q,()=>closeGroup(q,5),/逆順/);
 });
+
+function exitFixture(zero=false){
+  const g=acquisitionFixture(),x=g.economy.exchange[1],b=g.economy.firms[1].book;
+  x.listed=true;x.quoteWeek=1;post(g.book,A.Cash,A.Capital,3000);g.cash+=3000;
+  if(zero){
+    post(b,A.Inventory,A.Cash,b.balance[A.Cash]);
+    g.economy.firms[1].business.inventory={p:{qty:1,book:b.balance[A.Inventory]}};
+  }
+  const q=stockOrder(g,{type:"acquire",target:1,price:400,qty:10,minimum:10});
+  if(!zero)post(q.economy.firms[1].book,A.Cash,A.Sales,100);
+  closeGroupFixture(q,1);closeGroup(q,1);q.week=2;
+  q.economy.firms[1].business.direct=true;q.economy.firms[1].business.reserve=1;
+  q.economy.firms[1].business.groups=[{proposal:{id:1},delegation:{id:1}}];q.group.focus=1;
+  return q;
+}
+test("円上場単体子会社の支配離脱：実外部売却、残持分原価と売却実損益、exitCF/連結損益を同時確定",()=>{
+  const g=exitFixture(),prior=JSON.stringify(g),cash=totalCash(g),old=g.group.rows[0],target=g.economy.firms[1].book;
+  const q=stockOrder(g,{type:"sell",target:1,qty:6}),x=q.economy.exchange[1],h=x.holders[2],r=q.group.exits[0];
+  assert.equal(JSON.stringify(g),prior);assert.equal(totalCash(q),cash);assert.equal(h.qty,4);assert.equal(h.cost,1600);
+  assert.equal(x.price,336);assert.equal(r.cash,1079);assert.equal(r.net,1080);
+  assert.equal(r.soldBasis,2400);assert.equal(r.amount,2016);assert.equal(r.gain,-384);assert.equal(r.adjustment,-80);
+  assert.equal(q.group.exitCash,1079);assert.equal(q.group.exitGain,-80);assert.deepEqual(q.group.basis,{});
+  assert.equal(q.group.focus,undefined);assert.equal(q.economy.firms[1].business.direct,undefined);
+  assert.equal(q.economy.firms[1].business.reserve,undefined);assert.deepEqual(q.economy.firms[1].business.groups,[{proposal:undefined,delegation:undefined}]);
+  assert.equal(access(q,1).maySupervise,false);assert.deepEqual(q.economy.firms[1].book,target);auditYenGroupBasis(q);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  const report=q.group.rows.at(-1);assert.equal(report.net,-464);assert.equal(report.operatingCF,0);
+  assert.equal(report.investingCF,937);assert.equal(report.financingCF,0);assert.equal(report.cash,old.cash+937);
+  assert.equal(report.goodwill,0);assert.equal(report.minority,0);assert.deepEqual(report.exits,[r]);
+  assert.equal(q.group.exitCash,0);assert.equal(q.group.exitGain,0);assert.equal(q.group.exits,undefined);
+  q.week=3;closeBook(q.book,3);q.cash=q.book.balance[A.Cash];closeGroup(q,3);
+  assert.deepEqual(q.group.rows.map(row=>row.week),[1,2,3]);assert.equal(q.group.rows[2].cash,report.cash);
+  assert.equal(q.group.rows[2].exits,undefined);
+});
+test("円0現金退去でも実退出記録・連結CF、未決内部金融/当週活動/前回現金/連続再取得の原子拒否",()=>{
+  const g=exitFixture(true),old=g.group.rows[0],sell=g=>stockOrder(g,{type:"sell",target:1,qty:6});
+  const pending=structuredClone(g);post(pending.economy.firms[1].book,A.Cash,A.Sales,1);
+  unchanged(pending,()=>sell(pending),/支配離脱/);
+  const bad=structuredClone(g);bad.group.rows[0].cash++;
+  unchanged(bad,()=>sell(bad),/前回連結現金/);
+  const loan=groupAction(g,{type:"groupAction",action:"loan",id:1,amount:1});
+  unchanged(loan,()=>sell(loan),/支配離脱/);
+  const q=sell(g),r=q.group.exits[0];assert.equal(r.cash,0);assert.equal(q.group.exitCash,0);
+  unchanged(q,()=>stockOrder(q,{type:"acquire",target:1,price:500,qty:2,minimum:2}),/支配離脱/);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  assert.deepEqual(q.group.rows.at(-1).exits,[r]);assert.equal(q.group.rows.at(-1).cash,old.cash+r.amount);
+});

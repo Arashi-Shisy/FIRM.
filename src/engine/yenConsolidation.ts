@@ -39,8 +39,8 @@ function actualWeek(b:Book,w:number){
 export function yenGroupReport(g:Game,w:number):GroupReport{
   check(Number.isSafeInteger(w)&&w>=1&&w===g.week,"円連結の実決算週が不正です");
   const {a,graph,scope}=auditYenGroupBasis(g),home=g.companies.length,ls=g.group;
-  check(ls?.moneyUnit==="JPY"&&scope.size>0,"円連結の実グループがありません");
-  check(!ls.absorbedPL&&!ls.noncash&&!(ls.mergedGoodwill??0)&&!(ls.exitCash??0),
+  check(ls?.moneyUnit==="JPY"&&(scope.size>0||ls.rows.length>0),"円連結の実グループがありません");
+  check(!ls.absorbedPL&&!ls.noncash&&!(ls.mergedGoodwill??0)&&(!(ls.exitCash??0)||ls.exits?.length===1),
     "円連結の支配離脱・再編の非現金調整は未接続です");
   const ids=[home,...subsidiaries(graph,home)],members=new Set(ids);
   const stakes=new Map<number,Ratio>([[home,{numerator:1n,denominator:1n}]]);
@@ -100,17 +100,17 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
   const assetsTotal=sumMoney([...sums.assets,goodwill,-sumMoney(sums.internalInvestment),-loans,-credit,-deferred]),
     liabilitiesTotal=sumMoney([...sums.liabilities,-loans,-credit]),cash=sumMoney(sums.cash);
   const report:GroupReport={
-    moneyUnit:"JPY",week:w,sales:subtractMoney(sales,internalSales),
+    moneyUnit:"JPY",...(ls.exits?.length?{exits:structuredClone(ls.exits)}:{}),week:w,sales:subtractMoney(sales,internalSales),
     net:sumMoney([...sums.net,-income,-margin,exitGain]),
     operating:sumMoney([...sums.operating,-margin]),
     minorityProfit:sumMoney(sums.minorityProfit),cash,assets:assetsTotal,liabilities:liabilitiesTotal,
     equity:sumMoney([assetsTotal,-liabilitiesTotal,-minorityValue]),minority:minorityValue,goodwill,
     operatingCF:sumMoney(sums.operatingCF),
-    investingCF:sumMoney([...sums.investingCF,...sums.acquiredCash,-income,capital,-minorityCash]),
+    investingCF:sumMoney([...sums.investingCF,...sums.acquiredCash,-income,capital,-minorityCash,-(ls.exitCash??0)]),
     financingCF:sumMoney([...sums.financingCF,income,-capital,minorityCash]),
     internalSales,deferred,loans,credit,income
   };
-  check(sumMoney([...sums.openingCash,report.operatingCF,report.investingCF,report.financingCF])===cash&&
+  check(sumMoney([...sums.openingCash,ls.exitCash??0,report.operatingCF,report.investingCF,report.financingCF])===cash&&
     sumMoney([report.liabilities,report.equity,report.minority])===report.assets,
     "円連結の現金・貸借が不一致です");
   return report;
@@ -121,7 +121,7 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
 export function closeYenGroup(g:Game,w:number){
   check(Number.isSafeInteger(w)&&w>=1&&w===g.week,"円連結の実決算週が不正です");
   const {scope}=auditYenGroupBasis(g),ls=g.group;
-  if(!scope.size){
+  if(!scope.size&&!ls?.rows.length){
     check(!ls||(!ls.rows.length&&!ls.noncash&&!ls.absorbedPL&&
       [ls.sales,ls.credit,ls.income,ls.previousMargin,ls.capital??0,ls.minorityCash??0,ls.exitCash??0,
         ls.exitGain??0,ls.mergedGoodwill??0].every(v=>v===0)),
@@ -150,5 +150,5 @@ export function closeYenGroup(g:Game,w:number){
   // All validation precedes the one assignment. Preserve existing history
   // without a new retention limit; capacity will be measured before rollup.
   g.group={...ls,rows:[...ls.rows,r],previousMargin:r.deferred,
-    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0};
+    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0,exits:undefined};
 }

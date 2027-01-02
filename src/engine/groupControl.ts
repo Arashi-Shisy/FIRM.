@@ -54,6 +54,9 @@ export interface GroupState {
   mergedGoodwill?: number;
   minorityCash?: number;
   exitCash?: number;
+  /** Actual native loss of direct control, pending this week’s close. */
+  exits?: {id:number;parent:number;week:number;cash:number;net:number;cost:number;goodwill:number;
+    priorQty:number;outstanding:number;soldQty:number;soldBasis:number;amount:number;priorRealized:number;gain:number;adjustment:number}[];
   exitGain?: number;
   noncash?: { operating: number; investing: number; financing: number };
   capital?: number;

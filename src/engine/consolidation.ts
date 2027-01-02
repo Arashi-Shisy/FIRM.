@@ -6,6 +6,7 @@ import { ledger } from "./groupControl";
 import type { Game } from "./types";
 export interface GroupReport {
   moneyUnit?: "JPY";
+  exits?: import("./groupControl").GroupState["exits"];
   week: number;
   sales: number;
   net: number;
