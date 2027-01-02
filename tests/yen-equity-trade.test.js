@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { A, openBook, post, closeBook } from "../src/engine/accounting.ts";
+import { A, openBook, post, closeBook, equity } from "../src/engine/accounting.ts";
 import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor } from "../src/engine/stocks.ts";
 import { MAX_MONEY } from "../src/engine/money.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
@@ -131,7 +131,7 @@ test("公開買付の同意・最低数量・未接続関連持分/既存basis/�
   g.controlledId=1;
   unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/直接経営/);
   delete g.controlledId;
-  unchanged(g,()=>stockOrder(g,{type:"buyback",qty:1}),/未接続/);
+  unchanged(g,()=>stockOrder(g,{type:"split",qty:2}),/未接続/);
 });
 test("約定週不正・OHLC量overflowは先行決済も巻戻り、旧quoteと全財布を保持",()=>{
   const g=fixture(),x=g.economy.exchange[0],op={type:"buy",target:0,qty:1};
@@ -319,4 +319,75 @@ test("IPO実観測を満たさない・価格帯/投資家余力・関連比率/
   delete x.holders[0];x.founder+=2;post(listed.economy.firms[0].book,A.Cash,A.Securities,1);
   post(listed.book,A.Treasury,A.Cash,1);listed.cash--;
   unchanged(listed,()=>stockOrder(listed,{type:"issue",qty:1}),/自己株式/);
+});
+
+test("円自社株買いは投資家の実財布入金、Cash/Treasury、流通・約定・adjustmentだけを同時確定",()=>{
+  const g=fixture(),before=JSON.stringify(g),cash=totalCash(g),capital=g.book.balance[A.Capital];
+  const next=stockOrder(g,{type:"buyback",qty:2});
+  const x=next.economy.exchange[2];
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(next),cash);auditYenEquity(next);
+  assert.equal(x.issued,10);assert.equal(x.treasury,2);assert.equal(x.issued-x.treasury,8);
+  assert.deepEqual(x.funds,[1,0]);assert.deepEqual(next.economy.investors.map(v=>v.shares),[1,0]);
+  assert.deepEqual(next.economy.investors.map(v=>v.budget),[2303,2303]);
+  assert.equal(next.cash,1094);assert.equal(next.book.balance[A.Treasury],606);
+  assert.equal(next.book.balance[A.Capital],capital);assert.equal(x.adjustment,-606);
+  assert.equal(x.price,303);assert.equal(x.quoteWeek,1);
+  assert.deepEqual(x.bars,[{week:1,open:303,high:303,low:303,close:303,volume:2}]);
+  assert.equal(equity(next.book.balance,"JPY"),equity(g.book.balance,"JPY")-606);
+});
+test("異単価買戻しの自己株取得原価を比例消却し、端数を最終残差0へ、資金/実OHLC/議決権不変",()=>{
+  const g=fixture(),one=stockOrder(g,{type:"buyback",qty:2}),two=stockOrder(one,{type:"buyback",qty:1});
+  const orig=two.economy.exchange[2],cost=two.book.balance[A.Treasury],cash=totalCash(two);
+  assert.equal(cost,913);assert.equal(orig.price,307);assert.equal(orig.treasury,3);
+  two.week=2;
+  let cur=two,parts=[];
+  for(let i=0;i<3;i++){
+    const before=JSON.stringify(cur),b=cur.book.balance[A.Treasury],r=cur.book.balance[A.Retained],
+      eq=equity(cur.book.balance,"JPY");
+    const next=stockOrder(cur,{type:"cancel",qty:1}),x=next.economy.exchange[2],spent=b-next.book.balance[A.Treasury];
+    assert.equal(JSON.stringify(cur),before);parts.push(spent);
+    assert.equal(next.book.balance[A.Retained]-r,spent);
+    assert.equal(equity(next.book.balance,"JPY"),eq);
+    assert.equal(totalCash(next),cash);assert.equal(x.issued-x.treasury,7);
+    assert.deepEqual(x.bars,orig.bars);assert.equal(x.price,orig.price);assert.equal(x.quoteWeek,2);
+    assert.equal(x.adjustment,orig.adjustment);
+    auditYenEquity(next);cur=next;
+  }
+  assert.deepEqual(parts,[304,305,304]);assert.equal(cur.book.balance[A.Treasury],0);
+  assert.equal(cur.economy.exchange[2].issued,7);assert.equal(cur.economy.exchange[2].treasury,0);
+  unchanged(cur,()=>stockOrder(cur,{type:"cancel",qty:1}),/自己株式/);
+});
+test("100%直営子会社の自己株消却は既存basisと親議決権/取得価・本社財布を変更しない",()=>{
+  const g=internalDividend(),x=g.economy.exchange[1],b=g.economy.firms[1].book;
+  x.issued=12;x.treasury=2;post(b,A.Treasury,A.Cash,601);
+  const original=JSON.stringify(g),basis=JSON.stringify(g.group.basis),cash=totalCash(g),rootCash=g.cash;
+  const next=stockOrder(g,{type:"cancel",qty:1});auditYenEquity(next);
+  const y=next.economy.exchange[1];
+  assert.equal(JSON.stringify(g),original);assert.equal(totalCash(next),cash);assert.equal(next.cash,rootCash);
+  assert.equal(JSON.stringify(next.group.basis),basis);
+  assert.equal(y.issued,11);assert.equal(y.treasury,1);assert.equal(y.holders[2].qty,10);
+  assert.equal(y.holders[2].cost,1);assert.equal(next.economy.firms[1].book.balance[A.Treasury],300);
+});
+test("買戻り流通ゼロ・新関連持分・資金不足・配分不足・財布/volume overflow・aliasと非上場消却を事前拒否",()=>{
+  const g=fixture(),x=g.economy.exchange[2],buy=qty=>stockOrder(g,{type:"buyback",qty});
+  x.founder=0;x.funds=[5,5];g.economy.investors.forEach(v=>v.shares=5);
+  unchanged(g,()=>buy(10),/流通数/);
+  x.funds=[5,4];g.economy.investors[1].shares=4;
+  x.holders[0]={qty:1,cost:1,realized:0,income:0};
+  post(g.economy.firms[0].book,A.Securities,A.Cash,1);
+  unchanged(g,()=>buy(5),/関連会社/);
+  delete x.holders[0];post(g.economy.firms[0].book,A.Cash,A.Securities,1);
+  x.founder=7;x.funds=[2,1];g.economy.investors[0].shares=2;g.economy.investors[1].shares=1;
+  unchanged(g,()=>buy(4),/売り出し/);
+  g.economy.investors[0].budget=MAX_MONEY;
+  unchanged(g,()=>buy(2),/安全/);g.economy.investors[0].budget=2000;
+  x.bars=[{week:1,open:300,high:300,low:300,close:300,volume:MAX_MONEY}];
+  unchanged(g,()=>buy(1),/安全/);x.bars=[];
+  const row=g.economy.firms[0].book.balance;g.economy.firms[0].book.balance=g.book.balance;
+  unchanged(g,()=>buy(1),/配列が重複/);g.economy.firms[0].book.balance=row;
+  post(g.book,A.Admin,A.Cash,1600);g.cash=100;
+  unchanged(g,()=>buy(1),/買付資金/);
+  const unlisted=fixture(),u=unlisted.economy.exchange[2];u.listed=false;delete u.quoteWeek;
+  unchanged(unlisted,()=>stockOrder(unlisted,{type:"cancel",qty:1}),/上場/);
+  assert.equal(u.quoteWeek,undefined);assert.deepEqual(u.bars,[]);
 });

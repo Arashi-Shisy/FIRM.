@@ -1146,7 +1146,72 @@ function nativeIssueOrder(state:Game,c:{type:"ipo"|"issue";qty?:number;price?:nu
   checkYenTreasury(y,issuer);auditYenEquity(g);
   return g;
 }
+/** Actual issuer repurchases and cancellations use the real Treasury
+ * ledger. A cancellation is not a second payout or an executed trade. */
+function nativeTreasuryOrder(state:Game,type:"buyback"|"cancel",qty=10):Game {
+  const id=owner(state),a=nativeOrderAuthority(state,id),old=state.economy,home=state.companies.length,
+    x=a.stocks[id],b=a.books[id],n=outstanding(x),terms=nativeTerms(x);
+  check(x.listed,"上場が必要です");
+  check(Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=state.week,"円株式の約定週が不正です");
+  check(Number.isSafeInteger(qty)&&qty>0&&qty<=1000000&&n>0,"数量は1〜100万の整数・流通株数は正数です");
+  checkYenTreasury(x,b);
+  let amount:number,price:number|undefined,counts:number[]|undefined;
+  if(type==="buyback"){
+    guardYenOutstandingChange(state,id,subtractMoney(n,qty));
+    price=quoteStock(x,true,state.week,qty);
+    amount=yenStockAmount(terms,price,qty);
+    check(b.balance[A.Cash]>=amount,"買付資金が不足しています");
+    counts=allocateStockCapacity(x.funds,qty);
+    check(counts,"売り出し株数が不足しています");
+  }else{
+    check(qty<=x.treasury,"自己株式が不足しています");
+    amount=qty===x.treasury?b.balance[A.Treasury]:mulDivMoney(b.balance[A.Treasury],qty,x.treasury,"round");
+  }
+  const e={...old,firms:old.firms.slice(),investors:old.investors.map(v=>({...v})),exchange:old.exchange!.slice()},
+    g={...state,economy:e},y=e.exchange[id]=structuredClone(x);
+  let issuer:Book;
+  if(id===home)issuer=g.book=structuredClone(b);else{
+    const f=old.firms[id];check(f.business,"円株式の実事業法人が不正です");
+    issuer=structuredClone(b);
+    e.firms[id]={...f,book:issuer,history:f.history.slice()};
+  }
+  if(type==="buyback"){
+    for(const [i,count] of counts!.entries())if(count){
+      const received=yenStockAmount(terms,price!,count);
+      e.investors[i].budget=addMoney(e.investors[i].budget,received);
+      y.funds[i]=subtractMoney(y.funds[i],count);
+    }
+    y.treasury=addMoney(y.treasury,qty);
+    post(issuer,A.Treasury,A.Cash,amount);
+    y.adjustment=subtractMoney(y.adjustment??0,amount);
+    printYenOrder(g,id,price!,qty);
+    milestone(y,g.week,"自社株買い "+shares(y,qty)+"株");
+    check(subtractMoney(b.balance[A.Cash],issuer.balance[A.Cash])===amount&&
+      subtractMoney(issuer.balance[A.Treasury],b.balance[A.Treasury])===amount&&
+      sumMoney(e.investors.map((v,i)=>subtractMoney(v.budget,old.investors[i].budget)))===amount&&
+      outstanding(y)===subtractMoney(n,qty)&&y.issued===x.issued,
+      "円自社株買いの現金・株数が不一致です");
+  }else{
+    post(issuer,A.Retained,A.Treasury,amount);
+    y.treasury=subtractMoney(y.treasury,qty);y.issued=subtractMoney(y.issued,qty);
+    assertYenStockPrice(nativeTerms(y),y.price);
+    // This is a genuine capital snapshot, not a price execution. Keep the
+    // current price and every original historical candle/payout as-is.
+    y.quoteWeek=g.week;
+    milestone(y,g.week,"自己株式消却 "+shares(y,qty)+"株");
+    check(outstanding(y)===n&&issuer.balance[A.Cash]===b.balance[A.Cash]&&
+      sumMoney(e.investors.map((v,i)=>subtractMoney(v.budget,old.investors[i].budget)))===0&&
+      subtractMoney(b.balance[A.Treasury],issuer.balance[A.Treasury])===amount&&
+      subtractMoney(issuer.balance[A.Retained],b.balance[A.Retained])===amount,
+      "円自己株式消却の簿価・株数が不一致です");
+  }
+  if(id===home){g.cash=issuer.balance[A.Cash];e.investors.forEach((v,i)=>v.shares=y.funds[i]);}
+  else e.firms[id].assets=assets(issuer.balance,"JPY");
+  checkYenTreasury(y,issuer);auditYenEquity(g);
+  return g;
+}
 function nativeStockOrder(state:Game,c:StockCommand):Game {
+  if(c.type==="buyback"||c.type==="cancel")return nativeTreasuryOrder(state,c.type,c.qty);
   if(c.type==="ipo"||c.type==="issue")return nativeIssueOrder(state,{...c,type:c.type});
   if(c.type==="dividend")return nativeDividendOrder(state,c.qty);
   check(c.type==="buy"||c.type==="sell"||c.type==="acquire","円株式の資本政策は未接続です");
