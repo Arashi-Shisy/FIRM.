@@ -37,6 +37,8 @@ import { beginCareerWork, finishCareerWork } from "./careerExperience";
 import { facilityAccess, facilityAllocation, lineSkill } from "./facilities";
 import { settleYenStoresOnDraft } from "./exchange";
 import { materials } from "./catalog";
+import { renewPolicyContracts } from "./yenRenewal";
+import { releaseYenAssignments } from "./yenSettlementExit";
 import { execute } from "./operations";
 import type { Unit } from "./types";
 
@@ -173,6 +175,7 @@ export function advanceYenSettlementWeek(source: Game) {
   let g = structuredClone(source);
   for (const [id, f] of source.economy.firms.entries())
     if (f.business?.management?.entry?.closing) g = closeYenStartup(g, id);
+  g.economy.trades = g.economy.trades.filter((t) => t.week > w - 13);
   beginCareerWork(g);
   const all = companiesForWeek(g, w);
   for (const c of all) {
@@ -272,7 +275,20 @@ export function advanceYenSettlementWeek(source: Game) {
         )
           throw Error("円生産後の実在庫原価が不一致です");
       }
-      closeBook(b, w, c.id === home ? PLAYER_BOOK_WEEKS : undefined);
+      const result = closeBook(
+        b,
+        w,
+        c.id === home ? PLAYER_BOOK_WEEKS : undefined,
+      );
+      if (f && f.price != null) {
+        f.history.push({
+          week: w,
+          sales: result.sales,
+          profit: result.net,
+          price: f.price,
+        });
+        if (f.history.length > 52) f.history.shift();
+      }
       if (producing) {
         finishOrgWeek(s, b.weeks.at(-1)!, w);
         finishProductProfitWeek(s, b.weeks.at(-1)!, w);
@@ -291,6 +307,8 @@ export function advanceYenSettlementWeek(source: Game) {
     }
   }
   finishCareerWork(g);
+  renewPolicyContracts(g, all, scope);
+  releaseYenAssignments(g, all, scope);
   closeYenGroup(g, w);
   g.week = addMoney(w, 1);
   for (const b of [g.book!, ...g.economy.firms.map((f) => f.book)]) {

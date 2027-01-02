@@ -1068,6 +1068,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
             : stock <= done
               ? "供給不足"
               : "資金不足";
+    if (yen && d.reason === undefined) delete d.reason;
     recordReviewTrade(desk?.unit, week, done, d.reason);
     recordReviewTrade(remote?.unit, week, done, d.reason);
     const history = (d.history ??= []);
