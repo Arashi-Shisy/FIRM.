@@ -16,16 +16,21 @@ export async function encode(g: Game, json = JSON.stringify(g)) {
     gzip: btoa(binary),
   };
 }
-export async function decode(data: {
-  state: Game | Awaited<ReturnType<typeof encode>>;
-  revision: number;
-}) {
-  let state = data.state;
+export async function unpackSave(
+  state: Game | Awaited<ReturnType<typeof encode>>,
+): Promise<unknown> {
   if ("gzip" in state) {
     const bytes = Uint8Array.from(atob(state.gzip), (c) => c.charCodeAt(0));
     state = await new Response(
       new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
     ).json();
   }
-  return restore({ ...state, rev: data.revision });
+  return state;
+}
+export async function decode(data: {
+  state: Game | Awaited<ReturnType<typeof encode>>;
+  revision: number;
+}) {
+  const state = await unpackSave(data.state);
+  return restore({ ...(state as object), rev: data.revision });
 }

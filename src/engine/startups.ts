@@ -240,7 +240,7 @@ function shiftHomeReferences(g: Game, count: number) {
 /** Validate every company-ID bearing reference that the remap owns. Product
  * SKU and person IDs are separate namespaces; historical SKU refs can remain
  * historical. Stable manufacturing identity is never inferred from Ref IDs. */
-function validateYenCompanyRefs(g:Game,forbidden?:number){
+export function validateYenCompanyRefs(g:Game,forbidden?:number){
   const home=g.companies.length,e=g.economy;
   function check(ok:unknown,text:string):asserts ok{if(!ok)throw Error(text)}
   function entity(id:number,internal=false){

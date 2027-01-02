@@ -1803,3 +1803,35 @@ test("円吸収：明示した精算済み契約を親へ承継し旧子会社�
   assert.equal(after.term,12);assert.equal(after.end,15);assert.equal(after.amount,0);
   assert.equal(q.units.at(-1).vacancy.contractId,6);
 });
+
+import {encodeYenCheckpoint,decodeYenCheckpoint} from "../src/storage/yenCheckpoint.ts";
+import {encode,decode} from "../src/storage/cloud.ts";
+import {createFieldLaborPool,emptyFieldCohort} from "../src/engine/fieldStaff.ts";
+function checkpointFixture(){
+  const g=startYenFirm(startupFixture(),1,0);
+  Object.assign(g,{id:"internal",history:[],economyScale:"expanded-v1",
+    fieldStaffPool:createFieldLaborPool({1:emptyFieldCohort(),3:emptyFieldCohort()})});
+  return advanceYenSettlementWeek(g);
+}
+test("円検証保存：gzip・復元・翌週の完全一致と旧ロード経路の公開拒否",async()=>{
+  const g=checkpointFixture(),before=JSON.stringify(g),packed=await encodeYenCheckpoint(g);
+  const restored=await decodeYenCheckpoint(packed);
+  assert.equal(JSON.stringify(restored),before);assert.equal(JSON.stringify(g),before);
+  assert.equal(JSON.stringify(advanceYenSettlementWeek(g)),JSON.stringify(advanceYenSettlementWeek(restored)));
+  assert.equal(packed.moneyUnit,"JPY");assert.equal(packed.economyScale,"expanded-v1");
+  await assert.rejects(decode({state:packed,revision:2}),/未接続/);
+  await assert.rejects(decodeYenCheckpoint({...packed,cash:packed.cash+1}),/概要/);
+  await assert.rejects(decodeYenCheckpoint({...packed,moneyUnit:undefined}),/形式/);
+});
+test("円検証保存：混在単位・実原価・雇用・株式・設備・安全整数の不正な原本とgzipを拒否",async()=>{
+  const g=checkpointFixture();
+  for(const change of [s=>delete s.economy.firms[0].book.moneyUnit,s=>delete s.economyScale,
+    s=>s.book.balance[A.Inventory]++,s=>s.economy.exchange[1].founder++,s=>s.people[0].salary=1.01,
+    s=>s.items[0].price=Number.MAX_SAFE_INTEGER+1,s=>s.fieldStaffPool[1].population++,
+    s=>s.book.equipment.push([300,1]),s=>s.units[0].ids.push(0),s=>s.seed=-1]){
+    const bad=structuredClone(g);change(bad);const before=JSON.stringify(bad);
+    await assert.rejects(encodeYenCheckpoint(bad));
+    await assert.rejects(decodeYenCheckpoint({...await encode(bad),moneyUnit:"JPY",economyScale:"expanded-v1"}));
+    assert.equal(JSON.stringify(bad),before);
+  }
+});

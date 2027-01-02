@@ -8,7 +8,7 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw Error("契約承継の精算・履行履歴または契約番号が不正です");
 }
 const natural = (n: number) => Number.isSafeInteger(n) && n >= 0;
-export function verifySuccession(g: Game, c: Contract) {
+export function verifyCurrentYenContract(g: Game, c: Contract) {
   const w = g.week,
     history = c.history ?? [],
     elapsed = c.start == null ? 0 : w - c.start;
@@ -46,8 +46,7 @@ export function verifySuccession(g: Game, c: Contract) {
   }
   if (!c.due) {
     check(
-      !c.credit &&
-        c.last == null &&
+      c.last == null &&
         !history.length &&
         !c.delivered &&
         !c.amount &&
@@ -79,6 +78,14 @@ export function verifySuccession(g: Game, c: Contract) {
     recent <= c.delivered &&
       c.delivered - recent <= multiplyMoney(elapsed - history.length, c.count),
   );
+}
+
+export function verifySuccession(g: Game, c: Contract) {
+  verifyCurrentYenContract(g, c);
+  if (!c.due) {
+    check(!c.credit);
+    return;
+  }
   // The ledger has aggregate credit balances. A nonzero balance cannot be
   // attributed reliably to a particular contract, so require both cleared.
   for (const id of [c.buyer, c.seller]) {
