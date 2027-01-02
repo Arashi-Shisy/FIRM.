@@ -1,5 +1,7 @@
 import type { Economy } from "./economy";
 export interface Item {
+  /** Variable processing charge per physical unit in new JPY catalogues only. */
+  yenProcessing?: number;
   deferred?: number;
   efficiency?: number;
   life?: import("./lifecycle").Life;

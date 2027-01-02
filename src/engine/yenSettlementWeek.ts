@@ -36,6 +36,7 @@ import {
 import { beginCareerWork, finishCareerWork } from "./careerExperience";
 import { facilityAccess, facilityAllocation, lineSkill } from "./facilities";
 import { settleYenStoresOnDraft } from "./exchange";
+import { materials } from "./catalog";
 import { execute } from "./operations";
 import type { Unit } from "./types";
 
@@ -46,7 +47,50 @@ function unsupported(u: Unit) {
   );
 }
 
-function deliverContracts(g: Game, all: Company[]) {
+function weeklyOperations(g: Game, all: Company[]) {
+  const stages = new Map<number, Array<() => void>>();
+  const depths = new Map<number, number>(),
+    visiting = new Set<number>();
+  function depth(id: number): number {
+    const known = depths.get(id);
+    if (known !== undefined) return known;
+    const p = g.items[id];
+    if (!p || visiting.has(id) || p.own)
+      throw Error("円生産の材料参照が不正または循環しています");
+    visiting.add(id);
+    let level = 0;
+    for (const m of materials(p)) level = Math.max(level, 1 + depth(m.id));
+    visiting.delete(id);
+    depths.set(id, level);
+    return level;
+  }
+  function schedule(id: number, phase: number, fn: () => void) {
+    const stage = depth(id) * 4 + phase;
+    const list = stages.get(stage) ?? [];
+    list.push(fn);
+    stages.set(stage, list);
+  }
+  return {
+    schedule,
+    run() {
+      const round = prepareDeliveries(g, all);
+      if (round)
+        for (const d of round.active) {
+          const resale =
+            g.companies[d.seller]?.channel === "卸売" ||
+            all[d.seller].views?.some(
+              (u) => u.task?.role === 6 && u.task.item === d.item,
+            );
+          schedule(d.item, resale ? 3 : 2, () => round.fulfill(d));
+        }
+      for (const k of Array.from(stages.keys()).sort((a, b) => a - b))
+        for (const run of stages.get(k)!) run();
+      round?.summarize();
+    },
+  };
+}
+
+function prepareDeliveries(g: Game, all: Company[]) {
   const e = g.economy,
     deals = e.contracts.filter(live);
   if (new Set(e.contracts.map((d) => d.id)).size !== e.contracts.length)
@@ -103,8 +147,7 @@ function deliverContracts(g: Game, all: Company[]) {
         throw Error("円契約の両社の実担当が未確定です");
   const round = contractRound(g, all, g.week);
   round.review();
-  for (const d of round.active) round.fulfill(d);
-  round.summarize();
+  return round;
 }
 
 // Internal production and settlement week. Never silently drop market assignments.
@@ -140,6 +183,7 @@ export function advanceYenSettlementWeek(source: Game) {
     }
   }
   payYenPayrollsOnDraft(all);
+  const operations = weeklyOperations(g, all);
   const active = new Set<number>();
   for (const c of all) {
     const s = c.state,
@@ -184,22 +228,27 @@ export function advanceYenSettlementWeek(source: Game) {
           const indices = u.facilityAllocationId
             ? undefined
             : facilityAccess(allocation, u);
-          u.status = execute(
-            s,
-            t,
-            lineSkill(s, u, p),
-            u.ids,
-            undefined,
-            indices,
-            undefined,
-            undefined,
-            { company: c, unit: u },
-          );
+          const category = p.own
+            ? g.items.findIndex((x) => !x.own && x.name === p.category)
+            : t.item;
+          operations.schedule(category, 1, () => {
+            u.status = execute(
+              s,
+              t,
+              lineSkill(s, u, p),
+              u.ids,
+              undefined,
+              indices,
+              undefined,
+              undefined,
+              { company: c, unit: u },
+            );
+          });
         }
       }
     }
   }
-  deliverContracts(g, all);
+  operations.run();
   if (all.some((c) => c.state.units.some((u) => u.task?.role === 3)))
     settleYenStoresOnDraft(g, all);
   for (const c of all) {

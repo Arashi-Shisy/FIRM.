@@ -1,4 +1,4 @@
-﻿import type { Game } from "./types";
+import type { Game } from "./types";
 import { A, assets, carrying, closedStatements } from "./accounting";
 import { auditYenGroupBasis } from "./yenGroupBasis";
 import { auditFieldStaffWorld, economyScale } from "./fieldStaff";
@@ -58,6 +58,7 @@ export function auditYenCheckpoint(g: Game) {
           !items.has(p) &&
             Number.isSafeInteger(p.price) &&
             p.price > 0 &&
+            (p.yenProcessing===undefined||(Number.isSafeInteger(p.yenProcessing)&&p.yenProcessing>0)) &&
             Number.isSafeInteger(p.deferred ?? 0) &&
             (qty ? (p.deferred ?? 0) <= cost : !p.deferred),
           "円保存の品目・原価・繰延が不正です",

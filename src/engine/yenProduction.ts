@@ -52,6 +52,10 @@ function quality(n: number) {
  * separately when the new-world catalogue is enabled. */
 export function yenOperatingCost(p: Item) {
   const price = nonnegative(p.price);
+  if(p.yenProcessing!==undefined){
+    if(!price||!nonnegative(p.yenProcessing))throw Error("円品目の売価・操業費が不正です");
+    return p.yenProcessing;
+  }
   return fromLegacyMan(operatingCost({ ...p, price: price / 10000 }), "JPY");
 }
 

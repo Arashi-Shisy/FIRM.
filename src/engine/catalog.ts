@@ -127,7 +127,35 @@ export function seedWorld(
 ) {
   const rng = { seed };
   const rand = (max: number) => random(rng, max);
-  let items: Item[] = mats.map((name, i) => ({
+  const {items,settings,expanded}=seedCatalog(rng,options);
+  const names = personNamePool();
+  const people = Array.from({ length: 48 }, (_, i) => ({
+    gender: genderFor(i),
+    nameVersion: 2 as const,
+    name: names(rng.seed, i, genderFor(i)),
+    skills: newSkills(rng),
+    salary: 3 + rand(4),
+  }));
+  return initialize({
+    id,
+    name,
+    week: 1,
+    cash: 1000,
+    debt: 0,
+    brand: 0,
+    stock: 100,
+    people,
+    items,
+    units: [],
+    history: [],
+    companies: generateCompanies(items, rng, settings.companies, name),
+    seed: rng.seed,
+    ...(expanded ? { worldSize: settings.companies, industrial: true } : {}),
+  });
+}
+
+export function seedCatalog(rng:{seed:number},options:Partial<typeof worldDefaults>){
+  const items: Item[] = mats.map((name, i) => ({
     name,
     price: 4 + i,
     mat: true,
@@ -160,30 +188,7 @@ export function seedWorld(
   const expanded = settings.companies >= 300 && categories >= 50;
   expandCatalog(items, rng, Math.min(categories, 50));
   if (expanded) extendIndustry(items, rng, categories + 50);
-  const names = personNamePool();
-  const people = Array.from({ length: 48 }, (_, i) => ({
-    gender: genderFor(i),
-    nameVersion: 2 as const,
-    name: names(rng.seed, i, genderFor(i)),
-    skills: newSkills(rng),
-    salary: 3 + rand(4),
-  }));
-  return initialize({
-    id,
-    name,
-    week: 1,
-    cash: 1000,
-    debt: 0,
-    brand: 0,
-    stock: 100,
-    people,
-    items,
-    units: [],
-    history: [],
-    companies: generateCompanies(items, rng, settings.companies, name),
-    seed: rng.seed,
-    ...(expanded ? { worldSize: settings.companies, industrial: true } : {}),
-  });
+  return {items,settings,expanded};
 }
 export function skill(
   g: Game,

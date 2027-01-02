@@ -139,11 +139,12 @@ export function catalogue(g: Game) {
   return g.items
     .filter((p) => !p.own)
     .map(
-      ({ name, price, q, inputs, component, mat, group }) =>
+      ({ name, price, q, inputs, component, mat, group, yenProcessing }) =>
         ({
           name,
           price,
           q,
+          ...(g.moneyUnit==="JPY"&&yenProcessing!==undefined?{yenProcessing}:{}),
           ...(inputs ? { inputs } : {}),
           ...(component ? { component } : {}),
           ...(mat ? { mat } : {}),

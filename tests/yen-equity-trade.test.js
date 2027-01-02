@@ -1913,3 +1913,55 @@ test("円実稼働週の契約納入は実在庫・原価・双方の管理枠�
   e.firms[0].business.units[0].task.company=1;
   unchanged(g,()=>advanceYenSettlementWeek(g),/取引先/);
 });
+
+import {seedYenCatalog} from "../src/engine/yenCatalog.ts";
+import {facility as yenMachine} from "../src/engine/facilities.ts";
+import {yenOperatingCost as processing} from "../src/engine/yenProduction.ts";
+import {catalogue as firmCatalogue} from "../src/engine/business.ts";
+import {materials as inputRecipe} from "../src/engine/catalog.ts";
+
+test("拡張150品目の円売価・個別操業費と既存BOMの原価を全件監査、旧品目は従来通り",()=>{
+  for(const seed of [42,7,2026]){
+    const items=seedYenCatalog({seed});
+    assert.equal(items.length,150);
+    const copy=firmCatalogue({moneyUnit:"JPY",items});
+    for(const [i,p] of items.entries()){
+      const inputs=inputRecipe(p);
+      assert.equal(processing(copy[i]),p.yenProcessing);
+      assert.ok(Number.isSafeInteger(p.price)&&Number.isSafeInteger(p.yenProcessing)&&p.yenProcessing>0);
+      assert.ok(p.price>processing(p)+inputs.reduce((sum,r)=>sum+r.count*items[r.id].price,0));
+    }
+    assert.deepEqual(seedYenCatalog({seed}),items);
+  }
+  assert.equal(processing({name:"食器用洗剤",price:300}),10000);
+});
+
+test("円実稼働週で後置の材料ラインから先に製造、300円品に操業費と材料を一度だけ計上",async()=>{
+  const g=checkpointFixture(),b=g.book,e=g.economy;
+  g.items=seedYenCatalog({seed:g.seed});
+  const item=g.items.findIndex(p=>p.name==="食器用洗剤"),raw=inputRecipe(g.items[item])[0].id;
+  g.units=[];b.facilityCohorts=[];
+  for(const [index,id] of [item,raw].entries()){
+    const name="生産"+id;
+    if(index){g.people.push(structuredClone(g.people[0]));e.profiles.push(structuredClone(e.profiles[0]));}
+    const person=index?g.people.length-1:0;
+    g.people[person].unit=name;
+    Object.assign(e.profiles[person],{job:1,management:50,diligence:60,growth:60,motivation:60,sense:60,knowledge:60});
+    g.units.push({role:1,name,ids:[person],task:{role:1,item:id,label:"生産",target:1},facilityAllocationId:name});
+    b.facilityCohorts.push({id:name,key:yenMachine(g.items[id]),kind:"production",acquiredWeek:g.week,capacity:10,
+      unitCost:100,unitFee:1,life:10,count:1,remaining:10,unitValue:100,usageWeek:g.week,allocations:[{unitId:name,count:1,used:0}]});
+    post(b,A.Plant,A.Cash,100);
+  }
+  g.cash=b.balance[A.Cash];
+  const q=advanceYenSettlementWeek(g);
+  assert.equal(q.items[item].price,300);assert.equal(q.items[raw].qty,0);
+  assert.equal(q.items[item].qty,1);assert.equal(q.items[item].book,9+8);
+  assert.equal(q.book.balance[A.Inventory],17);
+  assert.equal(q.book.weeks.at(-1)[A.Wages],602);assert.equal(q.book.balance[A.Plant],180);
+  const restored=await decodeYenCheckpoint(await encodeYenCheckpoint(q));
+  assert.equal(restored.items[item].yenProcessing,8);
+  for(const amount of [0,-1,1.5,Number.MAX_SAFE_INTEGER+1]){
+    g.items[item].yenProcessing=amount;
+    unchanged(g,()=>advanceYenSettlementWeek(g),/操業費|範囲|不正/);
+  }
+});
