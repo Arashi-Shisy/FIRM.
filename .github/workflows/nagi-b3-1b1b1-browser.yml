@@ -1,0 +1,17 @@
+name: B3-1b1b1 browser legacy restore regressions
+on: push
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 502e0b579c65b51fbf7bafbccdbd77663af5ed99
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium --only-shell
+      - run: npm run test:browser
