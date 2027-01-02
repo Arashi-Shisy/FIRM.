@@ -144,6 +144,8 @@ export interface Report {
   log: string[];
 }
 export interface Game {
+  /** Missing is legacy 万円. JPY is not a playable world mode yet. */
+  moneyUnit?: import("./money").MoneyUnit;
   /** Missing mode is legacy. Only a future generator may opt into expanded-v1. */
   economyScale?: import("./fieldStaff").EconomyScale;
   /** Canonical world owns this finite pool. Never mutate it from a company projection. */
