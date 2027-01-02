@@ -30,3 +30,27 @@ test("成熟円500社を実資金・設備群・人員でシードし、週実�
   const supply=markets.reduce((a,m)=>a+m.supply,0),demand=markets.reduce((a,m)=>a+m.demand,0);
   assert.ok(supply/demand>0.5&&supply/demand<1.5);
 });
+
+import {weeklyConsumerUnits} from "../src/engine/yenScaleProfile.ts";
+test("成熟初週の基準潜在規模は年間購買頻度から算出し、安価さで複利成長させない",()=>{
+  const g=seedYenScenario(42,{population:100000000,mature:true});
+  const q=advanceYenSettlementWeek(g);
+  for(const m of q.economy.markets.filter(x=>!x.material)){
+    const base=weeklyConsumerUnits(q.items[m.id],q.yenPopulation);
+    assert.equal(m.size,base,q.items[m.id].name);
+    assert.equal(m.trend,0,q.items[m.id].name);
+  }
+  const r=advanceYenSettlementWeek(q);
+  // Even though individual price/availability can vary, in a static
+  // world no new product launch justifies a compounding change in baseline.
+  const a=q.economy.markets.find(m=>q.items[m.id].name==="スマートフォン");
+  const b=r.economy.markets.find(m=>r.items[m.id].name==="スマートフォン");
+  assert.ok(Math.abs(b.potential/a.potential-1)<0.002);
+});
+
+import {matureLaborPopulation} from "../src/engine/yenMaturePlan.ts";
+test("成熟労働人口は固定で、初期配置以外に有限な求職余力を保持",()=>{
+  assert.equal(matureLaborPopulation(100000000,150000),500000);
+  assert.equal(matureLaborPopulation(1000000,10000),11000);
+  assert.throws(()=>matureLaborPopulation(0,10));
+});

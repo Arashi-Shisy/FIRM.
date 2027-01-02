@@ -52,3 +52,12 @@ export function matureOpeningCapital(plans:readonly {
   const cash=addMoney(10000000,addMoney(plant,transactionAmount(weekly,reserve)));
   return transactionAmount(1000,Math.ceil(cash/1000));
 }
+
+/** Finite labour population for the mature experiment, not generated on demand.
+ * 0.5% of residents per represented role is a game calibration, not an official
+ * employment statistic. Retain the opening staffing needs as lower bound. */
+export function matureLaborPopulation(residents:number,required:number){
+  if(!Number.isSafeInteger(residents)||residents<=0||!Number.isSafeInteger(required)||required<0)
+    throw Error("成熟労働人口が不正です");
+  return Math.max(mulDivMoney(required,110,100,"ceil"),Math.floor(residents/200));
+}

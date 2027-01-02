@@ -104,3 +104,13 @@ export function annualConsumerUnits(p: {name: string; category?: string}, reside
 export function weeklyConsumerUnits(p: {name: string; category?: string}, residents: number) {
   return Math.round(annualConsumerUnits(p, residents) / 52);
 }
+
+// The mature population/frequency profile fixes long-run baseline volume.
+// Price affects contemporaneous demand through the elasticity term in
+// exchange.ts; repeatedly adding a cheap-price signal to potential would
+// double-count that effect and manufacture secular growth at an unchanged price.
+export function maturePotentialSignal(innovation:number,macroDemand:number){
+  if(!Number.isFinite(innovation)||!Number.isFinite(macroDemand))
+    throw Error("円成熟市場の実需要条件が不正です");
+  return innovation+(macroDemand-100)/150;
+}

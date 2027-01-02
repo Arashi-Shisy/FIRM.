@@ -27,7 +27,7 @@ import { lines, pack } from "./portfolio";
 import { isTrade } from "./types";
 import type { Stock } from "./stocks";
 import {weeklyConsumerUnits} from "./yenScaleProfile";
-import {distributeOpeningQuantity,planMatureUnit,maxMatureUnitPoints,matureOpeningCapital} from "./yenMaturePlan";
+import {distributeOpeningQuantity,planMatureUnit,maxMatureUnitPoints,matureOpeningCapital,matureLaborPopulation} from "./yenMaturePlan";
 
 function openingStock(capital: number): Stock {
   const price = 1000,
@@ -319,9 +319,12 @@ export function seedYenScenario(seed: number, mass?: {population:number;mature?:
   }
   const workers = (role: 1 | 3) => ({
     ...emptyFieldCohort(),
-    count: Math.ceil(need[role] * 1.1),
+    count: mass?.mature?matureLaborPopulation(mass.population,need[role]):Math.ceil(need[role]*1.1),
   });
-  g.fieldStaffPool = createFieldLaborPool({ 1: workers(1), 3: workers(3) });
+  const productionPool=workers(1),retailPool=workers(3);
+  if(mass?.mature&&addMoney(productionPool.count,retailPool.count)>mass.population)
+    throw Error("成熟現場労働人口が世界人口を超えています");
+  g.fieldStaffPool = createFieldLaborPool({ 1: productionPool, 3: retailPool });
   for (const [id, plan] of plans.entries()) {
     const c = companies[id],
       f = firm(g, id);

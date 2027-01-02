@@ -30,3 +30,11 @@ test("価格に依存せず、量産と売場・購買頻度を独立して設�
   assert.equal(productionCoefficient(detergent),8);
   assert.equal(retailCoefficient(detergent),6);
 });
+
+import {maturePotentialSignal} from "../src/engine/yenScaleProfile.ts";
+test("人口・購買頻度の成熟市場では、革新も景況変化もない場合に潜在需要を増幅しない",()=>{
+  assert.equal(maturePotentialSignal(0,100),0);
+  assert.equal(maturePotentialSignal(0.25,100),0.25);
+  assert.ok(maturePotentialSignal(0,90)<0);
+  assert.throws(()=>maturePotentialSignal(0,NaN));
+});

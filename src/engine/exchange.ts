@@ -29,7 +29,7 @@ import {
   shelfOffers,
   type StockSlice,
 } from "./inventoryLots";
-import { weeklyConsumerUnits } from "./yenScaleProfile";
+import { weeklyConsumerUnits, maturePotentialSignal } from "./yenScaleProfile";
 import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
@@ -1054,7 +1054,7 @@ function runMarkets(g:Game,week:number,all:Company[],snapshots:ReturnType<typeof
       launches * 0.4 + Math.max(0, tech - (previous?.tech ?? tech)) / 20,
     );
     const affordability = bound(1 - reference / (p.price * 1.25), -0.5, 0.5);
-    const signal = innovation + affordability + (e.demand - 100) / 150;
+    const signal = yen&&g.yenMatureSeed?maturePotentialSignal(innovation,e.demand):innovation + affordability + (e.demand - 100) / 150;
     const trend = bound(
       (previous?.trend ?? 0) * 0.88 + signal * 0.006,
       -0.018,
