@@ -1,3 +1,4 @@
+import { yenPayrollSummary, payYenPayroll } from "./yenPayroll";
 import { yenOperatingCost } from "./yenProduction";
 import { resolveMoneyUnit, transactionAmount, addMoney, requirePlayableMoneyWorld } from "./money";
 import { transactJPY } from "./yenTransactions";
@@ -1226,8 +1227,9 @@ export function operate(g: Game, week: number, beforeFounding = false) {
       if (week % 13 === 0)
         updateStaffing(
           c,
-          a.cash <
-            c.employees.reduce((sum, i) => sum + g.people[i].salary, 0) * 6,
+          a.moneyUnit === "JPY"
+            ? BigInt(a.cash) < BigInt(yenPayrollSummary(c).total) * 6n
+            : a.cash < c.employees.reduce((sum, i) => sum + g.people[i].salary, 0) * 6,
         );
     }
     beginOrgWeek(a, week, c.employees);
@@ -1238,7 +1240,8 @@ export function operate(g: Game, week: number, beforeFounding = false) {
         c.employees,
         a === g ? "home" : `firm:${c.id}`,
       );
-    playerPost(
+    if (a.moneyUnit === "JPY") payYenPayroll(c);
+    else playerPost(
       a,
       A.Wages,
       A.Cash,
