@@ -26,6 +26,9 @@ import {
   subtractMoney,
   type MoneyUnit,
 } from "./money";
+import { yenStatements, yenClosedStatements, yenAssets, yenEquity, yenLiabilities } from "./yenStatements";
+import { yenEarnings } from "./yenClosing";
+import { sumMoney } from "./money";
 import { yenCashPlan, type YenCashPlanInput } from "./yenCashPlan";
 import { closeYenBook, windDownYenBook } from "./yenClosing";
 import { yenFacilityDepreciation } from "./yenFacilityMath";
@@ -260,8 +263,8 @@ export function playerPost(g: Game, dr: A, cr: A, n: number) {
   g.cash = b.balance[A.Cash];
   g.debt = -b.balance[A.Loan] - (b.internalDebt ?? 0) || 0;
 }
-export const liabilities = (v: number[]) =>
-  0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
+export const liabilities = (v: number[], unit?: MoneyUnit) =>
+  resolveMoneyUnit(unit) === "JPY" ? yenLiabilities(v) : 0 - v[A.Payable] - v[A.Loan] - v[A.Unpaid];
 export function cashPlan(g: Game, excludeUnit?: number, yen?: YenCashPlanInput) {
   if (gameMoneyUnit(g) === "JPY") {
     if (!yen || yen.company.state !== g) throw Error("明示円の資金計画入力がありません");
@@ -506,11 +509,12 @@ export function sell(
   summary.cost = (summary.cost ?? 0) + cost;
   playerPost(g, A.Cost, A.Inventory, cost);
 }
-export const assets = (v: number[]) =>
-  v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant] + v[A.Securities];
-export const equity = (v: number[]) =>
-  -v[A.Capital] - v[A.Retained] - v[A.Treasury];
-export function earnings(v: number[]) {
+export const assets = (v: number[], unit?: MoneyUnit) =>
+  resolveMoneyUnit(unit) === "JPY" ? yenAssets(v) : v[A.Cash] + v[A.Receivable] + v[A.Inventory] + v[A.Plant] + v[A.Securities];
+export const equity = (v: number[], unit?: MoneyUnit) =>
+  resolveMoneyUnit(unit) === "JPY" ? yenEquity(v) : -v[A.Capital] - v[A.Retained] - v[A.Treasury];
+export function earnings(v: number[], unit?: MoneyUnit) {
+  if (resolveMoneyUnit(unit) === "JPY") return yenEarnings(v);
   const sales = -v[A.Sales] || 0,
     gross = sales - v[A.Cost];
   const operating =
@@ -601,8 +605,14 @@ function finish(b: Book, week: number, weeklyLimit: number) {
   return result;
 }
 export type Period = 1 | 13 | 52;
-export function statements(b: Book, span: Period, current?: number) {
-  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の財務諸表はまだ未接続です");
+export interface Statement {
+  moneyUnit?: "JPY"; complete?: boolean; observedWeeks?: number; provisional?: true;
+  first: number; last: number; start: number[]; end: number[]; d: number[];
+  sales: number; gross: number; operating: number; ordinary: number; net: number;
+  operatingCF: number; investingCF: number; financingCF: number;
+}
+export function statements(b: Book, span: Period, current?: number): Statement[] {
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") return yenStatements(b, span, current);
   const rows: number[][] = [];
   for (const d of span === 1 ? b.weeks : b.quarters) {
     append(rows, d, d[A.Count], span, Infinity);
@@ -671,7 +681,7 @@ export function statements(b: Book, span: Period, current?: number) {
 // Read historical charts from finalized entries only, without altering the
 // current open week's ledger or discarding earlier closed weeks in its quarter.
 export function closedStatements(b: Book, span: Period) {
-  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の財務諸表はまだ未接続です");
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") return yenClosedStatements(b,span);
   if (!b.delta.some(Boolean)) return statements(b, span);
   return statements(
     {
@@ -682,37 +692,44 @@ export function closedStatements(b: Book, span: Period) {
     span,
   );
 }
-export type Statement = ReturnType<typeof statements>[number];
 const ratio = (a: number, b: number, k = 100) => (b > 0 ? (a * k) / b : null);
-export function metrics(r: Statement, prior?: Statement) {
+export function metrics(r: Statement, prior?: Statement): Record<string,number|null> {
   const { sales, gross, operating, net, start, end, d } = r;
-  const capital = (x: number[]) => equity(x) - x[A.Loan] - x[A.Cash];
-  const avg = (fn: (x: number[]) => number) => (fn(start) + fn(end)) / 2;
+  const yen = r.moneyUnit === "JPY";
+  const asset = (x: number[]) => assets(x,r.moneyUnit);
+  const eq = (x: number[]) => equity(x,r.moneyUnit);
+  const capital = (x: number[]) => yen ? sumMoney([eq(x),-x[A.Loan],-x[A.Cash]]) : eq(x) - x[A.Loan] - x[A.Cash];
+  const avg = (fn: (x: number[]) => number) => yen ? fn(start)/2 + fn(end)/2 : (fn(start) + fn(end)) / 2;
   return {
     "売上成長率 (%)":
-      prior && r.last - r.first === prior.last - prior.first
+      prior && (!yen || (prior.moneyUnit === "JPY" && r.complete && prior.complete)) && r.last - r.first === prior.last - prior.first
         ? ratio(sales - prior.sales, prior.sales)
         : null,
     "売上総利益率 (%)": ratio(gross, sales),
     "営業利益率 (%)": ratio(operating, sales),
     "純利益率 (%)": ratio(net, sales),
-    "ROE (%)": ratio(net, avg(equity)),
-    "ROA (%)": ratio(net, avg(assets)),
+    "ROE (%)": ratio(net, avg(eq)),
+    "ROA (%)": ratio(net, avg(asset)),
     "ROIC (%)": ratio(operating * 0.8, avg(capital)),
-    "自己資本比率 (%)": ratio(equity(end), assets(end)),
+    "自己資本比率 (%)": ratio(eq(end), asset(end)),
     "流動比率 (%)": ratio(
-      assets(end) - end[A.Plant],
-      -end[A.Payable] - end[A.Unpaid],
+      yen ? subtractMoney(asset(end), end[A.Plant]) : asset(end) - end[A.Plant],
+      yen ? sumMoney([-end[A.Payable],-end[A.Unpaid]]) : -end[A.Payable] - end[A.Unpaid],
     ),
-    "D/Eレシオ (倍)": ratio(-end[A.Loan], equity(end), 1),
+    "D/Eレシオ (倍)": ratio(-end[A.Loan], eq(end), 1),
     "在庫回転率 (回)": ratio(
       d[A.Cost],
       avg((x) => x[A.Inventory]),
       1,
     ),
-    "総資産回転率 (回)": ratio(sales, avg(assets), 1),
-    "フリーCF (万円)": r.operatingCF + r.investingCF,
-    "EBITDA (万円)": operating + d[A.Depreciation],
+    "総資産回転率 (回)": ratio(sales, avg(asset), 1),
+    ...(yen ? {
+      "フリーCF (円)": addMoney(r.operatingCF,r.investingCF),
+      "EBITDA (円)": addMoney(operating,d[A.Depreciation]),
+    } : {
+      "フリーCF (万円)": r.operatingCF + r.investingCF,
+      "EBITDA (万円)": operating + d[A.Depreciation],
+    }),
   };
 }
 export function upgradeBook(b: Book) {

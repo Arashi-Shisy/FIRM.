@@ -1,5 +1,5 @@
 import { A, post, settle, facilityDepreciation, type Book } from "./accounting";
-import { addMoney, subtractMoney, assertMoney, mulDivMoney } from "./money";
+import { addMoney, subtractMoney, assertMoney, mulDivMoney, sumMoney } from "./money";
 import { depreciateFacilityCohorts } from "./facilityCohorts";
 import { yenEquipmentSummary } from "./yenEquipment";
 import { closeEquipmentCash } from "./equipmentCash";
@@ -7,10 +7,10 @@ import { closeSegments } from "./companySegments";
 
 export function yenEarnings(v: number[]) {
   const sales = assertMoney(-v[A.Sales]), gross = subtractMoney(sales, v[A.Cost]);
-  const operating = [A.Wages, A.Research, A.Ads, A.Depreciation, A.Admin, A.Loss]
-    .reduce((n, a) => subtractMoney(n, v[a]), gross);
-  const ordinary = [A.Interest, A.Gain, A.Income, A.Disposal]
-    .reduce((n, a) => subtractMoney(n, v[a]), operating);
+  const operating = sumMoney([gross, ...[A.Wages, A.Research, A.Ads, A.Depreciation, A.Admin, A.Loss]
+    .map((a) => -assertMoney(v[a]))]);
+  const ordinary = sumMoney([operating, ...[A.Interest, A.Gain, A.Income, A.Disposal]
+    .map((a) => -assertMoney(v[a]))]);
   return { sales, gross, operating, ordinary, net: subtractMoney(ordinary, v[A.Tax]) };
 }
 function validWeek(b: Book, week: number, limit: number) {
