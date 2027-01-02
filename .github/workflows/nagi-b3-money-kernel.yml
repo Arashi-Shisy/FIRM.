@@ -1,0 +1,17 @@
+name: B3-0 safe money kernel verification
+on: push
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1df4d6642d25a6906b8c1fc173922c71cf67f8e1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --import tsx --test tests/money.test.js
+      - run: npm run build
+      - run: npm test
