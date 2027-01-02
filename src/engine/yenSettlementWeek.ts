@@ -1,4 +1,4 @@
-﻿import type { Game } from "./types";
+import type { Game } from "./types";
 import {
   A,
   settle,
@@ -9,7 +9,11 @@ import {
   carrying,
 } from "./accounting";
 import { companiesForWeek } from "./business";
-import { live } from "./contracts";
+import { live, contractRound } from "./contracts";
+import { lines, tradeViews } from "./portfolio";
+import { verifyCurrentYenContract } from "./yenContractSuccession";
+import { saleable } from "./lifecycle";
+import type { Company } from "./business";
 import { auditFieldStaffWorld } from "./fieldStaff";
 import {
   auditFacilityCohortWorld,
@@ -17,16 +21,93 @@ import {
 } from "./facilityCohorts";
 import { auditYenGroupBasis } from "./yenGroupBasis";
 import { closeYenGroup } from "./yenConsolidation";
-import { payYenPayroll } from "./yenPayroll";
+import { payYenPayrollsOnDraft } from "./yenPayroll";
 import { weeklyYenInterest } from "./yenCashPlan";
 import { yenEquipmentSummary } from "./yenEquipment";
 import { sumMoney, subtractMoney, addMoney } from "./money";
 import { PLAYER_BOOK_WEEKS } from "./history";
 import { closeYenStartup } from "./yenStartup";
 
-// Integration boundary for real books in weeks with no market activity.
-// Never advance a production, retail, trading or development assignment
-// through a financial close without running its operating phase.
+import { beginOrgWeek, finishOrgWeek } from "./orgManagement";
+import {
+  beginProductProfitWeek,
+  finishProductProfitWeek,
+} from "./productProfitCapture";
+import { beginCareerWork, finishCareerWork } from "./careerExperience";
+import { facilityAccess, facilityAllocation, lineSkill } from "./facilities";
+import { settleYenStoresOnDraft } from "./exchange";
+import { execute } from "./operations";
+import type { Unit } from "./types";
+
+function unsupported(u: Unit) {
+  return (
+    u.task &&
+    (![1, 2, 3, 6].includes(u.task.role) || u.role !== u.task.role || u.vacancy)
+  );
+}
+
+function deliverContracts(g: Game, all: Company[]) {
+  const e = g.economy,
+    deals = e.contracts.filter(live);
+  if (new Set(e.contracts.map((d) => d.id)).size !== e.contracts.length)
+    throw Error("契約番号が重複しています");
+  const byId = new Map(deals.map((d) => [d.id, d]));
+  for (const d of deals) {
+    verifyCurrentYenContract(g, d);
+    const item = all[d.seller].state.items[d.sku];
+    if (
+      ![d.seller, d.buyer].includes(d.owner) ||
+      d.seller === d.buyer ||
+      !Number.isSafeInteger(d.count) ||
+      d.count <= 0 ||
+      !Number.isSafeInteger(d.price) ||
+      d.price <= 0 ||
+      !Number.isSafeInteger(d.sku) ||
+      !Number.isSafeInteger(d.item) ||
+      !item ||
+      !saleable(item) ||
+      !g.items[d.item] ||
+      g.items[d.item].own ||
+      (item.own ? item.category !== g.items[d.item].name : d.sku !== d.item) ||
+      (d.status === "pending" && d.start != null && d.start !== g.week)
+    )
+      throw Error("円契約の当事者・数量・単価・商品が不正です");
+  }
+  const bound = new Set<string>();
+  for (const c of all) {
+    c.views = tradeViews(c.state.units);
+    for (const u of c.state.units)
+      for (const t of lines(u.task)) {
+        const d = byId.get(t.contractId!),
+          key = c.id + "/" + t.contractId;
+        if (
+          !d ||
+          bound.has(key) ||
+          t.role !== u.role ||
+          t.buy !== (u.role === 6) ||
+          c.id !== (t.buy ? d.buyer : d.seller) ||
+          t.company !== (t.buy ? d.seller : d.buyer) ||
+          t.item !== (t.buy ? d.item : d.sku) ||
+          !Number.isSafeInteger(t.count) ||
+          t.count < 1 ||
+          u.ids.some((id) => !Number.isFinite(g.people[id]?.skills[u.role]))
+        )
+          throw Error("円契約の実担当・取引先が不明かスポット営業が未接続です");
+        bound.add(key);
+      }
+  }
+  if (!deals.length) return;
+  for (const d of deals)
+    for (const id of [d.seller, d.buyer])
+      if (!bound.has(id + "/" + d.id))
+        throw Error("円契約の両社の実担当が未確定です");
+  const round = contractRound(g, all, g.week);
+  round.review();
+  for (const d of round.active) round.fulfill(d);
+  round.summarize();
+}
+
+// Internal production and settlement week. Never silently drop market assignments.
 export function advanceYenSettlementWeek(source: Game) {
   const { scope } = auditYenGroupBasis(source),
     home = source.companies.length,
@@ -35,10 +116,12 @@ export function advanceYenSettlementWeek(source: Game) {
     source.homeView ||
     source.book!.failed != null ||
     source.book!.closed ||
-    source.economy.contracts.some(live) ||
-    source.units.some((u) => u.task) ||
+    source.economy.contracts.some(
+      (d) => live(d) && (!d.id || !["active", "pending"].includes(d.status)),
+    ) ||
+    source.units.some(unsupported) ||
     source.economy.firms.some(
-      (f) => !f.business || f.business.units.some((u) => u.task),
+      (f) => !f.business || f.business.units.some(unsupported),
     )
   )
     throw Error("円決算週の営業・稼働依存は未接続です");
@@ -47,7 +130,18 @@ export function advanceYenSettlementWeek(source: Game) {
   let g = structuredClone(source);
   for (const [id, f] of source.economy.firms.entries())
     if (f.business?.management?.entry?.closing) g = closeYenStartup(g, id);
-  for (const c of companiesForWeek(g, w)) {
+  beginCareerWork(g);
+  const all = companiesForWeek(g, w);
+  for (const c of all) {
+    const b = c.state.book!;
+    if (!b.closed && b.failed == null) {
+      settle(b);
+      c.state.cash = b.balance[A.Cash];
+    }
+  }
+  payYenPayrollsOnDraft(all);
+  const active = new Set<number>();
+  for (const c of all) {
     const s = c.state,
       b = s.book!,
       f = g.economy.firms[c.id];
@@ -68,12 +162,77 @@ export function advanceYenSettlementWeek(source: Game) {
         throw Error("円破綻法人の支配・人員整理が未完了です");
       windDown(b, w);
     } else {
-      settle(b);
-      s.cash = b.balance[A.Cash];
-      payYenPayroll(c);
+      const producing = s.units.some((u) => u.task);
+      if (producing) {
+        active.add(c.id);
+        beginOrgWeek(s, w, c.employees);
+        beginProductProfitWeek(s, w, c.employees, f ? "firm:" + c.id : "home");
+        for (const p of inventory) delete p.weekly;
+      }
+      b.running = 0;
+
       playerPost(s, A.Interest, A.Cash, weeklyYenInterest(s));
       playerPost(s, A.Admin, A.Cash, yenEquipmentSummary(b).fee);
+      if (producing) {
+        const allocation = facilityAllocation(s);
+        for (const u of s.units) {
+          const t = u.task;
+          if (t?.role !== 1) continue;
+          const p = s.items[t.item];
+          if (!p || !Number.isSafeInteger(t.item))
+            throw Error("円生産品目が不正です");
+          const indices = u.facilityAllocationId
+            ? undefined
+            : facilityAccess(allocation, u);
+          u.status = execute(
+            s,
+            t,
+            lineSkill(s, u, p),
+            u.ids,
+            undefined,
+            indices,
+            undefined,
+            undefined,
+            { company: c, unit: u },
+          );
+        }
+      }
+    }
+  }
+  deliverContracts(g, all);
+  if (all.some((c) => c.state.units.some((u) => u.task?.role === 3)))
+    settleYenStoresOnDraft(g, all);
+  for (const c of all) {
+    const s = c.state,
+      b = s.book!,
+      f = g.economy.firms[c.id],
+      producing = active.has(c.id);
+    if (b.closed) continue;
+    if (b.failed == null) {
+      if (producing) {
+        b.stock = {};
+        for (const [id, p] of s.items.entries()) {
+          if (p.qty) b.stock[id] = [p.qty, carrying(p, "JPY")];
+          if (f && (p.qty || p.own || f.business!.inventory[id]))
+            f.business!.inventory[id] = p;
+        }
+        const after = f ? Object.values(f.business!.inventory) : s.items;
+        if (
+          sumMoney(after.map((p) => carrying(p, "JPY"))) !==
+          b.balance[A.Inventory]
+        )
+          throw Error("円生産後の実在庫原価が不一致です");
+      }
       closeBook(b, w, c.id === home ? PLAYER_BOOK_WEEKS : undefined);
+      if (producing) {
+        finishOrgWeek(s, b.weeks.at(-1)!, w);
+        finishProductProfitWeek(s, b.weeks.at(-1)!, w);
+        if (f) {
+          f.business!.brand = s.brand;
+          f.business!.orgWeek = s.orgWeek;
+          f.business!.productProfit = s.productProfit;
+        }
+      }
     }
     s.cash = b.balance[A.Cash];
     s.debt = subtractMoney(-b.balance[A.Loan], b.internalDebt ?? 0);
@@ -82,6 +241,7 @@ export function advanceYenSettlementWeek(source: Game) {
       f.debt = s.debt;
     }
   }
+  finishCareerWork(g);
   closeYenGroup(g, w);
   g.week = addMoney(w, 1);
   for (const b of [g.book!, ...g.economy.firms.map((f) => f.book)]) {

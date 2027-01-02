@@ -1,4 +1,4 @@
-import { requirePlayableMoneyWorld, resolveMoneyUnit } from "./money";
+import { addMoney,assertMoney,mulDivMoney,sumMoney,transactionAmount,requirePlayableMoneyWorld, resolveMoneyUnit } from "./money";
 import { transactJPY } from "./yenTransactions";
 import type { YenMarketTotals } from "./yenTradeExecution";
 import {
@@ -33,7 +33,9 @@ import { consumerDemand, potentialDemand } from "./consumerDemand";
 import { tradeViews } from "./portfolio";
 import { activity } from "./workforce";
 import { MARKET_WEEKS, historyGroups, type HistorySpan } from "./history";
-import { operatingCost, recordUse, retail, facilityAccess } from "./facilities";
+import { remainingYenCohort } from "./yenCohortUse";
+import { finishStoreExperience } from "./yenFieldCapacity";
+import { operatingCost, recordUse, retail, facilityAccess,facilityAllocation,facilityRemaining,loadFor } from "./facilities";
 import { awareness, fame } from "./publicity";
 import { relationKey } from "./indexes";
 import { productionPlan, purchaseRoom } from "./planning";
@@ -774,7 +776,36 @@ export function clearMarkets(
   all: Company[],
   snapshots?: ReturnType<typeof materialFlows>,
 ) {
-  requirePlayableMoneyWorld(g); // Price formation and full JPY market execution are not connected yet.
+  requirePlayableMoneyWorld(g);
+  runMarkets(g,week,all,snapshots,false);
+}
+
+// Only for the private clone owned by advanceYenSettlementWeek.
+export function settleYenStoresOnDraft(g:Game,all:Company[]){
+  if(g.moneyUnit!=="JPY"||g.economyScale!=="expanded-v1"||
+    all.length!==g.companies.length+1||all.at(-1)?.state!==g||
+    all.some((c,i)=>c.id!==i||c.state.book?.moneyUnit!=="JPY"||c.state.week!==g.week)||
+    !Number.isFinite(g.economy.demand)||!Array.isArray(g.economy.prices))
+    throw Error("円店頭市場の週・法人・需要が不正です");
+  runMarkets(g,g.week,all,undefined,true);
+}
+
+function yenShops(g:Game){
+  const facilities=facilityAllocation(g),shops=new Map<import("./types").Unit,number>();
+  for(const u of g.units){
+    const t=u.task;
+    if(t?.role!==3)continue;
+    if(!Number.isSafeInteger(t.rate)||t.rate<=0||!t.list.length||
+       t.list.some(id=>!Number.isSafeInteger(id)||!g.items[id]||g.items[id].mat)||
+       !(u.facilityAllocationId||u.facilityLine))throw Error("円店舗の専用設備・品目・価格設定が不正です");
+    const remaining=u.facilityAllocationId?remainingYenCohort(g,u,retail)
+      :facilityRemaining(g.book,retail,facilityAccess(facilities,u));
+    shops.set(u,Math.min(loadFor(g,u),Math.floor(remaining)));
+  }
+  return {facilities,shops};
+}
+
+function runMarkets(g:Game,week:number,all:Company[],snapshots:ReturnType<typeof materialFlows>|undefined,yen:boolean){
   const e = g.economy;
   const listings = g.items.map(() => [] as Listing[]);
   const launchCount = new Map<string, number>();
@@ -793,6 +824,7 @@ export function clearMarkets(
         u.retailSales.items[item] = { qty: 0, amount: 0 };
     }
     if (a.book?.failed != null) continue;
+    const storePlan=yen?yenShops(a):undefined;
     const remaining = a.items.map((x) => x.qty ?? 0);
     // Keep the exact legacy path until a store explicitly specifies origins.
     const selective = a.units.some(
@@ -823,7 +855,7 @@ export function clearMarkets(
       if (!u.ids.length || !t) continue;
       if (t.role !== 3) continue;
       revenues.set(u, 0);
-      const plan = (c.plan ??= productionPlan(a));
+      const plan = storePlan??(c.plan ??= productionPlan(a));
       const cap = plan.shops.get(u) ?? 0;
       if (!cap) {
         revenues.delete(u);
@@ -887,8 +919,11 @@ export function clearMarkets(
             x.life?.price ??
             Math.max(
               1,
-              Math.round((Math.max(reference, x.cost ?? 0) * t.rate) / 100),
+              yen ? Math.max(mulDivMoney(reference,t.rate,100,"round"),
+                x.qty?mulDivMoney(carrying(x,"JPY"),t.rate,transactionAmount(100,x.qty),"round"):0)
+                :Math.round((Math.max(reference, x.cost ?? 0) * t.rate) / 100),
             );
+          if(yen && assertMoney(price)<1)throw Error("円店頭価格が不正です");
           const launchBonus = launchChoiceBonus(model, week);
           listings[id].push({
             ...(launchBonus ? { launchBonus } : {}),
@@ -919,7 +954,7 @@ export function clearMarkets(
             settle: (sold, market) => {
               if (resolveMoneyUnit(a.moneyUnit) === "JPY") {
                 if (!market) throw Error("店頭市場の円会計集計が未準備です");
-                settleYenRetail(c, u, item, sold, price, sliceRange(part.parts, sold), revenues, market, facilityAccess(plan.facilities, u));
+                settleYenRetail(c, u, item, sold, price, sliceRange(part.parts, sold), revenues, market, u.facilityAllocationId?undefined:facilityAccess(plan.facilities, u));
                 return;
               }
               const before = carrying(x);
@@ -985,7 +1020,7 @@ export function clearMarkets(
     if (p.own || p.mat) continue;
     const previous = e.markets[id],
       products = listings[id];
-    const supply = products.reduce((s, x) => s + x.supply, 0);
+    const supply = products.reduce((s, x) => yen?addMoney(s,x.supply):s+x.supply, 0);
     const tech = Math.max(1, ...products.map((x) => x.performance));
     const season = 1 + 0.14 * Math.cos((2 * Math.PI * (week + id * 5)) / 52);
     const preference = preferences(
@@ -994,12 +1029,12 @@ export function clearMarkets(
     );
     const elasticity = 0.65 + preference[0] * 2;
     const average = previous?.average ?? p.price;
-    const offered =
+    const offered = yen?mulDivMoney(sumMoney(products.map(x=>transactionAmount(x.price,x.supply))),1,Math.max(1,supply),"round"):
       products.reduce((s, x) => s + x.price * x.supply, 0) /
       Math.max(1, supply);
     const launches = launchCount.get(p.name) ?? 0;
     const base = g.worldSize
-      ? potentialDemand(g.worldSize, !!g.industrial, p.price, id)
+      ? potentialDemand(g.worldSize, !!g.industrial, yen?p.price/10000:p.price, id)
       : 14 +
         ((id * 7) % 10) +
         Math.round(
@@ -1070,6 +1105,8 @@ export function clearMarkets(
       products: [],
       history: [],
     };
+    if(yen && (assertMoney(p.price)<1||assertMoney(average)<1||assertMoney(demand)<0))
+      throw Error("円市場の基準価格・需要が不正です");
     allocate(products, demand, m, p.price, !!g.industrial);
     let sold = 0,
       amount = 0;
@@ -1086,7 +1123,7 @@ export function clearMarkets(
       m.products.push(x);
     }
     m.deferred = Math.min(demand, supply) - sold;
-    if (sold) m.average = Math.round((100 * amount) / sold) / 100;
+    if (sold) m.average = yen?mulDivMoney(amount,1,sold,"round"):Math.round((100 * amount) / sold) / 100;
     if (previous) {
       const total = previous.products.reduce((v, x) => v + x.sold, 0);
       const sorted = previous.products.slice().sort((a, b) => b.sold - a.sold);
@@ -1111,14 +1148,16 @@ export function clearMarkets(
     m.quarterVolumes = previous?.quarterVolumes;
     e.markets[id] = m;
   }
-  for (const [u, amount] of revenues) u.status = "店頭売上 " + amount + "万円";
+  for (const [u, amount] of revenues) u.status = "店頭売上 " + amount + (yen?"円":"万円");
+  if(yen)for(const {state} of all)for(const u of state.units)
+    if(u.task?.role===3 && u.fieldStaff?.count && revenues.has(u))finishStoreExperience(state,u,loadFor(state,u));
   g.items.forEach((p, id) => {
     const prev = e.markets[id];
     if (p.mat) {
       const deals = trades.filter((t) => t.item === id && t.amount);
-      const qty = deals.reduce((s, t) => s + t.qty, 0);
-      const amount = deals.reduce((s, t) => s + t.amount!, 0);
-      const average = qty ? round(amount / qty) : (prev?.average ?? p.price);
+      const qty = deals.reduce((s, t) => yen?addMoney(s,t.qty):s+t.qty, 0);
+      const amount = deals.reduce((s, t) => yen?addMoney(s,t.amount!):s+t.amount!, 0);
+      const average = qty ? (yen?mulDivMoney(amount,1,qty,"round"):round(amount / qty)) : (prev?.average ?? p.price);
       const snapshot = snapshots?.flows.get(id);
       let fulfilled = 0;
       for (const t of deals) {
@@ -1172,7 +1211,7 @@ export function clearMarkets(
           ]);
       }
     }
-    e.prices[id] = Math.round((100 * market.average) / p.price);
+    e.prices[id] = yen?mulDivMoney(market.average,100,p.price,"round"):Math.round((100 * market.average) / p.price);
   });
   for (const c of all) {
     const a = c.state;
@@ -1206,6 +1245,7 @@ export function clearMarkets(
         : 0;
       a.brand = bound(a.brand + Math.sign(target - a.brand), 0, 100);
     }
+    if(yen)continue; // Keep the audited yen carrying amount through the store close.
     for (const [id, p] of a.items.entries())
       if (p.qty) {
         const market = e.markets[category(a, id)];

@@ -1,3 +1,4 @@
+import {fieldSupport} from "./yenFieldCapacity";
 import { productionCoefficient } from "./productionCoefficients";
 import type { Game, Item, Task, Unit } from "./types";
 import { field, skill, materials } from "./catalog";
@@ -266,7 +267,12 @@ export function staffingGuide(g: Game, u: Unit) {
 }
 
 export function laborOutput(g: Game, u: Unit, p: Item) {
-  return u.ids.length ? throughput(p, lineSkill(g, u, p), 0) : 0;
+  if(!u.ids.length)return 0;
+  const base=throughput(p, lineSkill(g, u, p), 0);
+  if(g.moneyUnit!=="JPY"||!u.fieldStaff?.count)return base;
+  const output=base+Math.floor(fieldSupport(g,u).points*productionCoefficient(p));
+  if(!Number.isSafeInteger(output))throw Error("生産能力が範囲外です");
+  return output;
 }
 export function loadFor(g: Game, u: Unit) {
   const t = u.task;
@@ -277,7 +283,8 @@ export function loadFor(g: Game, u: Unit) {
       : 10
     : Infinity;
   if (t?.role === 3)
-    return Math.min(ceiling, 3 + Math.floor(lineSkill(g, u) / 12));
+    return Math.min(ceiling, 3 + Math.floor(lineSkill(g, u) / 12) +
+      (g.moneyUnit==="JPY" && u.fieldStaff?.count ? fieldSupport(g,u).points : 0));
   if (t?.role !== 1 || t.stock === 0) return 0;
   return Math.min(
     ceiling,

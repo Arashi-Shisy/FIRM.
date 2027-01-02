@@ -1,4 +1,5 @@
 import { prepareYenProductionMetric } from "./careerMetrics";
+import { prepareYenCohortUse } from "./yenCohortUse";
 import { prepareYenProductionWork } from "./careerExperience";
 import { prepareYenProductionReview } from "./personnelReviewEvidence";
 import { A, carrying, playerPost, receiveExactTotal, withdraw } from "./accounting";
@@ -193,7 +194,9 @@ export function produceJPY({
   playerPost(draftState,A.Inventory,A.Cash,operating);
   const running = addMoney(nonnegative(book.running ?? 0),operating);
   const usage = quantity / productionCoefficient(output);
-  const equipment = prepareYenFacilityUse(book,facility(output),usage,facilityIndices);
+  const equipment = unit?.facilityAllocationId!=null
+    ? prepareYenCohortUse(g,unit,facility(output),usage,facilityIndices)
+    : prepareYenFacilityUse(book,facility(output),usage,facilityIndices);
   const patches = [
     prepareOrgYenProduction(g,unit,sku,quantity),
     prepareProfitYenProduction(g,sku,consumed),

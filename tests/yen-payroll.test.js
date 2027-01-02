@@ -86,3 +86,17 @@ test("巨大現場集計の兆円給与は1回の実仕訳、個人を生成せ�
   assert.equal(g.people.length,namedPeople);
   assert.equal(g.book.delta[A.Wages],forecast.total);assert.equal(checksum(g.book.delta),0n);
 });
+
+import {weeklyPayrollSummaries} from "../src/engine/yenPayroll.ts";
+test("円週次の実所属索引は法人別監査と一致し、移籍後の旧名簿と別世界を拒否",()=>{
+  const c=fixture(),g=c.state;
+  const all=[c,...[1,2].map(id=>({id,employees:[id===1?3:2],state:{...g,units:[],
+    book:g.economy.firms[id]?.book??openBook(1000,0,0,0,undefined,"JPY")}}))];
+  assert.deepEqual(weeklyPayrollSummaries(all),all.map(yenPayrollSummary));
+  g.economy.profiles[4].employer=1;
+  assert.throws(()=>weeklyPayrollSummaries(all),/所属/);
+  all[1].employees.push(c.employees.pop());
+  assert.deepEqual(weeklyPayrollSummaries(all),all.map(yenPayrollSummary));
+  all[1].state.people=g.people.slice();
+  assert.throws(()=>weeklyPayrollSummaries(all),/正本/);
+});

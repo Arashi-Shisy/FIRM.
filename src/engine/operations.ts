@@ -1,6 +1,8 @@
 import { requirePlayableMoneyWorld, resolveMoneyUnit, transactionAmount } from "./money";
 import { planYenProductionQuantity, produceJPY, yenOperatingCost } from "./yenProduction";
 import { assertYenCompany } from "./yenTradeExecution";
+import {productionExperience} from "./yenFieldCapacity";
+import { remainingYenCohort } from "./yenCohortUse";
 import type { Company } from "./business";
 import type { Unit } from "./types";
 import { recordSegmentActivity, manufacturerOf, type Manufacturer } from "./companySegments";
@@ -16,7 +18,7 @@ import {
   operatingCost,
   recordUse,
   facility,
-  facilityRemaining,
+  facilityRemaining, laborOutput,
 } from "./facilities";
 import { progress } from "./recruitment";
 import { note, start, available } from "./lifecycle";
@@ -292,10 +294,14 @@ function executeYenProduction(
       spec.capacity<0||spec.used<0||spec.used>spec.capacity))
       throw Error("生産設備残容量が不正です");
   }
-  const remaining=facilityRemaining(g.book,key,facilityLots);
+  const remaining=unit.facilityAllocationId!=null
+    ? remainingYenCohort(g,unit,key)
+    : facilityRemaining(g.book,key,facilityLots);
+  const labor=unit.fieldStaff?.count?laborOutput(g,unit,p):undefined;
   const cap=Math.min(
     Math.floor(remaining*productionCoefficient(p)+1e-9),
-    planned??Math.min(throughput(p,s,0),t.target??Infinity,Math.max(0,(t.stock??Infinity)-(p.qty??0))),
+    labor??Infinity,
+    planned??Math.min(labor??throughput(p,s,0),t.target??Infinity,Math.max(0,(t.stock??Infinity)-(p.qty??0))),
   );
   if(!Number.isSafeInteger(cap)||cap<0)throw Error("生産能力数量が不正です");
   if(!cap)return t.target===0?"計画休止":!remaining?"生産設備不足":"在庫充足";
@@ -303,11 +309,13 @@ function executeYenProduction(
   if(!plan.quantity)return "不足："+plan.missing.join("・");
   const fee=yenOperatingCost(p);
   if(g.cash<transactionAmount(fee,plan.quantity))return "操業資金不足";
+  const staff=labor?productionExperience(g,unit,plan.quantity,labor):undefined;
   const result=produceJPY({
     company,sku:t.item,quantity:plan.quantity,operatingFeePerUnit:fee,
     workmanship:productionQualityAbility(s,ids.length),unit,facilityIndices:facilityLots,
     personnel:{planned},
   });
+  if(staff)unit.fieldStaff=staff;
   return result.quantity+" 個 生産";
 }
 export function execute(

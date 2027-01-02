@@ -1,4 +1,5 @@
 import { A, type Book } from "./accounting";
+import {addPoints,pointTicks,usedPoints,withUsage,type EquipmentUsage} from "./equipmentUsage";
 import { economyScale } from "./fieldStaff";
 import { facility, packageFor, retail } from "./facilities";
 import type { Game, Item, Unit } from "./types";
@@ -22,7 +23,7 @@ export interface FacilityCohort extends FacilityCohortSpec {
   remaining: number;
   unitValue: number;
   usageWeek: number;
-  allocations: { unitId: string; count: number; used: number }[];
+  allocations: (EquipmentUsage & { unitId: string; count: number })[];
 }
 export type FacilityCohorts = FacilityCohort[];
 export interface FacilityAllocationTarget {
@@ -115,7 +116,7 @@ function assertCohort(c: FacilityCohort) {
         !seen.has(a.unitId) &&
         positive(a.count) &&
         natural(a.used) &&
-        a.used <= multiply(a.count, c.capacity),
+        usedPoints(a) <= multiply(a.count, c.capacity),
       "設備の重複割当または稼働上限超過です",
     );
     seen.add(a.unitId);
@@ -151,7 +152,7 @@ export function aggregateFacilityTotals(cohorts: FacilityCohorts) {
       totals.allocated,
       sum(c.allocations.map((a) => a.count)),
     ]);
-    totals.used = sum([totals.used, sum(c.allocations.map((a) => a.used))]);
+    for (const a of c.allocations) totals.used=addPoints(totals.used,usedPoints(a));
   }
   return totals;
 }
@@ -270,7 +271,7 @@ export function releaseFacilityCohort(
     a &&
       positive(count) &&
       count <= a.count &&
-      a.used <= multiply(a.count - count, c.capacity),
+      usedPoints(a) <= multiply(a.count - count, c.capacity),
     "使用済み設備または割当数を超える設備は解放できません",
   );
   const allocations = c.allocations.flatMap((x) =>
@@ -346,7 +347,7 @@ export function facilityUnitCapacity(
     if (!a) continue;
     compatible(c, target);
     capacity = sum([capacity, multiply(a.count, c.capacity)]);
-    used = sum([used, a.used]);
+    used = addPoints(used,usedPoints(a));
     count = sum([count, a.count]);
   }
   return { count, capacity, used, remaining: capacity - used };
@@ -366,7 +367,7 @@ export function beginFacilityCohortWeek(
       : {
           ...c,
           usageWeek: week,
-          allocations: c.allocations.map((a) => ({ ...a, used: 0 })),
+          allocations: c.allocations.map((a) => withUsage(a,0)),
         },
   );
 }
@@ -376,6 +377,7 @@ export function recordFacilityCohortUse(
   target: FacilityAllocationTarget,
   week: number,
   points: number,
+  moneyUnit?: "JPY",
 ) {
   const c = selected(cohorts, id);
   compatible(c, target);
@@ -383,14 +385,14 @@ export function recordFacilityCohortUse(
   requireFacility(
     a &&
       week === c.usageWeek &&
-      natural(points) &&
-      points <= multiply(a.count, c.capacity) - a.used,
+      (natural(points)||(moneyUnit==="JPY" && pointTicks(points)>0)) &&
+      addPoints(usedPoints(a),points) <= multiply(a.count, c.capacity),
     "設備の稼働週または稼働上限が不正です",
   );
   return replace(cohorts, c, {
     ...c,
     allocations: c.allocations.map((x) =>
-      x === a ? { ...a, used: sum([a.used, points]) } : x,
+      x === a ? withUsage(a,addPoints(usedPoints(a),points)) : x,
     ),
   });
 }
@@ -431,6 +433,7 @@ export function auditFacilityCohortBook(
   const totals = aggregateFacilityTotals(cohorts);
   for (const c of cohorts)
     for (const a of c.allocations) {
+      requireFacility(a.usedRemainder===undefined||book.moneyUnit==="JPY","稼働端数は円設備専用です");
       const target = targets.get(a.unitId);
       requireFacility(target, "設備の割当先が法人内にありません");
       compatible(c, target);

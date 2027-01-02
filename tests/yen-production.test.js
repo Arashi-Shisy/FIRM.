@@ -195,3 +195,57 @@ test("実生産の任意callback・偽製造者・未接続役割・人材品質
   finishCareerWork(g);assert.equal(g.economy.profiles[0].productExperience,undefined);
   const p=finish(f);assert.equal(g.orgWeek.allocated.production[3]??0,0);assert.equal(Object.keys(p.flows??{}).length,0);
 });
+
+import {facilityUnitCapacity,beginFacilityCohortWeek,releaseFacilityCohort} from "../src/engine/facilityCohorts.ts";
+test("円集計生産で5個/ptの実設備を1個ずつ消費し、端数と同週使用量を維持",()=>{
+  const f=fixture({cash:100000}),g=f.state,b=g.book;
+  g.economyScale="expanded-v1";f.output.name="シャンプー";f.output.inputs=[];
+  f.unit.facilityAllocationId="line";b.equipment=[];
+  const key=facility(f.output),target={role:1,key,id:"line"};
+  b.facilityCohorts=[{id:"batch",kind:"production",key,capacity:10,life:260,remaining:260,count:1,unitValue:100,
+    unitCost:100,unitFee:1,usageWeek:1,acquiredWeek:1,allocations:[{unitId:"line",count:1,used:9}]}];
+  const one={...options(f),quantity:1,facilityIndices:undefined};
+  assert.throws(()=>produceJPY({...one,facilityIndices:[0]}),/二重/);
+  for(let i=1;i<=5;i++){
+    produceJPY(one);
+    assert.equal(facilityUnitCapacity(b.facilityCohorts,target).used,9+i/5);
+    if(i===1){
+      const restored=JSON.parse(JSON.stringify(b.facilityCohorts));
+      assert.equal(restored[0].allocations[0].usedRemainder,24);
+      assert.throws(()=>releaseFacilityCohort(restored,"batch","line",1),/使用/);
+    }
+  }
+  const before=JSON.stringify(g);
+  assert.throws(()=>produceJPY(one),/残容量/);assert.equal(JSON.stringify(g),before);
+  assert.equal(g.items[3].qty,6);assert.equal(b.balance[A.Inventory],22);
+  assert.equal(facilityUnitCapacity(beginFacilityCohortWeek(b.facilityCohorts,1),target).remaining,0);
+  assert.equal(facilityUnitCapacity(beginFacilityCohortWeek(b.facilityCohorts,2),target).remaining,10);
+});
+
+import {fieldSupport} from "../src/engine/yenFieldCapacity.ts";
+import {loadFor} from "../src/engine/facilities.ts";
+test("円現場は同数の専門職と現場を分ける方が一極集中より稼働、管理外の増員では品質不変",()=>{
+  for(const role of [1,3]){
+    const f=fixture(),g=f.state;
+    g.economyScale="expanded-v1";
+    g.economy.profiles=[{management:100},{management:100}];
+    g.people=[{skills:[0,60,0,60]},{skills:[0,60,0,60]}];
+    const unit=(ids,count)=>({role,ids,task:role===1?{role,item:3}:{role,list:[3]},
+      fieldStaff:{count,target:count,weeklyWage:300,experience:0,itemExperience:{},mastery:{}}});
+    const one=unit([0,1],40),a=unit([0],20),b=unit([1],20);
+    g.units=[one];g.economy.groups=[];
+    assert.equal(fieldSupport(g,one).supported,28);
+    const cap=loadFor(g,one);
+    one.fieldStaff.count=one.fieldStaff.target=100000;
+    assert.equal(loadFor(g,one),cap);
+    g.units=[a,b];assert.ok(loadFor(g,a)+loadFor(g,b)>cap);
+    assert.equal(fieldSupport(g,a,{spanAtFullAbility:10,pointsPerWorker:1.5}).points,15);
+  }
+  const make=count=>{
+    const f=crew(fixture({cash:1000000})),g=f.state;
+    g.economyScale="expanded-v1";g.people[0].skills=[0,60];g.economy.profiles[0].management=50;
+    f.unit.fieldStaff={count,target:count,weeklyWage:1,experience:0,itemExperience:{},mastery:{}};
+    run(f,2);return g.items[3].quality;
+  };
+  assert.ok(Number.isFinite(make(10)));assert.equal(make(10),make(1000));
+});

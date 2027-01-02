@@ -1,3 +1,4 @@
+import { addMoney,subtractMoney,transactionAmount,mulDivMoney } from "./money";
 import { recordCareerFact } from "./careerMilestones";
 import { recordReviewTrade } from "./personnelReviewEvidence";
 import {
@@ -352,7 +353,7 @@ export type Desk = {
   peers: Set<number>;
 };
 export function contractRound(g: Game, all: Company[], week: number) {
-  const e = g.economy;
+  const e = g.economy, yen=g.moneyUnit==="JPY";
   const desks = all.map(() => [] as Desk[]);
   const budgets = new Map<Unit, Desk>();
   function charge(s: Desk, cost: number, item: number, peer: number) {
@@ -379,6 +380,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
     selection?: ProductSelection,
     sellerItem?: number,
     requested = 0,
+    contractId?:number,
   ) {
     let best: Desk | undefined;
     for (const s of desks[id] ?? []) {
@@ -396,6 +398,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
       )
         continue;
       const t = s.unit.task;
+      if(yen && contractId!=null && (!isTrade(t)||t.contractId!==contractId))continue;
       if (isTrade(t)) {
         if (
           !satisfiesSelection(t.selection, selection) ||
@@ -490,7 +493,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
   function commit(d: Contract) {
     for (const id of [d.buyer, d.seller]) {
       const key = reservation(d, id);
-      reserved.set(key, (reserved.get(key) ?? 0) + d.count);
+      reserved.set(key, yen?addMoney(reserved.get(key)??0,d.count):(reserved.get(key) ?? 0) + d.count);
     }
   }
   const active: Contract[] = [];
@@ -503,7 +506,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
   }
   // Keep the complete player's ledger. Retire stale NPC bids once the next
   // quarterly review has had a chance to use their delivery record.
-  if (week > 0 && week % 13 === 0)
+  if (!yen && week > 0 && week % 13 === 0)
     e.contracts = e.contracts.filter(
       (d) =>
         live(d) ||
@@ -514,7 +517,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
     if (d.status === "pending") {
       d.status = "active";
       d.start = week;
-      d.end = week + d.term - 1;
+      d.end = yen?addMoney(week,d.term-1):week + d.term - 1;
     }
     if (d.status === "active") register(d);
   }
@@ -537,7 +540,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
       cost,
       contractSelection(d),
       d.owner === d.buyer ? d.sku : undefined,
-      d.count,
+      d.count,d.id,
     );
   function answer(d: Contract) {
     const a = all[d.owner],
@@ -745,7 +748,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
   }
   function review() {
     for (const c of all)
-      if (c.plan)
+      if (c.plan || (yen && !c.state.book?.closed && c.state.book?.failed==null))
         for (const unit of c.views ?? c.state.units)
           if ((unit.role === 2 || unit.role === 6) && unit.ids.length) {
             unit.managed = 0;
@@ -786,6 +789,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
         Number(!!b.internal) - Number(!!a.internal),
     );
     reserve();
+    if(yen)return; // Negotiation and policy bids are not part of the settlement week.
     for (const d of e.contracts) {
       if (d.status === "talk") answer(d);
       if (
@@ -1015,8 +1019,9 @@ export function contractRound(g: Game, all: Company[], week: number) {
         (seller.plan.pendingSales.get(d.sku) ?? 0) - d.count,
       );
     const balance = buyer.state.book!.balance;
-    const funds = buyer.state.cash + balance[A.Payable] + balance[A.Receivable];
-    const room = Math.floor(
+    const funds = yen?addMoney(addMoney(buyer.state.cash,balance[A.Payable]),balance[A.Receivable])
+      :buyer.state.cash + balance[A.Payable] + balance[A.Receivable];
+    const room = yen?mulDivMoney(Math.max(0,d.credit?funds:Math.min(buyer.state.cash,funds)),1,d.price,"floor"):Math.floor(
       Math.max(0, d.credit ? funds : Math.min(buyer.state.cash, funds)) /
         d.price,
     );
@@ -1039,18 +1044,24 @@ export function contractRound(g: Game, all: Company[], week: number) {
         : 0;
     if (done) {
       e.trades.at(-1)!.contractId = d.id;
-      d.amount += done * d.price;
-      d.profit += done * d.price - (seller.state.book!.delta[A.Cost] - before);
+      if(yen){
+        const amount=transactionAmount(d.price,done);
+        d.amount=addMoney(d.amount,amount);
+        d.profit=addMoney(d.profit,subtractMoney(amount,subtractMoney(seller.state.book!.delta[A.Cost],before)));
+      }else{
+        d.amount += done * d.price;
+        d.profit += done * d.price - (seller.state.book!.delta[A.Cost] - before);
+      }
       desk!.remaining -= done;
       remote!.remaining -= done;
     }
     d.last = done;
-    d.due += d.count;
-    d.delivered += done;
+    d.due=yen?addMoney(d.due,d.count):d.due+d.count;
+    d.delivered=yen?addMoney(d.delivered,done):d.delivered+done;
     d.reason =
       done === d.count
         ? undefined
-        : !buyer.plan || !seller.plan || x?.life?.salesEnd != null
+        : (!yen && (!buyer.plan || !seller.plan)) || x?.life?.salesEnd != null
           ? "取引停止"
           : sales <= done
             ? "取引管理能力不足"
@@ -1107,7 +1118,7 @@ export function contractRound(g: Game, all: Company[], week: number) {
         },
       ];
     if (d.reason)
-      d.misses[d.reason] = (d.misses[d.reason] ?? 0) + d.count - done;
+      d.misses[d.reason] = yen?addMoney(d.misses[d.reason]??0,d.count-done):(d.misses[d.reason] ?? 0) + d.count - done;
     if (desk && week === d.start) {
       const peer = all[other(d)].state.name;
       const label =

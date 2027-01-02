@@ -216,3 +216,36 @@ test("履歴配列上限は取引commit前に拒否、予約原本と共通catal
   assert.equal(seller.state.book.delta[A.Sales],0);assert.equal(buyer.state.book.delta[A.Inventory],0);
   trades.length=0;
 });
+
+test("円集計店舗の実売1個で1/6ptを使用し、予約元を超えた売上は原子拒否",()=>{
+  const {seller,item}=fixture(7,7,1000,true),g=seller.state,b=g.book,u=g.units[0];
+  item.name="シャンプー";g.economyScale="expanded-v1";b.equipment=[];
+  u.facilityAllocationId="shop";u.task={role:3,name:"店",label:"小売",list:[0],rate:1};
+  b.facilityCohorts=[{id:"shop-batch",kind:"retail",key:retail,capacity:10,life:260,remaining:260,count:1,
+    unitCost:100,unitFee:1,unitValue:100,acquiredWeek:1,usageWeek:1,allocations:[{unitId:"shop",count:1,used:9}]}];
+  const revenues=new Map([[u,0]]),market={sold:0,amount:0};
+  const sell=()=>settleYenRetail(seller,u,0,1,300,[{...stockSlices(item)[0],qty:1}],revenues,market);
+  sell();assert.equal(b.facilityCohorts[0].allocations[0].usedRemainder,20);
+  for(let i=0;i<5;i++)sell();
+  assert.deepEqual(b.facilityCohorts[0].allocations,[{unitId:"shop",count:1,used:10}]);
+  const before=JSON.stringify(g);
+  assert.throws(sell,/残容量/);assert.equal(JSON.stringify(g),before);
+  assert.deepEqual(market,{sold:6,amount:1800});assert.equal(item.qty,1);
+});
+
+import {finishStoreExperience} from "../src/engine/yenFieldCapacity.ts";
+import {loadFor} from "../src/engine/facilities.ts";
+test("円現場の店舗では管理能力に応じた週枠を実売で消費し、超過を拒否",()=>{
+  const {seller,item}=fixture(100,100,1000,true),g=seller.state,u=g.units[0];
+  item.name="シャンプー";g.economyScale="expanded-v1";
+  g.people=[{skills:[0,0,0,60]}];g.economy.profiles=[{management:5}];seller.employees=[0];
+  u.ids=[0];u.task={role:3,list:[0]};u.fieldStaff={count:10,target:10,weeklyWage:300,experience:0,itemExperience:{},mastery:{}};
+  assert.equal(loadFor(g,u),9);
+  const revenues=new Map([[u,0]]),market={sold:0,amount:0};
+  const sell=n=>settleYenRetail(seller,u,0,n,300,[{...stockSlices(item)[0],qty:n}],revenues,market);
+  sell(20);sell(34);
+  const before=JSON.stringify(g);assert.throws(()=>sell(1),/人員処理能力/);
+  assert.equal(JSON.stringify(g),before);assert.equal(market.amount,16200);
+  finishStoreExperience(g,u,loadFor(g,u));assert.equal(u.fieldStaff.experience,0.1);
+  assert.throws(()=>finishStoreExperience(g,u,9),/重複/);
+});

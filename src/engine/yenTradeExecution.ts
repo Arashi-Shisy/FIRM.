@@ -1,10 +1,13 @@
 import type { Book } from "./accounting";
+import { prepareYenCohortUse } from "./yenCohortUse";
 import { addMoney, assertMoney, subtractMoney } from "./money";
 import { ownerOf } from "./portfolio";
 import { activity } from "./workforce";
 import { recordProductWork } from "./careerExperience";
 import { recordReviewTrade } from "./personnelReviewEvidence";
-import { retail } from "./facilities";
+import {storeWork} from "./yenFieldCapacity";
+import {pointTicks} from "./equipmentUsage";
+import { retail,loadFor } from "./facilities";
 import type { Company } from "./business";
 import type { Unit, Item } from "./types";
 import type { ProductSelection } from "./productSelection";
@@ -171,13 +174,18 @@ export function prepareYenExecution(
   if (u.role !== 3 || u.retailSales?.week !== g.week || !u.retailSales.items[event.sku] ||
       !execution.revenues.has(u))
     throw Error("店頭の売上観測が未準備です");
+  if(u.fieldStaff?.count && (u.ids.some(id=>!c.employees.includes(id))||
+      storeWork(g,u).total+pointTicks(execution.usage)>pointTicks(loadFor(g,u))))
+    throw Error("店舗の人員処理能力を超えています");
   const row = u.retailSales.items[event.sku], m = execution.market;
   const qty = addMoney(nonnegative(row.qty), event.quantity);
   const amount = addMoney(nonnegative(row.amount), event.amount);
   const revenue = addMoney(nonnegative(execution.revenues.get(u)!), event.amount);
   const marketSold = addMoney(nonnegative(m.sold), event.quantity);
   const marketAmount = addMoney(nonnegative(m.amount), event.amount);
-  const used = prepareYenFacilityUse(c.state.book!, retail, execution.usage, execution.facilityIndices);
+  const used = u.facilityAllocationId!=null
+    ? prepareYenCohortUse(c.state,u,retail,execution.usage,execution.facilityIndices)
+    : prepareYenFacilityUse(c.state.book!, retail, execution.usage, execution.facilityIndices);
   const sold = prepareActivity(c, event.category, "retail", event.quantity);
   return () => {
     row.qty = qty; row.amount = amount;

@@ -34,20 +34,27 @@ function nonnegative(n: number) {
  * A UI projection changes hired labels and is not a payroll owner. */
 export function yenPayrollSummary(company: Company): YenPayrollSummary {
   assertYenCompany(company);
-  const g=company.state, home=g.companies.length;
+  return summarize(company,rosters(company.state,company.id)[company.id]);
+}
+function rosters(g:Company["state"],only?:number){
+  const home=g.companies.length;
   if (g.homeView || !Array.isArray(g.people) || !Array.isArray(g.economy.profiles) ||
       g.people.length!==g.economy.profiles.length)
     throw Error("給与の実所属データが不正です");
-  const expected = new Set<number>();
+  const expected=Array.from({length:home+1},()=>new Set<number>());
   for(let id=0;id<g.people.length;id++){
     const person=g.people[id],profile=g.economy.profiles[id];
     if(!person||!profile)throw Error("給与の実所属データが不正です");
     if(!person.hired && profile.employer!=null &&
         (!Number.isSafeInteger(profile.employer)||profile.employer<0||profile.employer>=home))
       throw Error("給与の法人所属IDが不正です");
-    if(person.hired ? company.id===home : company.id!==home && profile.employer===company.id)
-      expected.add(id);
+    const owner=person.hired?home:profile.employer;
+    if(owner!=null&&(only==null||owner===only))expected[owner].add(id);
   }
+  return expected;
+}
+function summarize(company:Company,expected:Set<number>):YenPayrollSummary{
+  const g=company.state;
   if (!Array.isArray(company.employees) || new Set(company.employees).size!==company.employees.length ||
       company.employees.length!==expected.size || company.employees.some((id)=>!expected.has(id)))
     throw Error("給与対象の実所属または重複が不正です");
@@ -108,11 +115,38 @@ export function yenPayrollSummary(company: Company): YenPayrollSummary {
  * incurred payroll because cash is short: the normal later insolvency /
  * unpaid-liability decision remains the responsibility of week closing. */
 export function payYenPayroll(company: Company) {
-  const summary=yenPayrollSummary(company),g=company.state,b=g.book!;
+  return postPayroll(company,yenPayrollSummary(company));
+}
+function postPayroll(company:Company,summary:YenPayrollSummary){
+  const g=company.state,b=g.book!;
   if(b.failed!=null||b.closed || g.cash!==b.balance[A.Cash] ||
       g.debt!==subtractMoney(-b.balance[A.Loan],nonnegative(b.internalDebt ?? 0)))
     throw Error("給与法人の帳簿残高が不正です");
   if(b.delta[A.Wages]!==0)throw Error("同じ週の給与は既に計上済みです");
   playerPost(g,A.Wages,A.Cash,summary.total);
   return summary;
+}
+
+// Rebuild once per isolated week. Never reuse a roster across a transfer.
+export function weeklyPayrollSummaries(all:Company[]){
+  const root=all.at(-1)?.state;
+  if(!root||all.length!==root.companies.length+1)throw Error("給与法人が不足しています");
+  const expected=rosters(root);
+  return all.map((c,id)=>{
+    assertYenCompany(c);
+    if(c.id!==id||c.state.people!==root.people||c.state.economy.profiles!==root.economy.profiles||
+       c.state.economy.firms!==root.economy.firms||c.state.homeView)
+      throw Error("給与法人が同じ正本に属していません");
+    return summarize(c,expected[id]);
+  });
+}
+
+export function payYenPayrollsOnDraft(all:Company[]){
+  const summaries=weeklyPayrollSummaries(all);
+  for(const c of all){
+    const b=c.state.book!,summary=summaries[c.id];
+    if(b.closed||b.failed!=null){
+      if(summary.namedCount||summary.fieldCount)throw Error("閉鎖・破綻法人に給与対象者が残っています");
+    }else postPayroll(c,summary);
+  }
 }

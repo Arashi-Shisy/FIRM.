@@ -1835,3 +1835,81 @@ test("円検証保存：混在単位・実原価・雇用・株式・設備・�
     assert.equal(JSON.stringify(bad),before);
   }
 });
+
+test("円実稼働週で給与・集計設備・原価・専門職と現場の経験を保存し翌週再現",async()=>{
+  const g=checkpointFixture(),u=g.units[0],b=g.book;
+  Object.assign(g.economy.profiles[0],{management:50,diligence:60,growth:60,motivation:60,sense:60,knowledge:60,job:1});
+  Object.assign(u,{role:1,task:{role:1,item:0,label:"生産"},facilityAllocationId:"line",
+    fieldStaff:{...emptyFieldCohort(),count:14,target:14,weeklyWage:300}});
+  g.fieldStaffPool[1].population=14;
+  post(b,A.Cash,A.Loan,1000000);g.debt+=1000000;
+  post(b,A.Plant,A.Cash,300);g.cash=b.balance[A.Cash];
+  b.facilityCohorts=[{id:"batch",key:"素材生産設備",kind:"production",acquiredWeek:g.week,capacity:10,unitCost:100,unitFee:1,life:10,count:3,remaining:10,unitValue:100,usageWeek:g.week,allocations:[{unitId:"line",count:3,used:0}]}];
+  const before=JSON.stringify(g),q=advanceYenSettlementWeek(g);
+  assert.equal(JSON.stringify(g),before);
+  // 未経験品の専門能力は60×70%=42。基本6ptに管理可能10人の10ptを加算。
+  assert.equal(q.items[0].qty,16);assert.equal(q.items[0].book,160000);
+  assert.equal(q.book.balance[A.Inventory],160000);assert.equal(q.book.balance[A.Plant],270);
+  assert.equal(q.book.weeks.at(-1)[A.Wages],4501);
+  assert.equal(q.units[0].fieldStaff.experience,10/14);
+  assert.equal(q.economy.profiles[0].productExperience[1]["素材"],1);
+  assert.equal(q.book.facilityCohorts[0].allocations[0].used,0);
+  const restored=await decodeYenCheckpoint(await encodeYenCheckpoint(q));
+  assert.equal(JSON.stringify(advanceYenSettlementWeek(q)),JSON.stringify(advanceYenSettlementWeek(restored)));
+  g.economy.profiles[0].management=101;
+  unchanged(g,()=>advanceYenSettlementWeek(g),/管理能力/);
+});
+
+test("円実稼働週で消費者の店頭購入・原価・週間実績・経験・翌週を照合",async()=>{
+  const g=checkpointFixture(),u=g.units[0],b=g.book;
+  g.brand=50;g.economy.prices=[100];g.economy.demand=100;
+  g.items=[{name:"シャンプー",q:70,price:300,qty:60,book:60}];
+  g.people[0].skills[3]=60;
+  Object.assign(g.economy.profiles[0],{management:50,diligence:60,growth:60,motivation:60,sense:60,knowledge:60,job:3});
+  Object.assign(u,{role:3,task:{role:3,list:[0],rate:100,name:"店",label:"店"},facilityAllocationId:"store",
+    fieldStaff:{...emptyFieldCohort(),count:5,target:5,weeklyWage:1}});
+  g.fieldStaffPool[3].population=5;
+  post(b,A.Inventory,A.Cash,60);post(b,A.Plant,A.Cash,100);g.cash=b.balance[A.Cash];
+  b.facilityCohorts=[{id:"batch",key:"小売店舗",kind:"retail",acquiredWeek:g.week,capacity:10,unitCost:100,unitFee:1,life:10,count:1,remaining:10,unitValue:100,usageWeek:g.week,allocations:[{unitId:"store",count:1,used:0}]}];
+  const before=JSON.stringify(g),q=advanceYenSettlementWeek(g),m=q.economy.markets[0];
+  assert.equal(JSON.stringify(g),before);
+  const sold=m.products[0].sold;
+  assert.ok(sold>0&&sold<=60);assert.equal(m.average,300);
+  assert.equal(q.items[0].qty,60-sold);assert.equal(q.book.balance[A.Inventory],60-sold);
+  assert.equal(q.book.weeks.at(-1)[A.Sales],-sold*300);
+  assert.equal(q.units[0].retailSales.items[0].amount,sold*300);
+  assert.ok(q.units[0].fieldStaff.experience>0);
+  const restored=await decodeYenCheckpoint(await encodeYenCheckpoint(q));
+  assert.equal(JSON.stringify(advanceYenSettlementWeek(q)),JSON.stringify(advanceYenSettlementWeek(restored)));
+  g.items[0].price=Number.MAX_SAFE_INTEGER;
+  unchanged(g,()=>advanceYenSettlementWeek(g),/範囲/);
+});
+
+test("円実稼働週の契約納入は実在庫・原価・双方の管理枠・旧契約・復元後の満了まで一致",async()=>{
+  const g=checkpointFixture(),e=g.economy,b=g.book,home=g.companies.length;
+  g.items[0].qty=2;g.items[0].book=101;post(b,A.Inventory,A.Cash,101);g.cash=b.balance[A.Cash];
+  const id=g.people.length;
+  g.people.push({name:"担当",hired:false,salary:1,skills:[0,0,0,0,0,0,60],unit:"仕入"});
+  e.profiles.push({employer:0,job:6,preference:6,diligence:60,growth:60,career:[],assignments:[]});
+  Object.assign(e.profiles[0],{diligence:60,growth:60,sense:60,motivation:60,knowledge:60});
+  const line={role:2,buy:false,item:0,company:0,count:1,label:"継続契約 #2",contractId:2};
+  g.units[0].task=line;
+  e.firms[0].business.units=[{name:"仕入",role:6,ids:[id],task:{...line,role:6,buy:true,company:home}}];
+  const deal={id:2,seller:home,owner:home,buyer:0,item:0,sku:0,count:1,price:300,
+    term:2,status:"active",start:g.week,opened:g.week,end:g.week+1,due:0,amount:0,delivered:0,profit:0,misses:{},trust:0,credit:false};
+  const old={...deal,id:1,status:"closed",start:g.week-1,opened:g.week-1,delivered:1,due:1,amount:300,profit:250,
+    history:[{week:g.week-1,delivered:1,missing:0}],reason:"再編により契約 #2 へ承継"};
+  e.contracts=[old,deal];e.sequence=2;
+  const before=JSON.stringify(g),q=advanceYenSettlementWeek(g),buyer=q.economy.firms[0];
+  assert.equal(JSON.stringify(g),before);assert.deepEqual(q.economy.contracts[0],old);
+  assert.equal(q.economy.trades.at(-1).contractId,2);
+  assert.equal(q.units[0].managed,1);assert.equal(buyer.business.units[0].managed,1);
+  assert.equal(q.items[0].book,50);assert.equal(buyer.business.inventory[0].book,300);
+  assert.equal(q.economy.contracts[1].profit,249);
+  const r=advanceYenSettlementWeek(await decodeYenCheckpoint(await encodeYenCheckpoint(q)));
+  assert.equal(JSON.stringify(r),JSON.stringify(advanceYenSettlementWeek(q)));
+  assert.equal(r.economy.contracts[1].status,"expired");assert.equal(r.economy.contracts[1].profit,499);
+  assert.equal(r.economy.contracts[1].amount,600);assert.deepEqual(r.economy.contracts[0],old);
+  e.firms[0].business.units[0].task.company=1;
+  unchanged(g,()=>advanceYenSettlementWeek(g),/取引先/);
+});

@@ -1,4 +1,5 @@
 import type {Game} from "./types";
+import {addPoints,usedPoints,withUsage} from "./equipmentUsage";
 import {facilityAllocation,type Facility} from "./facilities";
 import {auditFacilityCohortBook,transferFacilityCohort,type FacilityCohort} from "./facilityCohorts";
 import {yenEquipmentSummary} from "./yenEquipment";
@@ -74,7 +75,11 @@ export function moveFormationEquipment(g:Game,parent:number,child:number,request
       const target=tb.facilityCohorts.find(l=>l.id===result.destinationId)!;
       for(const a of allocations){
         const prior=target.allocations.find(row=>row.unitId===a.unitId);
-        if(prior){prior.count+=a.count;prior.used+=a.used;}
+        if(prior){
+          const merged=withUsage(prior,addPoints(usedPoints(prior),usedPoints(a)));
+          merged.count+=a.count;
+          target.allocations[target.allocations.indexOf(prior)]=merged;
+        }
         else target.allocations.push(a);
       }
       rows.push({kind:r.kind,id:r.id,destination:result.destinationId,count:r.count,cost:result.destinationPlantDelta,
