@@ -1,6 +1,6 @@
-import type { Stock } from "./stocks";
+import { publicYenQuote, type Stock } from "./stocks";
 import { classifySegments } from "./companySegments";
-import { companyFinancialMetrics, hasYenPublicFinancials } from "./companyFinancials";
+import { companyFinancialMetrics, compatiblePublicStockCurrency } from "./companyFinancials";
 import {
   actualPeriod,
   type ConsensusSnapshot,
@@ -91,7 +91,8 @@ function snapshot(
   return (x.outlook?.consensus ?? [])
     .filter(
       (s) =>
-        s.week <= asOf &&
+        s.week <= asOf && s.moneyUnit === x.moneyUnit &&
+        (x.moneyUnit!=="JPY"||[s.forward.range.median.sales,s.forward.range.median.operating,s.forward.range.median.net].every(Number.isSafeInteger)) &&
         s.forward.last - s.forward.first === 51 &&
         s.forward.last >= asOf &&
         (!window || periodSame(s.forward, window)),
@@ -103,6 +104,8 @@ function snapshot(
 }
 export interface PublicComparisonCompany {
   id: number;
+  moneyUnit?: "JPY";
+  quoteWeek?: number;
   industry: string;
   business: string;
   actualPeriod?: FiscalPeriod;
@@ -116,7 +119,7 @@ type Financials = ReturnType<typeof companyFinancialMetrics>;
 function labelsFor(x: Stock, asOf: number) {
   return classifySegments(
     x.publicSegments
-      ?.filter((p) => p.published <= asOf && p.last <= p.published)
+      ?.filter((p) => p.published <= asOf && p.last <= p.published && p.moneyUnit===x.moneyUnit)
       .at(-1),
   );
 }
@@ -149,6 +152,7 @@ function company(
     forecast,
     data: {
       id,
+      ...(x.moneyUnit==="JPY"?{moneyUnit:"JPY" as const,quoteWeek:f.quoteWeek}:{}),
       industry: labels.industry,
       business: labels.business,
       actualPeriod: f.period,
@@ -297,6 +301,7 @@ function metricComparison(
 export type RelativeMethod =
   "予想PER" | "実績52週PER（参考）" | "公表PBR" | "EV/EBITDA";
 export interface RelativeValue {
+  moneyUnit?: "JPY";
   method: RelativeMethod;
   peer: PeerMetric;
   currentPriceYen: number | null;
@@ -316,22 +321,23 @@ function relative(
   shares: number,
   base: number | undefined,
   offset = 0,
+  native = false,
 ): RelativeValue {
-  const common = { method, peer, currentPriceYen };
+  const common = {...(native?{moneyUnit:"JPY" as const}:{}), method, peer, currentPriceYen };
   if (!finite(base) || base <= 0)
     return { ...common, reason: "対象企業の公表分母が未観測または0以下" };
   if (peer.median == null || peer.min == null || peer.max == null)
     return { ...common, reason: peer.reason ?? "有効な比較倍率が不足" };
   if (!Number.isFinite(shares) || shares <= 0)
     return { ...common, reason: "流通株式数が不正です" };
-  const implied = (multiple: number) => base * multiple + offset;
+  const implied = (multiple: number) => native ? Math.round(base*multiple+offset) : base * multiple + offset;
   const equity = implied(peer.median),
     equityLow = implied(peer.min),
     equityHigh = implied(peer.max);
-  if (![equity, equityLow, equityHigh].every(Number.isFinite))
-    return { ...common, reason: "算出した株主価値が非有限" };
+  if (![equity, equityLow, equityHigh].every(native?Number.isSafeInteger:Number.isFinite))
+    return { ...common, reason: native?"円株主価値の試算が安全範囲外":"算出した株主価値が非有限" };
   const yen = (v: number) =>
-    v > 0 && Number.isFinite(v) ? (v * 10000) / shares : null;
+    v > 0 && Number.isFinite(v) ? (native?v:v * 10000) / shares : null;
   const reference = yen(equity),
     low = yen(equityLow),
     high = yen(equityHigh);
@@ -359,11 +365,11 @@ export function compareCompanies(
   asOf: number,
 ) {
   const issuer = stocks[id];
-  if (!issuer || !active(issuer, asOf) || hasYenPublicFinancials(issuer,asOf)) return undefined;
+  if (!issuer || !active(issuer, asOf) || !compatiblePublicStockCurrency(issuer,asOf)) return undefined;
   const target = company(issuer, id, asOf);
   const peers = known(target.data.industry)
     ? stocks.flatMap((x, i) => {
-        if (i === id || !active(x, asOf) || hasYenPublicFinancials(x,asOf)) return [];
+        if (i === id || !active(x, asOf) || x.moneyUnit!==issuer.moneyUnit || !compatiblePublicStockCurrency(x,asOf)) return [];
         const labels = labelsFor(x, asOf);
         return labels.industry === target.data.industry
           ? [company(x, i, asOf, target.data.forecastPeriod, labels).data]
@@ -376,8 +382,9 @@ export function compareCompanies(
       metricComparison(k, target.data, peers),
     ]),
   ) as Record<ComparisonMetric, PeerMetric>;
-  const allShares = (issuer.issued - issuer.treasury) * (issuer.lot ?? 1),
-    currentPriceYen = ratio(issuer.price * 10000, issuer.lot ?? 1);
+  const native=issuer.moneyUnit==="JPY",quote=native?publicYenQuote(issuer,asOf):undefined;
+  const allShares = native ? quote?.shares??0 : (issuer.issued - issuer.treasury) * (issuer.lot ?? 1),
+    currentPriceYen = native ? quote?.priceYen??null : ratio(issuer.price * 10000, issuer.lot ?? 1);
   const f = target.financials,
     next = target.forecast?.forward.range.median;
   const references = [
@@ -386,21 +393,21 @@ export function compareCompanies(
       metrics.forecastPer,
       currentPriceYen,
       allShares,
-      next?.net,
+      next?.net,0,native,
     ),
     relative(
       "実績52週PER（参考）",
       metrics.actualPer,
       currentPriceYen,
       allShares,
-      f.annual?.net,
+      f.annual?.net,0,native,
     ),
     relative(
       "公表PBR",
       metrics.pbr,
       currentPriceYen,
       allShares,
-      f.latest?.endEquity,
+      f.latest?.endEquity,0,native,
     ),
     relative(
       "EV/EBITDA",
@@ -408,7 +415,7 @@ export function compareCompanies(
       currentPriceYen,
       allShares,
       f.latest ? f.ebitda : undefined,
-      f.latest ? f.latest.cash - f.latest.debt : 0,
+      f.latest ? f.latest.cash - f.latest.debt : 0,native,
     ),
   ];
   return {

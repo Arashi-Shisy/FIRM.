@@ -65,6 +65,9 @@ export const sharePrice = (x: Stock, amount = x.price) =>
 export interface Stock {
   /** Native integer price per trading unit; missing is legacy whole 万円. */
   moneyUnit?: "JPY";
+  /** Effective week of the current native price AND issued/treasury snapshot.
+   * Not a history reconstruction; actual capital/quote updates connect later. */
+  quoteWeek?: number;
   publicFinancials?: PublicFinancial[];
   publicSegments?: PublicSegments[];
   lot?: number;
@@ -118,6 +121,22 @@ export function yenMarketCap(x: Stock) {
   if(x.moneyUnit!=="JPY"||!Number.isSafeInteger(x.treasury)||x.treasury<0||x.treasury>x.issued)
     throw Error("円株式の流通取引単位数が不正です");
   return yenStockAmount(nativeTerms(x),x.price,outstanding(x));
+}
+/** Current observable native quote/ownership snapshot, never projected backward. */
+export function publicYenQuote(x: Stock, asOf: number) {
+  if(x.moneyUnit!=="JPY"||!x.listed||!Number.isSafeInteger(asOf)||asOf<1||
+      !Number.isSafeInteger(x.quoteWeek)||x.quoteWeek!<1||x.quoteWeek!>asOf||outstanding(x)<=0) return undefined;
+  try {
+    return {week:x.quoteWeek!,marketCap:yenMarketCap(x),shares:shares(x,outstanding(x)),
+      units:outstanding(x),priceYen:yen(x),lotPrice:x.price};
+  } catch {return undefined;}
+}
+export function publicYenMarketCapital(stocks:readonly Stock[],asOf:number) {
+  const listed=stocks.filter(x=>x.listed);
+  if(!listed.length || listed.some(x=>x.moneyUnit!=="JPY"))return undefined;
+  const snapshots=listed.map(x=>publicYenQuote(x,asOf));
+  if(snapshots.some(x=>x===undefined))return undefined;
+  try {return sumMoney(snapshots.map(x=>x!.marketCap));} catch{return undefined;}
 }
 function legacyStock(x:Stock|undefined) {
   if(x && resolveMoneyUnit(x.moneyUnit)==="JPY")
