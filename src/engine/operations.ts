@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { recordSegmentActivity, type Manufacturer } from "./companySegments";
 import { recordCareerFact } from "./careerMilestones";
 import { productionCoefficient } from "./productionCoefficients";
@@ -265,6 +266,7 @@ export function execute(
   onProduced?: (quantity: number, quality: number) => void,
   manufacturer?: Manufacturer,
 ) {
+  requirePlayableMoneyWorld(g);
   if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {
     case 0:

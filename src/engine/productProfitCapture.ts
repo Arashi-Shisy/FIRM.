@@ -1,3 +1,4 @@
+import type { YenProductionMaterial } from "./yenProduction";
 import type { YenObservationPatch } from "./yenTradeObservations";
 import type { YenSaleObservation } from "./yenTransactions";
 import type { Game, Task, Unit, Item } from "./types";
@@ -304,6 +305,44 @@ export function prepareProfitYenSale(
         throw Error("採算の取引観測計画が古くなりました");
     },
     apply() { if (draft[key]) c.flows[key] = draft[key]; },
+  };
+}
+export function prepareProfitYenProduction(
+  g: Game, output: number, materials: readonly YenProductionMaterial[],
+): YenObservationPatch | undefined {
+  if (g.moneyUnit !== "JPY" || g.book?.moneyUnit !== "JPY") throw Error("円会計の採算観測ではありません");
+  const c = captures.get(g);
+  if (!c) return;
+  if (c.week !== g.week) throw Error("採算の観測週が不一致です");
+  const draft: ProductFlows = {}, prior: ProductFlows = {}, snapshots: ProductFlows = {};
+  const touch = (key: ProfitTarget) => {
+    if (!Object.hasOwn(draft, key)) {
+      prior[key] = c.flows[key];
+      snapshots[key] = { ...c.flows[key] };
+      draft[key] = { ...c.flows[key] };
+    }
+  };
+  const target = itemTarget(output);
+  for (const row of materials) {
+    const source = itemTarget(row.sku);
+    touch(source); touch(target);
+    recordProfitFlow(draft, source, { internalUsedQty: row.quantity, internalUsedCost: row.cost });
+    recordProfitFlow(draft, target, { materialInputCost: row.cost });
+  }
+  return {
+    check() {
+      if (captures.get(g) !== c || c.week !== g.week) throw Error("採算の生産観測計画が古くなりました");
+      for (const [k, previous] of Object.entries(snapshots)) {
+        const key = k as ProfitTarget, live = c.flows[key];
+        if (live !== prior[key] || Object.keys(live ?? {}).length !== Object.keys(previous ?? {}).length ||
+            Object.entries(previous ?? {}).some(([f,v]) => live?.[f as keyof NonNullable<typeof live>] !== v))
+          throw Error("採算の生産観測計画が古くなりました");
+      }
+    },
+    apply() {
+      for (const key of Object.keys(draft) as ProfitTarget[])
+        if (draft[key]) c.flows[key] = draft[key];
+    },
   };
 }
 export function recordProfitMaterial(

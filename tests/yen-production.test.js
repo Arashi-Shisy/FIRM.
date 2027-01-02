@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { A, openBook } from "../src/engine/accounting.ts";
+import { produceJPY, yenOperatingCost } from "../src/engine/yenProduction.ts";
+import { execute } from "../src/engine/operations.ts";
+import { operate } from "../src/engine/business.ts";
+import { facility } from "../src/engine/facilities.ts";
+import { beginOrgWeek, finishOrgWeek } from "../src/engine/orgManagement.ts";
+import { beginProductProfitWeek, finishProductProfitWeek, recordProfitMaterial } from "../src/engine/productProfitCapture.ts";
+import { MAX_MONEY } from "../src/engine/money.ts";
+
+function fixture({cash=1000,stockA=3,bookA=5,stockB=3,bookB=7,outputQty=1,outputBook=2,group=false}={}) {
+  // Input category A can also be supplied by the owned SKU at slot 2. The
+  // output recipe requests A twice: the second request must see the draft remainder.
+  const inputA={name:"A",price:100,q:60,qty:stockA,book:bookA};
+  const inputB={name:"B",price:100,q:80,qty:stockB,book:bookB};
+  const skuA={name:"A自社",category:"A",own:true,price:100,q:70,qty:2,book:3};
+  const output={name:"製品",price:300,q:80,qty:outputQty,book:outputBook,
+    inputs:[{id:0,name:"A",count:1},{id:1,name:"B",count:1},{id:0,name:"A",count:1}]};
+  const inventory=bookA+bookB+3+outputBook;
+  const book=openBook(cash,0,inventory,100,undefined,"JPY");
+  book.equipment[0][2]={key:facility(output),capacity:10,fee:1,cost:100,life:260,used:0};
+  const unit={role:1,name:"工場",ids:[],task:{role:1,item:3,label:"生産"}};
+  const companies=[{name:"生産社"}],firms=[{book}];
+  const state={moneyUnit:"JPY",name:"生産社",week:1,book,cash,debt:0,
+    items:[inputA,inputB,skuA,output],people:[],units:[unit],companies,
+    economy:{firms,groups:[{name:"事業",division:false,children:[0],manager:null}],profiles:[]}};
+  if(group)state.group={basis:{0:{}},sales:0,credit:0};
+  beginOrgWeek(state,1,[]);beginProductProfitWeek(state,1,[],"firm:0");
+  return {company:{id:0,state,controller:"human",employees:[],output:new Map()},state,unit,output,inputA,skuA};
+}
+const options=f=>({company:f.company,sku:3,quantity:2,operatingFeePerUnit:1,workmanship:80,unit:f.unit,facilityIndices:[0]});
+const sum=row=>row.reduce((s,n)=>s+BigInt(n),0n);
+const finish=f=>{const g=f.state;finishOrgWeek(g,g.book.delta,1);finishProductProfitWeek(g,g.book.delta,1);return g.productProfit.history.weeks[0];};
+test("実材料複数SKU/同一材料の再使用、端数実簿価と操業費を合計し一度だけ入庫",()=>{
+  const f=fixture(),g=f.state, before=g.book.balance[A.Inventory];
+  const r=produceJPY(options(f));
+  assert.deepEqual(r.consumed.map(x=>[x.sku,x.quantity,x.cost]),[[0,2,3],[1,2,5],[0,1,2],[2,1,2]]);
+  assert.equal(r.materialCost,12);assert.equal(r.operating,2);assert.equal(r.total,14);
+  assert.equal(g.items[3].book,16);assert.equal(g.items[3].qty,3);
+  assert.equal(g.items[0].qty,0);assert.equal(g.items[0].book,0);
+  assert.equal(g.items[1].qty,1);assert.equal(g.items[1].book,2);
+  assert.equal(g.items[2].qty,1);assert.equal(g.items[2].book,1);
+  assert.equal(g.book.balance[A.Inventory],before+2);
+  assert.equal(g.items.reduce((n,p)=>n+p.book,0),g.book.balance[A.Inventory]);
+  assert.equal(g.book.delta[A.Inventory],2);assert.equal(g.book.delta[A.Cash],-2);assert.equal(g.book.delta[A.Sales],0);
+  assert.equal(g.cash,998);assert.equal(g.book.running,2);assert.equal(sum(g.book.balance),0n);assert.equal(sum(g.book.delta),0n);
+  assert.equal(g.book.equipment[0][2].used,2);
+  assert.equal(g.items[3].weekly.made,2);
+  const p=finish(f);
+  assert.equal(g.orgWeek.allocated.production[3],2);
+  assert.equal(p.flows["item:0"].internalUsedQty,3);
+  assert.equal(p.flows["item:0"].internalUsedCost,5);
+  assert.equal(p.flows["item:3"].materialInputCost,12);
+  assert.equal(p.flows["item:3"].producedQty,2);
+  assert.equal(g.book.segments.current.lines["category:A"].consumed,true);
+  assert.equal(g.book.segments.current.lines["category:製品"].produced,true);
+  assert.equal(g.book.segments.current.pending,0);
+});
+
+test("正負内部利益の実払出分を新製品へ移し、全量払出と残余を維持",()=>{
+  const f=fixture({group:true}),g=f.state;
+  g.items[0].deferred=2;g.items[1].deferred=-3;g.items[2].deferred=1;g.items[3].deferred=4;
+  const before=g.items.reduce((n,p)=>n+(p.deferred??0),0);
+  const r=produceJPY(options(f));
+  assert.equal(g.items[0].deferred,0);assert.equal(g.items[1].deferred,-1);
+  assert.equal(g.items[2].deferred,0);
+  assert.equal(r.deferred,1);
+  assert.equal(g.items[3].deferred,5);
+  assert.equal(g.items.reduce((n,p)=>n+(p.deferred??0),0),before);
+  assert.equal(g.group.sales,0);assert.equal(g.group.credit,0);
+});
+
+test("重複BOM材料不足・部分出庫後の設備不足・資金不足・観測overflowで全状態不変",()=>{
+  for(const kind of ["材料","設備","資金","採算","セグメント","在庫"]){
+    const f=fixture(),g=f.state;
+    if(kind==="材料")g.items[3].inputs.push({id:0,name:"A",count:2});
+    if(kind==="設備")g.book.equipment[0][2].used=10;
+    if(kind==="資金")g.cash=g.book.balance[A.Cash]=0;
+    if(kind==="採算")recordProfitMaterial(g,3,0,1,MAX_MONEY);
+    if(kind==="セグメント")g.book.segments={current:{quarterFirst:1,weeks:0,sales:0,pending:1,pendingWeek:2,lines:{}}};
+    if(kind==="在庫")g.items[3].book=MAX_MONEY;
+    const refs=g.items.slice(),before=JSON.stringify(g);
+    assert.throws(()=>produceJPY(options(f)),kind);
+    assert.equal(JSON.stringify(g),before,kind);
+    assert.ok(g.items.every((p,i)=>p===refs[i]));
+    if(kind!=="資金"&&kind!=="在庫"){
+      const profit=finish(f);
+      assert.equal(g.orgWeek.allocated.production[3]??0,0);
+      if(kind!=="採算")assert.equal(Object.keys(profit.flows??{}).length,0);
+    }
+  }
+});
+
+test("数量・価格分類の単位は独立、純材料0投入も円実操業費だけで生産",()=>{
+  const f=fixture(),g=f.state;
+  g.items[3].inputs=[];
+  const r=produceJPY({...options(f),quantity:3,operatingFeePerUnit:300});
+  assert.equal(r.total,900);assert.equal(r.materialCost,0);
+  assert.equal(g.items[3].book,902);
+  assert.equal(yenOperatingCost({name:"部品",component:true,price:199999,q:60}),10000);
+  assert.equal(yenOperatingCost({name:"部品",component:true,price:200000,q:60}),20000);
+  assert.equal(yenOperatingCost({name:"素材",mat:true,price:300,q:60}),10000);
+  for(const quantity of [0,0.5,MAX_MONEY+1]){
+    const before=JSON.stringify(g);
+    assert.throws(()=>produceJPY({...options(f),quantity}));
+    assert.equal(JSON.stringify(g),before);
+  }
+});
+
+test("生産対象自身の投入・group外内部利益・未完成JPY execute/operateは変更前に拒否",()=>{
+  const f=fixture(),g=f.state;
+  for(const action of [()=>execute(g,f.unit.task,80),()=>operate(g,1)]){
+    const before=JSON.stringify(g);assert.throws(action,/円会計のゲーム実行/);assert.equal(JSON.stringify(g),before);
+  }
+  g.items[3].inputs.push({id:3,name:"製品",count:1});
+  let before=JSON.stringify(g);assert.throws(()=>produceJPY(options(f)),/同じ生産/);assert.equal(JSON.stringify(g),before);
+  g.items[3].inputs.pop();g.items[0].deferred=1;
+  before=JSON.stringify(g);assert.throws(()=>produceJPY(options(f)),/内部未実現利益/);assert.equal(JSON.stringify(g),before);
+});
+
+test("自社製品ロットの実製造者を保存、材料無しの兆円実操業費・中間overflowを厳格検査",()=>{
+  const f=fixture({cash:2_000_000_000_000,outputQty:0,outputBook:0}),g=f.state;
+  g.items[3].own=true;g.items[3].name="自社製品";g.items[3].category="製品カテゴリ";g.items[3].inputs=[];
+  g.items.push({name:"製品カテゴリ",price:300,q:80});
+  const before=JSON.stringify(g);
+  assert.throws(()=>produceJPY({...options(f),quantity:2,operatingFeePerUnit:MAX_MONEY}),/安全/);
+  assert.equal(JSON.stringify(g),before);
+  const r=produceJPY({...options(f),quantity:1,operatingFeePerUnit:1_000_000_000_000});
+  assert.equal(r.total,1_000_000_000_000);assert.equal(g.items[3].book,1_000_000_000_000);
+  assert.equal(g.items[3].batches[0].manufacturer,"firm:0");
+  assert.equal(g.items[3].batches[0].qty,1);assert.equal(sum(g.book.balance),0n);
+});

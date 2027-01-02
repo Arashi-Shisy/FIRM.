@@ -1,3 +1,4 @@
+import type { Book } from "./accounting";
 import { addMoney, assertMoney, subtractMoney } from "./money";
 import { ownerOf } from "./portfolio";
 import { activity } from "./workforce";
@@ -43,28 +44,27 @@ function prepareActivity(c: Company, item: number, field: "bought" | "retail", n
   return () => { activity(c, item)[field] = value; };
 }
 
-function prepareFacilityUse(c: Company, usage: number, indices?: number[]) {
-  if (!Number.isFinite(usage) || usage < 0) throw Error("店舗設備稼働量が不正です");
+export function prepareYenFacilityUse(b: Book, key: string, usage: number, indices?: number[]) {
+  if (!Number.isFinite(usage) || usage < 0) throw Error("設備稼働量が不正です");
   let remaining = usage;
-  const b = c.state.book!;
   const plan: { spec: NonNullable<(typeof b.equipment)[number][2]>; used: number }[] = [];
   const ids = indices ?? b.equipment.map((_, i) => i);
   const seen = new Set<number>();
   for (const id of ids) {
     if (!Number.isSafeInteger(id) || id < 0 || id >= b.equipment.length || seen.has(id))
-      throw Error("店舗設備参照が不正です");
+      throw Error("設備参照が不正です");
     seen.add(id);
     const spec = b.equipment[id]?.[2];
-    if (spec?.key !== retail) continue;
+    if (spec?.key !== key) continue;
     if (!Number.isFinite(spec.capacity) || !Number.isFinite(spec.used) ||
         spec.capacity < 0 || spec.used < 0 || spec.used > spec.capacity)
-      throw Error("店舗設備残容量が不正です");
+      throw Error("設備残容量が不正です");
     const used = Math.min(remaining, spec.capacity - spec.used);
     plan.push({ spec, used: Math.min(spec.capacity, spec.used + used) });
     remaining -= used;
     if (!remaining) break;
   }
-  if (remaining > 1e-9) throw Error("店舗設備能力が不足しています");
+  if (remaining > 1e-9) throw Error("設備能力が不足しています");
   return () => { for (const row of plan) row.spec.used = row.used; };
 }
 
@@ -177,7 +177,7 @@ export function prepareYenExecution(
   const revenue = addMoney(nonnegative(execution.revenues.get(u)!), event.amount);
   const marketSold = addMoney(nonnegative(m.sold), event.quantity);
   const marketAmount = addMoney(nonnegative(m.amount), event.amount);
-  const used = prepareFacilityUse(c, execution.usage, execution.facilityIndices);
+  const used = prepareYenFacilityUse(c.state.book!, retail, execution.usage, execution.facilityIndices);
   const sold = prepareActivity(c, event.category, "retail", event.quantity);
   return () => {
     row.qty = qty; row.amount = amount;

@@ -169,6 +169,57 @@ export function prepareSegmentYenSale(
     },
   };
 }
+export function prepareSegmentYenProduction(
+  g: Game, sku: number, inputs: readonly number[],
+): YenObservationPatch | undefined {
+  const book = g.book, week = g.week;
+  if (g.moneyUnit !== "JPY" || book?.moneyUnit !== "JPY") throw Error("円会計のセグメント観測ではありません");
+  if (week < 1 || !Number.isInteger(week)) return;
+  const first = quarter(week), oldState = book.segments, oldPeriod = oldState?.current;
+  const same = oldPeriod?.quarterFirst === first;
+  if (oldPeriod?.pending && (!same || oldPeriod.pendingWeek !== week))
+    throw Error("セグメントの未締め売上が残っています");
+  const period: SegmentPeriod = same ? oldPeriod! : {
+    quarterFirst: first, weeks: 0, sales: 0, pending: 0, lines: {},
+  };
+  const prior = new Map<string, SegmentLine | undefined>(), snapshots = new Map<string, Partial<SegmentLine>>();
+  const rows = new Map<string, SegmentLine>();
+  function activity(id: number, kind: "consumed" | "produced") {
+    const product = g.items[id];
+    const base = product?.own ? g.items.find((p) => !p.own && p.name === product.category) : product;
+    if (!base) throw Error("生産セグメントの品目が不明です");
+    const key = `category:${base.name}`;
+    let row = rows.get(key);
+    if (!row) {
+      const old = period.lines[key];
+      prior.set(key,old); snapshots.set(key,{...old});
+      row = old ? {...old} : {category:base.name,field:field(base),...(base.mat ? {material:true} : {})};
+      rows.set(key,row);
+    }
+    row[kind] = true;
+  }
+  for (const input of inputs) activity(input,"consumed");
+  activity(sku,"produced");
+  const oldPending = period.pending, oldPendingWeek = period.pendingWeek;
+  return {
+    check() {
+      if (g.book !== book || g.week !== week || book.segments !== oldState ||
+          oldState?.current !== oldPeriod || period.pending !== oldPending || period.pendingWeek !== oldPendingWeek)
+        throw Error("セグメントの生産観測計画が古くなりました");
+      for (const [key, before] of snapshots) {
+        const live = period.lines[key];
+        if (live !== prior.get(key) || Object.keys(live ?? {}).length !== Object.keys(before).length ||
+            Object.entries(before).some(([k,v]) => live?.[k as keyof SegmentLine] !== v))
+          throw Error("セグメントの生産観測計画が古くなりました");
+      }
+    },
+    apply() {
+      for (const [key,row] of rows) period.lines[key]=row;
+      period.pendingWeek=week;
+      if (!same) (book.segments ??= {}).current=period;
+    },
+  };
+}
 export function recordSegmentActivity(
   g: Game,
   sku: number,

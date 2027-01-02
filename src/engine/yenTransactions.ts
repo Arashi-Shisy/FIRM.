@@ -1,3 +1,4 @@
+import { cloneYenInventoryItem } from "./yenDraft";
 import { prepareYenExecution, prepareYenGroupTrade, type YenTradeExecution } from "./yenTradeExecution";
 import { prepareYenTradeObservations, type YenTradeObservationContext } from "./yenTradeObservations";
 import { A, carrying, playerPost, receiveExactTotal, sell } from "./accounting";
@@ -80,16 +81,7 @@ function stage({ state, item, sku, companyId }: YenTradeParty): YenTradeParty {
       ...state,
       book: { ...b, balance: b.balance.slice(), delta: b.delta.slice() },
     },
-    item: {
-      ...item,
-      ...(item.batches ? { batches: item.batches.map((lot) => ({
-        ...lot, revision: { ...lot.revision },
-      })) } : {}),
-      ...(item.origins ? { origins: item.origins.map((lot) => ({
-        ...lot, ...(lot.revision ? { revision: { ...lot.revision } } : {}),
-      })) } : {}),
-      ...(item.weekly ? { weekly: { ...item.weekly } } : {}),
-    },
+    item: cloneYenInventoryItem(item),
   };
 }
 

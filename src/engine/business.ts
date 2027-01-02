@@ -1,4 +1,4 @@
-import { resolveMoneyUnit, transactionAmount, addMoney } from "./money";
+import { resolveMoneyUnit, transactionAmount, addMoney, requirePlayableMoneyWorld } from "./money";
 import { transactJPY } from "./yenTransactions";
 import { assertYenCompany } from "./yenTradeExecution";
 import { manufacturerOf, recordSegmentSale } from "./companySegments";
@@ -1132,6 +1132,7 @@ function* tradeRound(
       : results[0].reason);
 }
 export function operate(g: Game, week: number, beforeFounding = false) {
+  requirePlayableMoneyWorld(g);
   const all = companiesForWeek(g, week, beforeFounding);
   // Due releases happen before contracting, production and the consumer market.
   // Work on the week draft; propagate any newly public contributor records to the root.

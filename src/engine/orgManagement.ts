@@ -194,6 +194,30 @@ export function prepareOrgYenTrade(
     },
   };
 }
+// Production uses one work event; the later live execute path must not
+// also count the same made delta via observeOrgOperation.
+export function prepareOrgYenProduction(
+  g: Game, u: Unit | undefined, sku: number, quantity: number,
+): YenObservationPatch | undefined {
+  if (g.moneyUnit !== "JPY" || g.book?.moneyUnit !== "JPY") throw Error("円会計の組織観測ではありません");
+  const t = trackers.get(g);
+  if (!t || !u) return;
+  const unit = ownerOf(u);
+  if (t.week !== g.week || !g.units.includes(unit)) throw Error("組織の生産観測所属が不一致です");
+  const prior = t.units.get(unit), row = prior ?? blank(t.week);
+  const before = row.production[sku], made = addMoney(before ?? 0, quantity);
+  return {
+    check() {
+      if (trackers.get(g) !== t || t.units.get(unit) !== prior ||
+          t.week !== g.week || !g.units.includes(unit) || row.production[sku] !== before)
+        throw Error("組織の生産観測計画が古くなりました");
+    },
+    apply() {
+      row.production[sku] = made;
+      if (!prior) t.units.set(unit, row);
+    },
+  };
+}
 export function observeOrgOperation<T>(
   g: Game,
   u: Unit,
