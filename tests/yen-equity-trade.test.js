@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { A, openBook, post, closeBook, equity } from "../src/engine/accounting.ts";
-import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor } from "../src/engine/stocks.ts";
+import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor, publicYenQuote, quoteStock, longCandles } from "../src/engine/stocks.ts";
 import { MAX_MONEY } from "../src/engine/money.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
@@ -121,7 +121,7 @@ test("非上場相対取引は実Bookから基準を算出して創業者財布�
   assert.equal(x.publicFinancials,undefined);assert.equal(x.report,undefined);
   assert.equal(x.capitalHistory.length,1);
 });
-test("公開買付の同意・最低数量・未接続関連持分/既存basis/権限・資本政策拒否は原本不変",()=>{
+test("公開買付の同意・最低数量・未接続関連持分/既存basis/権限・資本政策の不正条件拒否は原本不変",()=>{
   const g=fixture();
   unchanged(g,()=>stockOrder(g,{type:"acquire",target:0,qty:1,minimum:1,price:301}),/同意/);
   unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:2}),/関連会社/);
@@ -131,7 +131,7 @@ test("公開買付の同意・最低数量・未接続関連持分/既存basis/�
   g.controlledId=1;
   unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/直接経営/);
   delete g.controlledId;
-  unchanged(g,()=>stockOrder(g,{type:"split",qty:2}),/未接続/);
+  unchanged(g,()=>stockOrder(g,{type:"split",qty:1}),/倍率/);
 });
 test("約定週不正・OHLC量overflowは先行決済も巻戻り、旧quoteと全財布を保持",()=>{
   const g=fixture(),x=g.economy.exchange[0],op={type:"buy",target:0,qty:1};
@@ -175,7 +175,7 @@ test("円配当はfund→法人→創業者のfloorと残余、実財布・元�
   assert.equal(r.balance[A.Cash],receiverCash+2);assert.equal(r.delta[A.Income],-2);
   assert.equal(x.holders[1].income,2);assert.equal(x.holders[1].cost,1);
   assert.equal(x.founderCash,4);assert.equal(x.adjustment,-7);
-  assert.deepEqual(x.payouts,[{week:1,per:.7,moneyUnit:"JPY",amount:7}]);
+  assert.deepEqual(x.payouts,[{week:1,per:.7,moneyUnit:"JPY",amount:7,components:[{revision:0,units:10,amount:7}],componentsComplete:true}]);
   assert.equal(x.price,300);assert.equal(x.quoteWeek,1);assert.deepEqual(x.bars,[]);
   distribute(g,0,7);
   assert.equal(x.payouts[0].amount,14);assert.equal(x.payouts[0].per,1.4);
@@ -390,4 +390,86 @@ test("買戻り流通ゼロ・新関連持分・資金不足・配分不足・�
   const unlisted=fixture(),u=unlisted.economy.exchange[2];u.listed=false;delete u.quoteWeek;
   unchanged(unlisted,()=>stockOrder(unlisted,{type:"cancel",qty:1}),/上場/);
   assert.equal(u.quoteWeek,undefined);assert.deepEqual(u.bars,[]);
+});
+
+test("円株式分割・併合は全株数を正確に変え価格を逆比例、実Book・全財布・過去OHLC/配当・時価不変",()=>{
+  const g=fixture(),x=g.economy.exchange[2];x.bars=[{week:1,open:300,high:300,low:300,close:300,volume:1}];
+  assert.deepEqual(longCandles(x),x.bars);
+  assert.deepEqual(longCandles({...x,moneyUnit:undefined}),x.bars);
+  const before=JSON.stringify(g),cash=totalCash(g),cap=publicYenQuote(x,1).marketCap;
+  const split=stockOrder(g,{type:"split",qty:2}),a=split.economy.exchange[2];
+  assert.equal(JSON.stringify(g),before);auditYenEquity(split);
+  assert.equal(totalCash(split),cash);assert.equal(split.book,g.book);
+  assert.equal(a.issued,20);assert.equal(a.founder,14);assert.deepEqual(a.funds,[4,2]);assert.equal(a.price,150);
+  assert.equal(split.stock,150);assert.equal(a.capitalRevision,1);assert.equal(a.quoteWeek,1);
+  assert.deepEqual(a.bars,x.bars);assert.equal(publicYenQuote(a,1).marketCap,cap);
+  assert.throws(()=>longCandles(a),/未接続/);
+  assert.deepEqual(a.capitalRevisions,[{revision:1,week:1,type:"split",multiple:2,
+    before:{issued:10,treasury:0,price:300,lot:1},after:{issued:20,treasury:0,price:150,lot:1}}]);
+  const merged=stockOrder(split,{type:"merge",qty:2}),b=merged.economy.exchange[2];
+  auditYenEquity(merged);assert.equal(totalCash(merged),cash);assert.equal(b.issued,10);assert.equal(b.price,300);
+  assert.equal(b.capitalRevision,2);assert.deepEqual(b.bars,x.bars);assert.deepEqual(b.funds,[2,1]);
+  assert.equal(publicYenQuote(b,1).marketCap,cap);assert.equal(a.capitalRevision,1);
+});
+test("分割の同週後続約定は新revisionの価格から形成し、旧価格/数量の実足と混合しない",()=>{
+  const g=fixture(),x=g.economy.exchange[2];
+  x.bars=[{week:1,open:300,high:300,low:300,close:300,volume:3}];
+  const split=stockOrder(g,{type:"split",qty:2}),a=split.economy.exchange[2];
+  assert.equal(quoteStock(a,true,1,1),152);
+  const next=stockOrder(split,{type:"buyback",qty:1}),b=next.economy.exchange[2];
+  assert.equal(b.price,152);assert.equal(b.capitalRevision,1);
+  assert.deepEqual(b.bars,[{week:1,open:300,high:300,low:300,close:300,volume:3},
+    {week:1,open:152,high:152,low:152,close:152,volume:1,revision:1}]);
+  assert.equal(quoteStock(b,true,1,1),154);
+  assert.equal(totalCash(next),totalCash(g));auditYenEquity(next);
+  unchanged(next,()=>stockOrder(next,{type:"merge",qty:2}),/端株/);
+});
+test("実アーカイブ同一四半期・同週でも旧/新revisionの数量価格は別のまま",()=>{
+  const g=fixture(),x=g.economy.exchange[2];g.week=104;x.quoteWeek=104;
+  x.bars=[{week:104,open:300,high:300,low:300,close:300,volume:1}];
+  const next=stockOrder(g,{type:"split",qty:2}),a=next.economy.exchange[2];
+  // Synthetic history across the actual split boundary; first native bar at
+  // week 104 will be archived alongside the prior revision's same-week bar.
+  a.archive=[{...a.bars[0]}];a.bars=Array.from({length:104},(_,i)=>({week:104+i,open:150,high:150,low:150,close:150,volume:1,revision:1}));
+  a.quoteWeek=207;next.week=208;
+  const before=JSON.stringify(next),last=stockOrder(next,{type:"buyback",qty:1}),b=last.economy.exchange[2];
+  assert.equal(JSON.stringify(next),before);assert.equal(b.bars.length,104);
+  assert.deepEqual(b.archive,[{week:104,open:300,high:300,low:300,close:300,volume:1},
+    {week:104,open:150,high:150,low:150,close:150,volume:1,revision:1}]);
+  assert.equal(b.bars.at(-1).revision,1);auditYenEquity(last);
+});
+test("分割前後の同週配当は実額・当時分母・revisionの事実を保存し、過去perを書換えない",()=>{
+  const g=fixture();profit(g,2,30);
+  const before=stockOrder(g,{type:"dividend",qty:1}),p=before.economy.exchange[2].payouts[0];
+  const split=stockOrder(before,{type:"split",qty:2}),a=split.economy.exchange[2];
+  assert.deepEqual(a.payouts,before.economy.exchange[2].payouts);
+  const after=stockOrder(split,{type:"dividend",qty:1}),q=after.economy.exchange[2].payouts[0];
+  assert.equal(p.amount,10);assert.equal(p.per,1);
+  assert.equal(q.amount,30);assert.equal(q.per,2);
+  assert.deepEqual(q.components,[{revision:0,units:10,amount:10},{revision:1,units:20,amount:20}]);
+  assert.equal(q.componentsComplete,true);assert.equal(totalCash(after),totalCash(g));
+});
+test("直営子会社の自己株/実保有簿価/議決権/basisは分割後も一致、不整合と端株/端価格/lot/株数拒否",()=>{
+  const g=internalDividend(),x=g.economy.exchange[1],b=g.economy.firms[1].book;
+  x.issued=12;x.treasury=2;post(b,A.Treasury,A.Cash,601);
+  const next=stockOrder(g,{type:"split",qty:2}),a=next.economy.exchange[1];
+  assert.equal(a.issued,24);assert.equal(a.treasury,4);assert.equal(a.holders[2].qty,20);
+  assert.equal(a.holders[2].cost,1);assert.equal(next.economy.firms[1].book.balance[A.Treasury],601);
+  assert.deepEqual(next.group.basis,g.group.basis);auditYenEquity(next);
+  g.group.basis[1].cost=2;
+  unchanged(g,()=>stockOrder(g,{type:"split",qty:2}),/連結取得原価/);
+  const h=fixture(),y=h.economy.exchange[2];
+  y.price=301;unchanged(h,()=>stockOrder(h,{type:"split",qty:2}),/割り切れない/);
+  y.price=300;unchanged(h,()=>stockOrder(h,{type:"merge",qty:2}),/端株/);
+  y.lot=200;unchanged(h,()=>stockOrder(h,{type:"split",qty:2}),/安全/);
+  y.lot=1;y.issued=500001;y.founder=499998;
+  unchanged(h,()=>stockOrder(h,{type:"split",qty:2}),/100万/);
+});
+test("破損revision・過去足の不正revisionは新資本/実売買を拒否し、公開quoteも未来推定しない",()=>{
+  const g=fixture(),x=g.economy.exchange[2];x.capitalRevision=1;
+  unchanged(g,()=>stockOrder(g,{type:"split",qty:2}),/revision/);
+  assert.equal(publicYenQuote(x,1),undefined);
+  delete x.capitalRevision;
+  x.bars=[{week:1,open:300,high:300,low:300,close:300,volume:1,revision:1}];
+  unchanged(g,()=>stockOrder(g,{type:"split",qty:2}),/履歴/);
 });

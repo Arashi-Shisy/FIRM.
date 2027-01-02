@@ -52,6 +52,13 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+  /** Native split/merge revision at the time of the actual observation. */
+  revision?: number;
+}
+export interface YenCapitalSnapshot {issued:number;treasury:number;price:number;lot:number}
+export interface YenCapitalRevision {
+  revision:number;week:number;type:"split"|"merge";multiple:number;
+  before:YenCapitalSnapshot;after:YenCapitalSnapshot;
 }
 // Transactions use whole lots and 万円 so cash and ownership always reconcile.
 const nativeTerms=(x:Stock)=>({issued:x.issued,lot:x.lot??1});
@@ -73,6 +80,9 @@ export interface Stock {
   /** Effective week of the current native price AND issued/treasury snapshot.
    * Not a history reconstruction; actual capital/quote updates connect later. */
   quoteWeek?: number;
+  /** Native noncash split/merge events; no synthesized historical price. */
+  capitalRevision?: number;
+  capitalRevisions?: YenCapitalRevision[];
   publicFinancials?: PublicFinancial[];
   publicSegments?: PublicSegments[];
   lot?: number;
@@ -106,7 +116,8 @@ export interface Stock {
     target?: number;
     passive?: boolean;
   }[];
-  payouts: { week: number; per: number; moneyUnit?: "JPY"; amount?: number }[];
+  payouts: { week: number; per: number; moneyUnit?: "JPY"; amount?: number;
+    components?: {revision:number;units:number;amount:number}[]; componentsComplete?: true }[];
 }
 export type Policy =
   "ipo" | "issue" | "buyback" | "cancel" | "dividend" | "split" | "merge";
@@ -132,6 +143,7 @@ export function publicYenQuote(x: Stock, asOf: number) {
   if(x.moneyUnit!=="JPY"||!x.listed||!Number.isSafeInteger(asOf)||asOf<1||
       !Number.isSafeInteger(x.quoteWeek)||x.quoteWeek!<1||x.quoteWeek!>asOf||outstanding(x)<=0) return undefined;
   try {
+    yenCapitalRevision(x,x.quoteWeek!);
     return {week:x.quoteWeek!,marketCap:yenMarketCap(x),shares:shares(x,outstanding(x)),
       units:outstanding(x),priceYen:yen(x),lotPrice:x.price};
   } catch {return undefined;}
@@ -327,6 +339,8 @@ export function longCandles(
   x: Stock,
   span = (x.archive?.length ?? 0) > 92 ? 52 : 13,
 ) {
+  if(x.moneyUnit==="JPY"&&((x.capitalRevision??0)>0||x.capitalRevisions?.length))
+    throw Error("円株式の分割調整済み表示は未接続です");
   const result: Candle[] = [];
   for (const bar of [...(x.archive ?? []), ...x.bars])
     addCandle(result, bar, span);
@@ -392,6 +406,7 @@ function settleYenDividend(g:Game,id:number,amount:number){
   check(Number.isSafeInteger(id)&&x&&issuer&&issuer.failed==null&&!issuer.closed&&
     Number.isSafeInteger(g.week)&&g.week>=1,"円配当の法人または週が不正です");
   check(assertMoney(amount)>0,"円配当額が不正です");
+  const revision=yenCapitalRevision(x,g.week);
   const n=outstanding(x),dividends=issuer.delta[A.Dividend];
   check(n>0&&assertMoney(dividends)>=0&&issuer.balance[A.Cash]>=amount&&
     subtractMoney(-issuer.balance[A.Retained],dividends)>=amount,"現金または利益剰余金が不足しています");
@@ -421,7 +436,7 @@ function settleYenDividend(g:Game,id:number,amount:number){
   const books=new Map<number,{book:Book;draft:Book;mirror:number}>();
   const wallet=new Map<number,number>();
   const next:Stock={...x,holders:{...x.holders},events:x.events.slice(),capitalHistory:x.capitalHistory?.slice(),
-    payouts:x.payouts.map(p=>({...p}))};
+    payouts:x.payouts.map(p=>({...p,...(p.components?{components:p.components.map(c=>({...c}))}:{})}))};
   function draft(entity:number){
     const book=a.books[entity];
     check(book.failed==null&&!book.closed,"配当受取法人は倒産または閉鎖済みです");
@@ -465,13 +480,26 @@ function settleYenDividend(g:Game,id:number,amount:number){
     check(p.moneyUnit==="JPY"&&Number.isSafeInteger(p.amount)&&p.amount!>0&&Number.isFinite(p.per)&&
       p.per>0&&p.per<=p.amount!&&Number.isSafeInteger(p.week)&&p.week>=1&&p.week<=g.week&&
       (i===0||next.payouts[i-1].week<p.week),"円配当履歴が不正です");
+    if(p.components){
+      check(p.components.length>0,"円配当の実明細が不正です");
+      for(const [j,c] of p.components.entries())check(Number.isSafeInteger(c.amount)&&c.amount>0&&
+        Number.isSafeInteger(c.units)&&c.units>0&&validYenRevisionWeek(x,c.revision,p.week,revision)&&
+        (j===0||p.components[j-1].revision<=c.revision),"円配当の実明細が不正です");
+      const total=sumMoney(p.components.map(c=>c.amount)),per=p.components.reduce((a,c)=>a+c.amount/c.units,0);
+      check(p.componentsComplete?total===p.amount&&per===p.per:total<=p.amount!&&per<=p.per,
+        "円配当の実額明細が不一致です");
+    }else check(!p.componentsComplete,"円配当の実明細が不正です");
   }
   next.payouts=next.payouts.filter(p=>g.week-p.week<52);
-  const prev=next.payouts.at(-1);
+  const prev=next.payouts.at(-1),component={revision,units:n,amount};
   if(prev?.week===g.week){
     prev.amount=addMoney(prev.amount!,amount);prev.per+=amount/n;
+    // If older native aggregate data has no actual denomination detail,
+    // preserve it without inventing components; only append new observations.
+    (prev.components??=[]).push(component);
     check(Number.isFinite(prev.per)&&prev.per<=prev.amount,"円配当の参考単価が不正です");
-  }else next.payouts.push({week:g.week,per:amount/n,moneyUnit:"JPY",amount});
+  }else next.payouts.push({week:g.week,per:amount/n,moneyUnit:"JPY",amount,
+    components:[component],componentsComplete:true});
   check(next.capitalHistory==null||next.capitalHistory.length<0xffffffff,"円配当履歴の容量が不足しています");
   milestone(next,g.week,"配当 "+amount+"円");
   // All account postings, holder income, real cash wallets, group observation
@@ -912,13 +940,17 @@ export function quoteStock(x: Stock, buy: boolean, week: number, qty = 1) {
   const r = x.bars.at(-1);
   const price = r?.week === week ? (x.bars.at(-2)?.close ?? r.open) : x.price;
   if(resolveMoneyUnit(x.moneyUnit)==="JPY"){
-    const t=nativeTerms(x);
-    assertYenStockPrice(t,price);assertYenStockPrice(t,x.price);
+    const t=nativeTerms(x),rev=yenCapitalRevision(x,week),prior=x.bars.at(-2);
+    // A pre-split bar is not a quote in the new capital units, even if the
+    // split and trade occur in the same week. Historical prices remain actual.
+    const reference=r?.week===week&&(r.revision??0)===rev
+      ?(prior&&(prior.revision??0)===rev?prior.close:r.open):x.price;
+    assertYenStockPrice(t,x.price);check(assertMoney(reference)>0,"円株式の見積基準が不正です");
     if(!Number.isSafeInteger(qty)||qty<1||qty>x.issued||
         x.funds.some(n=>!Number.isSafeInteger(n)||n<0)||sumMoney(x.funds)>x.issued)
       throw Error("円株式の数量が不正です");
     const impact=0.01+Math.min(0.19,(Math.max(0,qty-5)/Math.max(1,sumMoney(x.funds)))*0.15);
-    return boundedYenQuote(t,price*(1+(buy?impact:-impact)),buy?"ceil":"floor");
+    return boundedYenQuote(t,reference*(1+(buy?impact:-impact)),buy?"ceil":"floor");
   }
   const impact =
     0.01 +
@@ -997,6 +1029,71 @@ function guardYenGroupTransfer(g:Game,target:number,buys:readonly EquityLeg[],se
         "円建て関連会社・支配持分の変更は未接続です");
     }
 }
+/** Native revisions are actual noncash capital actions. They do not
+ * reconstruct the intervening trades or issuance history. */
+function yenCapitalRevision(x:Stock,week:number){
+  const events=x.capitalRevisions??[],rev=x.capitalRevision??0;
+  check(Number.isSafeInteger(week)&&week>=1&&Number.isSafeInteger(rev)&&rev>=0&&
+    Array.isArray(events)&&events.length===rev,"円株式の資本revisionが不正です");
+  for(const [i,e] of events.entries()){
+    check(e.revision===i+1&&Number.isSafeInteger(e.week)&&e.week>=1&&e.week<=week&&
+      (i===0||events[i-1].week<=e.week)&&(e.type==="split"||e.type==="merge")&&
+      Number.isSafeInteger(e.multiple)&&e.multiple>=2&&e.multiple<=10,
+      "円株式の資本revisionが不正です");
+    for(const t of [e.before,e.after]){
+      assertYenStockPrice(t,t.price);
+      check(Number.isSafeInteger(t.treasury)&&t.treasury>=0&&t.treasury<t.issued,"円株式の資本revisionが不正です");
+    }
+    const a=e.type==="split"?e.before:e.after,b=e.type==="split"?e.after:e.before,m=BigInt(e.multiple);
+    check(a.lot===b.lot&&a.lot===(x.lot??1)&&BigInt(a.issued)*m===BigInt(b.issued)&&
+      BigInt(a.treasury)*m===BigInt(b.treasury)&&BigInt(b.price)*m===BigInt(a.price),
+      "円株式の資本revisionが不一致です");
+  }
+  return rev;
+}
+function validYenRevisionWeek(x:Stock,r:number,week:number,rev:number){
+  const events=x.capitalRevisions??[];
+  return Number.isSafeInteger(r)&&r>=0&&r<=rev&&
+    (r===0||week>=events[r-1].week)&&(r===rev||week<=events[r].week);
+}
+function validateYenCandles(x:Stock,week:number){
+  const rev=yenCapitalRevision(x,week);
+  check(rev===0||x.capitalRevisions!.at(-1)!.week<=x.quoteWeek!,"円株式の資本revision時点が不正です");
+  const valid=(r:Candle)=>{
+    check(Number.isSafeInteger(r.week)&&r.week>=1&&r.week<=week&&
+      Number.isSafeInteger(r.volume)&&r.volume>=0&&validYenRevisionWeek(x,r.revision??0,r.week,rev),
+      "円株式の価格履歴が不正です");
+    // Prices are actual at their former lot/issuance, not a current cap.
+    for(const p of [r.open,r.high,r.low,r.close])check(assertMoney(p)>0,"円株式の価格履歴が不正です");
+    check(r.low<=Math.min(r.open,r.close)&&r.high>=Math.max(r.open,r.close),"円株式のOHLCが不正です");
+  };
+  check(x.bars.length<=104,"円株式の価格履歴が不正です");
+  const ordered=(a:Candle,b:Candle)=>(a.revision??0)<=(b.revision??0)&&
+    (a.week<b.week||a.week===b.week&&(a.revision??0)<(b.revision??0));
+  for(const rows of [x.bars,x.archive??[]])for(let i=0;i<rows.length;i++){
+    valid(rows[i]);check(i===0||ordered(rows[i-1],rows[i]),"円株式の価格履歴が不正です");
+  }
+  const last=x.archive?.at(-1),first=x.bars[0];
+  check(!last||!first||ordered(last,first),"円株式のアーカイブ履歴が不正です");
+  const prev=x.bars.at(-1)??last;
+  check(!prev||prev.week<=x.quoteWeek!,"円株式の実約定時点が不一致です");
+  if(prev&&(prev.revision??0)===rev)check(prev.close===x.price,"円株式の実約定と価格が不一致です");
+  else if(rev>0)check(x.capitalRevisions!.at(-1)!.after.price===x.price,"円株式の資本revisionと価格が不一致です");
+  return rev;
+}
+function archiveYenCandle(x:Stock,next:Candle){
+  const history=x.archive??=[],prev=history.at(-1);
+  if(!prev||(prev.revision??0)!==(next.revision??0)||
+    Math.floor((prev.week-1)/13)!==Math.floor((next.week-1)/13)){
+    check(history.length<0xffffffff,"円株式のアーカイブ容量が不足しています");
+    history.push({...next});return;
+  }
+  prev.week=next.week;
+  if(!next.volume)return;
+  if(!prev.volume)prev.open=prev.high=prev.low=next.open;
+  prev.high=Math.max(prev.high,next.high);prev.low=Math.min(prev.low,next.low);
+  prev.close=next.close;prev.volume=addMoney(prev.volume,next.volume);
+}
 function printYenOrder(g:Game,target:number,price:number,qty:number,ipo=false){
   const x=g.economy.exchange![target],terms=nativeTerms(x);
   assertYenStockPrice(terms,price);
@@ -1004,27 +1101,23 @@ function printYenOrder(g:Game,target:number,price:number,qty:number,ipo=false){
     (ipo?x.quoteWeek==null&&!x.bars.length&&!x.archive?.length:
      Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=g.week),
     "円株式の約定週が不正です");
-  const valid=(r:Candle)=>{
-    check(Number.isSafeInteger(r.week)&&r.week>=1&&r.week<=g.week&&
-      Number.isSafeInteger(r.volume)&&r.volume>=0,"円株式の価格履歴が不正です");
-    // Historical issuance/lot counts are not available for actual prior bars.
-    for(const p of [r.open,r.high,r.low,r.close])check(assertMoney(p)>0,"円株式の価格履歴が不正です");
-    check(r.low<=Math.min(r.open,r.close)&&r.high>=Math.max(r.open,r.close),"円株式のOHLCが不正です");
-  };
-  check(x.bars.length<=104,"円株式の価格履歴が不正です");
-  for(const rows of [x.bars,x.archive??[]])for(let i=0;i<rows.length;i++){
-    valid(rows[i]);check(i===0||rows[i-1].week<rows[i].week,"円株式の価格履歴が不正です");
+  const rev=validateYenCandles(x,g.week);
+  let row=x.bars.at(-1);
+  if(!row||row.week!==g.week||(row.revision??0)!==rev){
+    row={week:g.week,open:price,high:price,low:price,close:price,volume:0,...(rev?{revision:rev}:{})};
+    x.bars.push(row);
+    if(x.bars.length>104)archiveYenCandle(x,x.bars.shift()!);
   }
-  const prev=x.bars.at(-1);
-  check(!prev||prev.week<=x.quoteWeek!&&prev.close===x.price,"円株式の実約定と価格が不一致です");
-  if(prev?.week===g.week)addMoney(prev.volume,qty);
-  if(x.bars.length===104&&prev?.week!==g.week){
-    const archived=x.archive?.at(-1),first=x.bars[0];
-    if(archived&&Math.floor((archived.week-1)/13)===Math.floor((first.week-1)/13))addMoney(archived.volume,first.volume);
-  }
-  print(g,target,g.week,price,qty);
-  x.bars.forEach(valid);x.archive?.forEach(valid);
-  x.quoteWeek=g.week;
+  if(!row.volume)row.open=row.high=row.low=price;
+  row.volume=addMoney(row.volume,qty);row.high=Math.max(row.high,price);row.low=Math.min(row.low,price);
+  row.close=x.price=price;x.quoteWeek=g.week;
+  const f=g.economy.firms[target];
+  if(f){
+    f.price=price;
+    const h=f.history.at(-1);
+    if(h?.week===g.week)f.history[f.history.length-1]={...h,price};
+  }else g.stock=price;
+  validateYenCandles(x,g.week);
 }
 function nativeDividendOrder(state:Game,qty?:number):Game {
   const id=owner(state),a=nativeOrderAuthority(state,id),x=a.stocks[id],home=state.companies.length;
@@ -1154,7 +1247,7 @@ function nativeTreasuryOrder(state:Game,type:"buyback"|"cancel",qty=10):Game {
   check(x.listed,"上場が必要です");
   check(Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=state.week,"円株式の約定週が不正です");
   check(Number.isSafeInteger(qty)&&qty>0&&qty<=1000000&&n>0,"数量は1〜100万の整数・流通株数は正数です");
-  checkYenTreasury(x,b);
+  checkYenTreasury(x,b);validateYenCandles(x,state.week);
   let amount:number,price:number|undefined,counts:number[]|undefined;
   if(type==="buyback"){
     guardYenOutstandingChange(state,id,subtractMoney(n,qty));
@@ -1210,7 +1303,59 @@ function nativeTreasuryOrder(state:Game,type:"buyback"|"cancel",qty=10):Game {
   checkYenTreasury(y,issuer);auditYenEquity(g);
   return g;
 }
+function nativeSplitOrder(state:Game,type:"split"|"merge",multiple=2):Game {
+  const id=owner(state),a=nativeOrderAuthority(state,id),home=state.companies.length,old=state.economy,
+    x=a.stocks[id],book=a.books[id],split=type==="split";
+  check(x.listed,"上場が必要です");
+  check(Number.isSafeInteger(multiple)&&multiple>=2&&multiple<=10,"倍率は2〜10倍です");
+  check(Number.isSafeInteger(x.quoteWeek)&&x.quoteWeek!>=1&&x.quoteWeek!<=state.week,"円株式の約定週が不正です");
+  checkYenTreasury(x,book);
+  const rev=validateYenCandles(x,state.week);
+  const graph=ownershipGraph(a.stocks),scope=new Set(subsidiaries(graph,home)),basis=state.group?.basis?.[id];
+  if(scope.has(id)){
+    const parent=graph.parent.get(id),h=parent==null?undefined:x.holders[parent];
+    check(basis&&h&&basis.parent===parent&&basis.ratio===votingRatio(x,parent!)&&
+      basis.cost===h.cost&&basis.realized===h.realized,"円株式の連結取得原価と所属が不一致です");
+  }else check(!basis,"円株式の連結取得原価と所属が不一致です");
+  const scale=(n:number)=>{
+    check(Number.isSafeInteger(n)&&n>=0&&(split||n%multiple===0),"端株が発生するか、株数が不正です");
+    const value=split?mulDivMoney(n,multiple,1,"floor"):n/multiple;
+    check(value<=1000000,"端株が発生するか、100万取引単位を超えます");
+    return value;
+  };
+  check(!split||x.price%multiple===0,"円整数で割り切れない株価です");
+  const price=split?x.price/multiple:mulDivMoney(x.price,multiple,1,"floor");
+  const terms={issued:scale(x.issued),lot:x.lot??1};
+  assertYenStockPrice(terms,price);
+  const y:Stock=structuredClone(x);
+  y.issued=terms.issued;y.treasury=scale(x.treasury);y.founder=scale(x.founder);
+  y.funds=x.funds.map(scale);
+  for(const h of Object.values(y.holders))h.qty=scale(h.qty);
+  y.price=price;
+  check(outstanding(y)>0&&yenStockAmount(nativeTerms(x),x.price,x.issued)===yenStockAmount(terms,price,y.issued)&&
+    yenMarketCap(x)===yenMarketCap(y),"円株式の発行総額・時価総額が不一致です");
+  for(const [key,h] of Object.entries(x.holders))
+    check(BigInt(h.qty)*BigInt(outstanding(y))===BigInt(y.holders[+key].qty)*BigInt(outstanding(x)),
+      "円株式の議決権が不一致です");
+  const snapshot=(z:Stock):YenCapitalSnapshot=>({issued:z.issued,treasury:z.treasury,price:z.price,lot:z.lot??1});
+  check((y.capitalRevisions?.length??0)<0xffffffff,"円株式の資本revision容量が不足しています");
+  y.capitalRevision=addMoney(rev,1);
+  (y.capitalRevisions??=[]).push({revision:y.capitalRevision,week:state.week,type,multiple,before:snapshot(x),after:snapshot(y)});
+  y.quoteWeek=state.week;
+  milestone(y,state.week,split?"1株 → "+multiple+"株":multiple+"株 → 1株");
+  validateYenCandles(y,state.week);
+  const e={...old,firms:old.firms.slice(),exchange:old.exchange!.slice(),investors:old.investors.map(v=>({...v}))},
+    g={...state,economy:e};
+  e.exchange[id]=y;
+  if(id===home){g.stock=price;e.investors.forEach((v,i)=>v.shares=y.funds[i]);}
+  else e.firms[id]={...old.firms[id],price};
+  // Noncash action: no ledger entries, no realized income, no actual
+  // executed candle or payout rewriting. The immutable source stays intact.
+  checkYenTreasury(y,book);auditYenEquity(g);
+  return g;
+}
 function nativeStockOrder(state:Game,c:StockCommand):Game {
+  if(c.type==="split"||c.type==="merge")return nativeSplitOrder(state,c.type,c.qty??10);
   if(c.type==="buyback"||c.type==="cancel")return nativeTreasuryOrder(state,c.type,c.qty);
   if(c.type==="ipo"||c.type==="issue")return nativeIssueOrder(state,{...c,type:c.type});
   if(c.type==="dividend")return nativeDividendOrder(state,c.qty);
