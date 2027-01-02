@@ -1384,7 +1384,7 @@ function nativeStockOrder(state:Game,c:StockCommand):Game {
     const f=old.firms[i];e.firms[i]={...f,book:structuredClone(f.book),history:f.history.slice()};
   }
   const result=settleYenEquityTransfer(g,{issuer:target,price,buys,sells});
-  commitYenOwnershipTransfer(state,g,ownership);
+  commitYenOwnershipTransfer(state,g,ownership,result);
   if(x.listed)printYenOrder(g,target,price,qty);
   if(c.type==="acquire"){
     const y=e.exchange[target],text=(g.companies[id]?.name??g.name)+"が"+(g.companies[target]?.name??g.name)+

@@ -4,6 +4,7 @@ import type {Stock} from "./stocks";
 import {A,assets,liabilities} from "./accounting";
 import {addMoney,subtractMoney,mulDivMoney,assertMoney,sumMoney} from "./money";
 import {ownershipGraph,subsidiaries,votingRatio} from "./ownership";
+import {groupAuthority} from "./groupManagement";
 import {auditYenEquity,type EquityLeg} from "./yenEquityTrade";
 
 type Basis=GroupState["basis"][number];
@@ -58,7 +59,7 @@ export function auditYenGroupBasis(g:Game){
   }
   return {a,graph,scope};
 }
-interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[]}
+interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[];retained?:"buy"|"sell";quantity?:number}
 export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[]):OwnershipPlan{
   const {a,graph,scope}=auditYenGroupBasis(g),home=g.companies.length,x=a.stocks[target];
   check(Number.isSafeInteger(target)&&target>=0&&target<=home&&x,"円株式の所有対象が不正です");
@@ -79,7 +80,16 @@ export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly Equi
     priorParent=graph.parent.get(target),parent=nextGraph.parent.get(target);
   check(!removed.length,"円建て支配離脱は未接続です");
   if(!added.length){
-    check(!scope.has(target)||!parties.size,"円建て支配維持・連結取得原価の変更は未接続です");
+    if(scope.has(target)&&parties.size){
+      const actor=g.controlledId??home;
+      check(parent===priorParent&&parent===actor&&parties.has(actor)&&
+        [...parties].every(id=>id===actor||(id!==home&&!scope.has(id))),
+        "円建て支配維持は直接親会社と外部の取引に限ります");
+      const before=x.holders[actor].qty,afterQty=preview.holders[actor].qty;
+      check(before!==afterQty,"円建て支配維持の持分変動がありません");
+      return {target,acquired:false,parent:actor,scope:[...after],
+        retained:afterQty>before?"buy":"sell",quantity:Math.abs(afterQty-before)};
+    }
     check(priorParent===parent,"円建て外部の支配関係変更は未接続です");
     // Non-controlling related investments are true Securities holdings,
     // not fictitious acquisition/consolidation basis.
@@ -102,10 +112,40 @@ export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly Equi
 }
 /** Called only after exact stock settlement on an immutable command draft.
  * No other company is silently brought into or removed from the group. */
-export function commitYenOwnershipTransfer(source:Game,draft:Game,plan:OwnershipPlan){
+export function commitYenOwnershipTransfer(source:Game,draft:Game,plan:OwnershipPlan,result:{quantity:number;amount:number;transferredBasis:number}){
   const home=draft.companies.length,graph=ownershipGraph(draft.economy.exchange!),scope=subsidiaries(graph,home);
   check(scope.length===plan.scope.length&&scope.every(id=>plan.scope.includes(id)),
     "円株式の所有計画と実所有関係が不一致です");
+  if(plan.retained){
+    const id=plan.target,parent=plan.parent!,old=source.group!.basis[id],
+      x=draft.economy.exchange![id],h=x.holders[parent],
+      prior=source.economy.exchange![id].holders[parent];
+    check(graph.parent.get(id)===parent&&result.quantity===plan.quantity&&
+      (plan.retained==="buy"?h.qty-prior.qty:prior.qty-h.qty)===result.quantity,
+      "円建て支配維持の実取引数量が不一致です");
+    const gain=subtractMoney(h.realized,old.realized),
+      cash=subtractMoney(netBook(draft,parent).book.balance[A.Cash],netBook(source,parent).book.balance[A.Cash]),
+      movement=addMoney(subtractMoney(old.cost,h.cost),gain);
+    check(movement===cash&&cash===(plan.retained==="buy"?-result.amount:result.amount)&&
+      (plan.retained==="sell"?subtractMoney(old.cost,h.cost)===result.transferredBasis:gain===0),
+      "円建て支配維持の現金・取得原価・実現損益が不一致です");
+    const group=structuredClone(source.group!);
+    group.minorityCash=addMoney(group.minorityCash??0,movement);
+    group.exitGain=subtractMoney(group.exitGain??0,gain);
+    group.basis[id]={...old,opening:old.opening.slice(),cost:h.cost,ratio:votingRatio(x,parent),realized:h.realized};
+    draft.group=group;
+    // Losing any fully-owned edge revokes direct operation throughout that branch.
+    const stopped=new Set(draft.economy.firms.flatMap((f,i)=>f.book.failed!=null||f.book.closed||f.business?.absorbed?[i]:[]));
+    if(draft.book?.failed!=null||draft.book?.closed)stopped.add(home);
+    for(const child of scope){
+      const f=draft.economy.firms[child],b=f.business;
+      if(b?.direct&&!groupAuthority(draft.economy.exchange!,graph,home,child,stopped).mayDirect)
+        draft.economy.firms[child]={...f,business:{...b,direct:undefined,
+          groups:b.groups.map(u=>({...u,proposal:undefined,delegation:undefined}))}};
+    }
+    if(group.focus!=null&&!draft.economy.firms[group.focus]?.business?.direct)delete group.focus;
+    auditYenGroupBasis(draft);return;
+  }
   if(!plan.acquired){auditYenGroupBasis(draft);return;}
   const id=plan.target;
   check(graph.parent.get(id)===plan.parent,"円連結取得の実親会社が不一致です");

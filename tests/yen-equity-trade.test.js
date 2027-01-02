@@ -11,7 +11,7 @@ import {planYenAuction} from "../src/engine/yenAuction.ts";
 import {clearMarket} from "../src/engine/auction.ts";
 import {proposals} from "../src/engine/capitalPolicy.ts";
 import {publishQuarter} from "../src/engine/disclosure.ts";
-import {captureYenGroupBasis,auditYenGroupBasis} from "../src/engine/yenGroupBasis.ts";
+import {captureYenGroupBasis,auditYenGroupBasis,planYenOwnershipTransfer} from "../src/engine/yenGroupBasis.ts";
 import {syncGroup,closeGroup,standalone,absorbPeriod} from "../src/engine/consolidation.ts";
 import {groupAction,finance,directView,access} from "../src/engine/groupControl.ts";
 import {previewReorganization} from "../src/engine/reorganization.ts";
@@ -826,10 +826,10 @@ test("円支配取得の実basisは負の純資産も保持、現金等の旧万
     ()=>finance(q,2,1,"loan",1),()=>directView(q,1),()=>previewReorganization(q,{})])
     unchanged(q,action,/未接続/);
 });
-test("円既存支配維持・離脱、対象が持つ別子会社・未接続貸付/内部利益・不整合basisを拒否",()=>{
+test("円支配離脱・内輪移管、対象が持つ別子会社・未接続貸付/内部利益・不整合basisを拒否",()=>{
   const original=acquisitionFixture();
   const q=stockOrder(original,{type:"acquire",target:1,price:200,qty:6,minimum:6});
-  unchanged(q,()=>stockOrder(q,{type:"acquire",target:1,price:200,qty:1,minimum:1}),/支配維持/);
+  unchanged(q,()=>planYenOwnershipTransfer(q,1,[leg(company(0),1)],[leg(company(2),1)]),/支配離脱|直接親会社/);
   q.economy.exchange[1].listed=true;q.economy.exchange[1].quoteWeek=1;
   unchanged(q,()=>stockOrder(q,{type:"sell",target:1,qty:1}),/支配離脱/);
   const bad=acquisitionFixture(),x=bad.economy.exchange[0];
@@ -847,4 +847,35 @@ test("円既存支配維持・離脱、対象が持つ別子会社・未接続�
   unchanged(mixed,()=>stockOrder(mixed,{type:"acquire",target:1,price:200,qty:6,minimum:6}),/単位/);
   q.group.basis[1].goodwill++;
   unchanged(q,()=>stockOrder(q,{type:"buy",target:0,qty:1}),/取得原価/);
+});
+
+test("円支配維持の追加取得は実支払額とminorityCash、元取得事実・のれんを維持",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6});
+  const original=structuredClone(q.group.basis[1]),before=JSON.stringify(q),cash=totalCash(q);
+  const next=stockOrder(q,{type:"acquire",target:1,price:200,qty:1,minimum:1}),b=next.group.basis[1];
+  assert.equal(JSON.stringify(q),before);assert.equal(totalCash(next),cash);
+  assert.equal(next.cash,q.cash-200);assert.equal(next.group.minorityCash,-200);assert.equal(next.group.exitGain,0);
+  assert.deepEqual(b,{...original,cost:1400,ratio:.7});auditYenGroupBasis(next);
+  assert.equal(next.economy.exchange[1].holders[2].qty,7);
+  assert.deepEqual(next.economy.firms[1].book,q.economy.firms[1].book);
+});
+test("円新規100%上場取得から外部部分売却へ、実原価・現金・損益と直営権・focus解除",()=>{
+  const g=acquisitionFixture(),a=g.economy.firms[0].book,x=g.economy.exchange[1];
+  post(g.book,A.Cash,A.Securities,300);post(a,A.Loan,A.Cash,300);a.internalDebt=0;
+  post(g.book,A.Cash,A.Capital,3000);g.cash=g.book.balance[A.Cash];delete g.group;
+  x.listed=true;x.quoteWeek=1;
+  const q=stockOrder(g,{type:"acquire",target:1,price:400,qty:10,minimum:10});
+  assert.equal(q.group.moneyUnit,"JPY");assert.equal(q.group.basis[1].ratio,1);
+  q.economy.firms[1].business.direct=true;q.economy.firms[1].business.groups=[{proposal:{id:1},delegation:{id:1}}];q.group.focus=1;
+  const original=structuredClone(q.group.basis[1]),prev=JSON.stringify(q),cash=totalCash(q);
+  const next=stockOrder(q,{type:"sell",target:1,qty:1}),b=next.group.basis[1],price=next.economy.exchange[1].price,gain=price-400;
+  assert.equal(JSON.stringify(q),prev);assert.equal(totalCash(next),cash);assert.equal(price,396);
+  assert.equal(next.cash,q.cash+price);assert.equal(next.group.minorityCash,price);assert.equal(next.group.exitGain,-gain);
+  assert.deepEqual(b,{...original,cost:3600,ratio:.9,realized:gain});
+  assert.equal(next.group.focus,undefined);assert.equal(next.economy.firms[1].business.direct,undefined);
+  assert.deepEqual(next.economy.firms[1].business.groups,[{proposal:undefined,delegation:undefined}]);
+  assert.equal(access(next,1).mayDirect,false);assert.equal(access(next,1).maySupervise,true);auditYenGroupBasis(next);
+  // From majority to majority, accumulator overflow must leave the source untouched.
+  next.group.minorityCash=MAX_MONEY;
+  unchanged(next,()=>stockOrder(next,{type:"sell",target:1,qty:1}),/安全/);
 });
