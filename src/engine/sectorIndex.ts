@@ -5,6 +5,7 @@ import {
   type Manufacturer,
 } from "./companySegments";
 import { indexPosition, requireLegacyIndexWorld } from "./stockIndex";
+import {reweightYenSectorIndex,recordYenSectorIndex,type YenIndexMissing} from "./yenIndices";
 
 export interface SectorIndexPoint {
   week: number;
@@ -15,11 +16,13 @@ export interface SectorIndexPoint {
   terminal?: true;
 }
 export interface SectorSeries {
+  missing?: YenIndexMissing;
   series: number;
   divisor?: number;
   points: SectorIndexPoint[];
 }
 export interface SectorIndex {
+  moneyUnit?: "JPY";
   lastWeek: number;
   adopted: Partial<Record<Manufacturer, string>>;
   sectors: Record<string, SectorSeries>;
@@ -79,6 +82,7 @@ export function reweightSectorIndex(
   before: ReturnType<typeof indexPosition>,
   split = false,
 ) {
+  if(g.moneyUnit==="JPY")return reweightYenSectorIndex(g,id,before,split);
   requireLegacyIndexWorld(g);
   const old = g.economy.sectorIndex;
   if (!old || old.lastWeek !== g.week - 1) return;
@@ -108,6 +112,7 @@ export function reweightSectorIndex(
 }
 /** End-of-week only; actual old-constituent price move, then neutral new adoption. */
 export function recordSectorIndex(g: Game, week: number) {
+  if(g.moneyUnit==="JPY")return recordYenSectorIndex(g,week);
   requireLegacyIndexWorld(g);
   const previous = g.economy.sectorIndex;
   if (week < 1 || (previous && week <= previous.lastWeek)) return;

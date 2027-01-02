@@ -3,6 +3,9 @@ import test from "node:test";
 import { A, openBook, post, closeBook, equity } from "../src/engine/accounting.ts";
 import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor, publicYenQuote, quoteStock, longCandles } from "../src/engine/stocks.ts";
 import { MAX_MONEY } from "../src/engine/money.ts";
+import {recordStockIndex,indexPosition,reweightStockIndex,indexCapital} from "../src/engine/stockIndex.ts";
+import {recordSectorIndex,reweightSectorIndex} from "../src/engine/sectorIndex.ts";
+import {yenIndexCapital} from "../src/engine/yenIndices.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
 const leg=(party,quantity)=>({party,quantity});
@@ -472,4 +475,106 @@ test("破損revision・過去足の不正revisionは新資本/実売買を拒否
   delete x.capitalRevision;
   x.bars=[{week:1,open:300,high:300,low:300,close:300,volume:1,revision:1}];
   unchanged(g,()=>stockOrder(g,{type:"split",qty:2}),/履歴/);
+});
+
+const industry=(field="化学",published=14)=>({moneyUnit:"JPY",first:1,last:13,published,sales:100,
+  lines:[{category:"実品目",field,wholesaleOwn:100}]});
+function indexReady(g,week=14){
+  g.week=week;for(const x of g.economy.exchange)if(x.listed)x.publicSegments=[industry("化学",week)];
+  return g;
+}
+function indexFixture(n=3){
+  const g={moneyUnit:"JPY",week:14,companies:Array.from({length:n-1},(_,i)=>({name:"法人"+i})),
+    book:openBook(1000,0,0,0,undefined,"JPY"),cash:1000,debt:0,
+    economy:{firms:Array.from({length:n-1},()=>({book:openBook(1000,0,0,0,undefined,"JPY"),assets:1000,history:[]})),
+      exchange:Array.from({length:n},()=>stock(10,[0,0])),investors:[{budget:2000,shares:0},{budget:2000,shares:0}]}};
+  return indexReady(g);
+}
+const recordBoth=g=>{recordStockIndex(g,g.week);recordSectorIndex(g,g.week);};
+const broad=g=>g.economy.stockIndex.points.at(-1);
+const sector=(g,field="化学")=>g.economy.sectorIndex.sectors[field];
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,String(a)+" != "+String(b));
+test("円総合・業種指数は実公開時価で基準100、新株発行数だけの変化を中立化し実価格変化を反映",()=>{
+  const g=indexReady(fixture());recordBoth(g);
+  assert.equal(g.economy.stockIndex.moneyUnit,"JPY");assert.equal(g.economy.sectorIndex.moneyUnit,"JPY");
+  assert.deepEqual(indexCapital(g),{cap:9000,listed:3});assert.equal(broad(g).value,100);
+  assert.equal(sector(g).points.at(-1).value,100);g.week++;
+  const before=JSON.stringify(g),next=stockOrder(g,{type:"issue",qty:2,price:330});
+  assert.equal(JSON.stringify(g),before);
+  recordBoth(next);
+  near(broad(next).value,9300/90);near(sector(next).points.at(-1).value,9300/90);
+  assert.deepEqual(indexCapital(next),{cap:9960,listed:3});
+  assert.equal(broad(g).week,14);assert.equal(sector(g).points.at(-1).week,14);
+});
+test("円買戻の実価格変化のみ指数反映、消却/分割は中立、次週の実売買価格は指数に反映",()=>{
+  const g=indexReady(fixture());recordBoth(g);g.week++;
+  const one=stockOrder(g,{type:"buyback",qty:2}),two=stockOrder(one,{type:"cancel",qty:1});
+  assert.equal(two.economy.stockIndex.divisor,one.economy.stockIndex.divisor);
+  const three=stockOrder(two,{type:"split",qty:3});recordBoth(three);
+  near(broad(three).value,9030/90);near(sector(three).points.at(-1).value,9030/90);
+  assert.equal(three.economy.exchange[2].price,101);
+  three.week++;
+  const next=stockOrder(three,{type:"buy",target:0,qty:1});recordBoth(next);
+  assert.ok(broad(next).value>broad(three).value);
+  near(broad(next).value,sector(next).points.at(-1).value);
+});
+test("円IPOは新時価そのものを指数上昇にせず、業種3社条件で初回実指数を開始",()=>{
+  const g=ipoFixture();g.week=13;indexReady(g,13);recordBoth(g);
+  assert.equal(broad(g).value,100);assert.equal(broad(g).listed,2);assert.equal(sector(g),undefined);
+  g.week=14;
+  const next=stockOrder(g,{type:"ipo",qty:1});
+  // Native public segment evidence only; no private industry inference.
+  next.economy.exchange[2].publicSegments=[industry("化学",14)];
+  recordBoth(next);
+  near(broad(next).value,100);assert.equal(broad(next).listed,3);
+  assert.equal(sector(next).points.at(-1).value,100);assert.equal(sector(next).points.at(-1).listed,3);
+});
+test("円自然破綻は価値喪失を一度含め、業種3社未満は終端、明示資本退場は指数中立",()=>{
+  const g=indexFixture();recordBoth(g);g.week++;
+  const prior=indexPosition(g,0);g.economy.firms[0].book.failed=g.week;
+  reweightStockIndex(g,0,prior);reweightSectorIndex(g,0,prior);
+  recordBoth(g);
+  near(broad(g).value,200/3);
+  const end=sector(g).points.at(-1);near(end.value,200/3);assert.equal(end.terminal,true);assert.equal(end.listed,3);
+  const exit=indexFixture(4);recordBoth(exit);exit.week++;
+  const before=indexPosition(exit,0);
+  exit.economy.firms[0].book.closed=true;exit.economy.exchange[0].listed=false;
+  reweightStockIndex(exit,0,before);reweightSectorIndex(exit,0,before);
+  recordBoth(exit);near(broad(exit).value,100);near(sector(exit).points.at(-1).value,100);
+});
+test("円業種移籍は旧採用企業の実価格変化後に新構成へ中立化、未知/他通貨の公表業種は不採用",()=>{
+  const g=indexFixture(4);recordBoth(g);g.week++;
+  g.economy.exchange[0].publicSegments=[industry("電機",g.week)];
+  recordBoth(g);near(sector(g).points.at(-1).value,100);
+  g.week++;g.economy.exchange[1].price=600;g.economy.exchange[1].quoteWeek=g.week;
+  recordBoth(g);near(sector(g).points.at(-1).value,400/3);
+  g.week++;g.economy.exchange[2].publicSegments=[{...industry("化学",g.week),moneyUnit:undefined}];
+  recordBoth(g);assert.equal(g.economy.sectorIndex.adopted["firm:2"],undefined);
+});
+test("円指数の未観測/未来quote/時価総額overflowは欠測、再開時は旧系列に接続しない",()=>{
+  const g=indexFixture();recordBoth(g);g.week++;
+  delete g.economy.exchange[0].quoteWeek;
+  recordBoth(g);assert.equal(g.economy.stockIndex.missing.reason,"株価未観測");
+  assert.equal(g.economy.stockIndex.points.length,1);assert.equal(sector(g).missing.reason,"株価未観測");
+  g.week++;g.economy.exchange[0].quoteWeek=g.week;
+  recordBoth(g);assert.equal(broad(g).series,1);assert.equal(broad(g).value,100);
+  assert.equal(sector(g).points.at(-1).series,2);assert.equal(sector(g).points.at(-1).value,100);
+  assert.deepEqual(g.economy.stockIndex.points.map(p=>p.week),[14,16]);
+  const huge=indexFixture();huge.economy.exchange.forEach(x=>x.price=Math.floor(MAX_MONEY/x.issued));
+  recordBoth(huge);assert.equal(yenIndexCapital(huge).cap,undefined);
+  assert.equal(huge.economy.stockIndex.missing.reason,"時価総額安全上限");
+  assert.equal(sector(huge).missing.reason,"時価総額安全上限");
+  assert.throws(()=>indexCapital(huge),/安全上限/);
+  const future=indexFixture();future.economy.exchange[0].quoteWeek=future.week+1;recordBoth(future);
+  assert.equal(future.economy.stockIndex.missing.reason,"株価未観測");
+});
+test("円指数は旧系列・混在銘柄・過去の今日値からの再構築を拒否して全状態不変",()=>{
+  const g=indexFixture();g.economy.stockIndex={series:0,points:[],divisor:90};
+  unchanged(g,()=>recordStockIndex(g,g.week),/旧株価指数/);delete g.economy.stockIndex;
+  g.economy.sectorIndex={lastWeek:13,adopted:{},sectors:{}};
+  unchanged(g,()=>recordSectorIndex(g,g.week),/旧業種指数/);delete g.economy.sectorIndex;
+  g.economy.exchange[0].moneyUnit=undefined;
+  unchanged(g,()=>recordStockIndex(g,g.week),/不正/);g.economy.exchange[0].moneyUnit="JPY";
+  unchanged(g,()=>recordStockIndex(g,g.week-1),/不正/);
+  recordBoth(g);const before=JSON.stringify(g);recordBoth(g);assert.equal(JSON.stringify(g),before);
 });
