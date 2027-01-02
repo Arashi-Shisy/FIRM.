@@ -1,4 +1,5 @@
 import { auditFieldStaffWorld } from "./fieldStaff";
+import { auditFacilityCohortWorld } from "./facilityCohorts";
 import { recordRecruitmentMilestone } from "./careerMilestones";
 import { migrateLegacyNeutral } from "./workSpecialization";
 import { migrateCareerExperience } from "./careerExperience";
@@ -833,6 +834,7 @@ export function restore(value: unknown): Game {
   )
     throw Error("セーブデータを読み込めません");
   auditFieldStaffWorld(g);
+  auditFacilityCohortWorld(g);
   g.seed ??= parseInt(g.id.slice(0, 8), 16) >>> 0;
   const sixRoles = g.people.some((p) => p.skills.length === 6);
   for (const person of g.people) {

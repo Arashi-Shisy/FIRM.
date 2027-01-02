@@ -57,6 +57,8 @@ export interface Book {
   weeks: number[][];
   quarters: number[][];
   equipment: Facility[];
+  /** Disjoint physical cohorts, reconciled with the same Plant balance. */
+  facilityCohorts?: import("./facilityCohorts").FacilityCohorts;
   running?: number;
   stock: Record<number, [number, number]>;
   failed?: number;
