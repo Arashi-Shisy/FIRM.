@@ -92,6 +92,8 @@ export interface Unit {
   milestoneMetric?: import("./careerMetrics").CareerMetricWindow;
   manual?: boolean;
   facilityLine?: "small" | "large";
+  /** Stable company-local allocation identity, not a mutable unit name. */
+  facilityAllocationId?: string;
   name: string;
   role: Role;
   ids: number[];
