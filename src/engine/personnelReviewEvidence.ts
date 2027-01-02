@@ -1,3 +1,5 @@
+import { addMoney } from "./money";
+import type { YenObservationPatch } from "./yenTradeObservations";
 import { recordRetailMetric } from "./careerMetrics";
 import { recordAssignmentMilestone } from "./careerMilestones";
 import type { Game, Unit } from "./types";
@@ -45,6 +47,28 @@ export function recordReviewExecution(
     row.comparable = true;
   }
   row.constraint ??= data.constraint;
+}
+
+export function prepareYenProductionReview(
+  u: Unit, week: number, actual: number, expected?: number,
+): YenObservationPatch | undefined {
+  if (week < 1) return;
+  const root=ownerOf(u), prior=observations.get(root), snapshot=JSON.stringify(prior);
+  const row: WeekWork=prior?.week===week ? {...prior} : {week,executed:false};
+  row.executed ||= actual>0;
+  if (expected != null && actual>=expected) {
+    row.actual=addMoney(row.actual ?? 0,actual);
+    row.expected=addMoney(row.expected ?? 0,expected);
+    row.comparable=true;
+  }
+  if (expected != null && actual<expected) row.constraint ??= "素材・設備・資金";
+  return {
+    check() {
+      if (observations.get(root)!==prior || JSON.stringify(prior)!==snapshot)
+        throw Error("生産人材評価観測の計画が古くなりました");
+    },
+    apply() { observations.set(root,row); },
+  };
 }
 
 export function recordReviewTrade(

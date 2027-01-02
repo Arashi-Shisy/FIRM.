@@ -1,3 +1,4 @@
+import type { YenObservationPatch } from "./yenTradeObservations";
 import type { Game, Item, Role, Unit } from "./types";
 import { isTrade } from "./types";
 import { lines } from "./portfolio";
@@ -243,6 +244,35 @@ export function recordProductWork(
     row.set(key, (row.get(key) ?? 0) + weight);
   }
 }
+export function prepareYenProductionWork(
+  g: Game, ids: readonly number[], item: Item,
+): YenObservationPatch | undefined {
+  const ledger=work.get(g.economy.profiles);
+  if (!ledger) return;
+  const key=productCategory(item), role=1 as const;
+  const rows=[...new Set(ids)].map((id)=>{
+    const previousRoles=ledger.get(id), roles=previousRoles ?? new Map<SpecializedRole,Map<string,number>>();
+    const previousRow=roles.get(role), row=previousRow ?? new Map<string,number>();
+    const before=row.get(key), value=(before ?? 0)+1;
+    if (!Number.isSafeInteger(value) || value < 0) throw Error("生産経験量が不正です");
+    return {id,previousRoles,roles,previousRow,row,before,value};
+  });
+  return {
+    check() {
+      if (work.get(g.economy.profiles)!==ledger || rows.some((r)=>
+          ledger.get(r.id)!==r.previousRoles || r.roles.get(role)!==r.previousRow || r.row.get(key)!==r.before))
+        throw Error("生産経験観測の計画が古くなりました");
+    },
+    apply() {
+      for(const r of rows) {
+        r.row.set(key,r.value);
+        if (!r.previousRow) r.roles.set(role,r.row);
+        if (!r.previousRoles) ledger.set(r.id,r.roles);
+      }
+    },
+  };
+}
+
 /** Retail and advertising records are authoritative only for this work week. */
 export function recordServiceWork(g: Game, week: number) {
   for (const u of g.units) {

@@ -1,3 +1,4 @@
+import { yenOperatingCost } from "./yenProduction";
 import { resolveMoneyUnit, transactionAmount, addMoney, requirePlayableMoneyWorld } from "./money";
 import { transactJPY } from "./yenTransactions";
 import { assertYenCompany } from "./yenTradeExecution";
@@ -1328,28 +1329,29 @@ export function operate(g: Game, week: number, beforeFounding = false) {
               limit ?? 0,
               Math.floor(
                 Math.max(0, a.cash - schedule.reservedCash) /
-                  operatingCost(a.items[t.item]),
+                  (a.moneyUnit === "JPY" ? yenOperatingCost(a.items[t.item]) : operatingCost(a.items[t.item])),
               ),
             );
           const progress = t.role === 0 ? (t.progress ?? 0) : 0;
           const made = t.role === 1 ? (a.items[t.item].weekly?.made ?? 0) : 0;
           const recruitmentWeeks = t.role === 4 ? (t.campaign?.weeks ?? 0) : 0;
-          u.status = observeOrgOperation(a, u, () =>
-            execute(
+          const yenProduction = a.moneyUnit === "JPY" && t.role === 1;
+          const run = () => execute(
               a,
               t,
               skill(a, u),
               u.ids,
               limit,
               facilityAccess(schedule.facilities, u),
-              (qty, quality) => recordProductionMetric(a, u, qty, quality),
+              yenProduction ? undefined : (qty, quality) => recordProductionMetric(a, u, qty, quality),
               manufacturerOf(c.id, g.companies.length),
-            ),
-          );
-          if (
+              yenProduction ? { company: c, unit: u } : undefined,
+            );
+          u.status = yenProduction ? run() : observeOrgOperation(a, u, run);
+          if (!yenProduction && (
             (t.role === 0 && (t.progress ?? 0) > progress) ||
             (t.role === 1 && (a.items[t.item].weekly?.made ?? 0) > made)
-          )
+          ))
             recordProductWork(a, u.ids, t.role, a.items[t.item]);
           const constraint = operationConstraint(u.status);
           if (t.role === 1) {
@@ -1357,7 +1359,7 @@ export function operate(g: Game, week: number, beforeFounding = false) {
               0,
               (a.items[t.item].weekly?.made ?? 0) - made,
             );
-            recordReviewExecution(u, week, {
+            if (!yenProduction || !actual) recordReviewExecution(u, week, {
               executed: actual > 0,
               actual,
               expected: limit,

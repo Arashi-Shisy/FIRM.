@@ -1,5 +1,9 @@
-import { requirePlayableMoneyWorld } from "./money";
-import { recordSegmentActivity, type Manufacturer } from "./companySegments";
+import { requirePlayableMoneyWorld, resolveMoneyUnit, transactionAmount } from "./money";
+import { planYenProductionQuantity, produceJPY, yenOperatingCost } from "./yenProduction";
+import { assertYenCompany } from "./yenTradeExecution";
+import type { Company } from "./business";
+import type { Unit } from "./types";
+import { recordSegmentActivity, manufacturerOf, type Manufacturer } from "./companySegments";
 import { recordCareerFact } from "./careerMilestones";
 import { productionCoefficient } from "./productionCoefficients";
 import {
@@ -256,6 +260,56 @@ function recruit(g: Game, t: Extract<Task, { role: 4 }>, s: number) {
   a.forEach((x) => (x.known = true));
   return a.length + " 名を調査";
 }
+export interface YenProductionContext { company: Company; unit: Unit }
+
+function executeYenProduction(
+  g: Game, t: Extract<Task,{role:1}>, s: number, ids: number[],
+  planned: number | undefined, facilityLots: number[] | undefined,
+  manufacturer: Manufacturer | undefined, context: YenProductionContext,
+) {
+  const {company,unit}=context;
+  assertYenCompany(company);
+  if(company.state!==g || !g.units.includes(unit) || unit.task!==t || unit.role!==1 ||
+     ids.length!==unit.ids.length || ids.some((id,i)=>id!==unit.ids[i]) ||
+     new Set(ids).size!==ids.length ||
+     ids.some((id)=>!Number.isSafeInteger(id) || id<0 || !g.economy.profiles[id] || !company.employees.includes(id)) ||
+     (manufacturer!==undefined && manufacturer!==manufacturerOf(company.id,g.companies.length)))
+    throw Error("円会計の実生産法人またはユニット所属が不一致です");
+  const p=g.items[t.item];
+  if(!p)throw Error("生産対象が不正です");
+  if(!available(p,t))return "終了済み";
+  if(!ids.length)return "人員不足";
+  if(!Number.isFinite(s)||s<0 ||
+      [planned,t.target,t.stock].some((n)=>n!==undefined&&(!Number.isSafeInteger(n)||n<0)))
+    throw Error("生産能力または計画数量が不正です");
+  if(facilityLots && (new Set(facilityLots).size!==facilityLots.length ||
+      facilityLots.some((i)=>!Number.isSafeInteger(i)||i<0||i>=g.book!.equipment.length)))
+    throw Error("生産設備参照が不正です");
+  const key=facility(p);
+  for(const i of facilityLots??g.book!.equipment.map((_,i)=>i)){
+    const spec=g.book!.equipment[i]?.[2];
+    if(spec?.key===key && (!Number.isFinite(spec.capacity)||!Number.isFinite(spec.used)||
+      spec.capacity<0||spec.used<0||spec.used>spec.capacity))
+      throw Error("生産設備残容量が不正です");
+  }
+  const remaining=facilityRemaining(g.book,key,facilityLots);
+  const cap=Math.min(
+    Math.floor(remaining*productionCoefficient(p)+1e-9),
+    planned??Math.min(throughput(p,s,0),t.target??Infinity,Math.max(0,(t.stock??Infinity)-(p.qty??0))),
+  );
+  if(!Number.isSafeInteger(cap)||cap<0)throw Error("生産能力数量が不正です");
+  if(!cap)return t.target===0?"計画休止":!remaining?"生産設備不足":"在庫充足";
+  const plan=planYenProductionQuantity(g,t.item,cap);
+  if(!plan.quantity)return "不足："+plan.missing.join("・");
+  const fee=yenOperatingCost(p);
+  if(g.cash<transactionAmount(fee,plan.quantity))return "操業資金不足";
+  const result=produceJPY({
+    company,sku:t.item,quantity:plan.quantity,operatingFeePerUnit:fee,
+    workmanship:productionQualityAbility(s,ids.length),unit,facilityIndices:facilityLots,
+    personnel:{planned},
+  });
+  return result.quantity+" 個 生産";
+}
 export function execute(
   g: Game,
   t: Task,
@@ -265,7 +319,12 @@ export function execute(
   facilityLots?: number[],
   onProduced?: (quantity: number, quality: number) => void,
   manufacturer?: Manufacturer,
+  yenContext?: YenProductionContext,
 ) {
+  if (resolveMoneyUnit(g.moneyUnit)==="JPY") {
+    if (t.role!==1 || !yenContext || onProduced) throw Error("円会計のゲーム実行はまだ未接続です");
+    return executeYenProduction(g,t,s,ids,planned,facilityLots,manufacturer,yenContext);
+  }
   requirePlayableMoneyWorld(g);
   if (t.item != null && !available(g.items[t.item], t)) return "終了済み";
   switch (t.role) {

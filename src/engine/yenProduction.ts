@@ -1,3 +1,6 @@
+import { prepareYenProductionMetric } from "./careerMetrics";
+import { prepareYenProductionWork } from "./careerExperience";
+import { prepareYenProductionReview } from "./personnelReviewEvidence";
 import { A, carrying, playerPost, receiveExactTotal, withdraw } from "./accounting";
 import { stockSlices, sliceRange, sliceQuality } from "./inventoryLots";
 import { materials, inputIds } from "./catalog";
@@ -30,6 +33,8 @@ interface YenProductionRequest {
   workmanship: number;
   unit?: Unit;
   facilityIndices?: number[];
+  /** Actual execution context; explicit fixture calls may omit personnel. */
+  personnel?: { planned?: number };
 }
 
 const nonnegative = (n: number) => {
@@ -49,10 +54,48 @@ export function yenOperatingCost(p: Item) {
   return fromLegacyMan(operatingCost({ ...p, price: price / 10000 }), "JPY");
 }
 
+/** Quantity-only feasibility for an actual plan. Repeated BOM demands use
+ * the same remaining source quantity in the same order as the posting draft. */
+export function planYenProductionQuantity(g: Company["state"], sku: number, cap: number) {
+  nonnegative(cap);
+  const output=g.items[sku];
+  if (!output) throw Error("生産対象が不正です");
+  const requirements=materials(output).map((row)=>{
+    if (!Number.isSafeInteger(row.id) || row.id<0 || !g.items[row.id] || !nonnegative(row.count))
+      throw Error("生産BOMが不正です");
+    const sources=inputIds(g,row.id);
+    if (sources.includes(sku)) throw Error("生産品目を同じ生産の材料にできません");
+    return { ...row,sources };
+  });
+  const shortages=(quantity:number) => {
+    const remainingBySku=new Map<number,number>(), missing=new Set<string>();
+    for(const row of requirements) {
+      let needed=nonnegative(quantity*row.count);
+      for(const source of row.sources) {
+        if(!needed)break;
+        const available=remainingBySku.get(source) ?? nonnegative(g.items[source].qty ?? 0);
+        const used=Math.min(available,needed);
+        remainingBySku.set(source,available-used);
+        needed-=used;
+      }
+      if(needed)missing.add(row.name);
+    }
+    return [...missing];
+  };
+  if (!shortages(cap).length) return {quantity:cap,missing:[] as string[]};
+  let low=0,high=cap;
+  while(high-low>1) {
+    const middle=low+Math.floor((high-low)/2);
+    if(shortages(middle).length)high=middle;
+    else low=middle;
+  }
+  return {quantity:low,missing:low?[]:shortages(1)};
+}
+
 /** Produce one real lot from actual source SKUs. Every input/expense/device
  * and local observation is prepared on narrow drafts before any mutation. */
 export function produceJPY({
-  company, sku, quantity, operatingFeePerUnit, workmanship, unit, facilityIndices,
+  company, sku, quantity, operatingFeePerUnit, workmanship, unit, facilityIndices, personnel,
 }: YenProductionRequest) {
   assertYenCompany(company);
   const g = company.state, book = g.book!, output = g.items[sku];
@@ -64,6 +107,13 @@ export function produceJPY({
   if (unit && (!g.units.includes(ownerOf(unit)) || unit.role !== 1 ||
       unit.task?.role !== 1 || unit.task.item !== sku))
     throw Error("生産ユニットの所属が不一致です");
+  if (personnel && (!unit || !Array.isArray(unit.ids) ||
+      new Set(unit.ids).size !== unit.ids.length ||
+      unit.ids.some((id) => !Number.isSafeInteger(id) || id < 0 ||
+        !g.economy.profiles[id] || !company.employees.includes(id)) ||
+      (personnel.planned !== undefined && !Number.isSafeInteger(personnel.planned)) ||
+      (personnel.planned ?? 0) < 0))
+    throw Error("生産人材実績の所属または計画が不正です");
   if (g.cash !== book.balance[A.Cash] ||
       g.debt !== subtractMoney(-book.balance[A.Loan],nonnegative(book.internalDebt ?? 0)))
     throw Error("生産法人の帳簿残高が不一致です");
@@ -109,11 +159,9 @@ export function produceJPY({
       const moved = subtractMoney(margin,source.deferred ?? 0);
       materialCost = addMoney(materialCost,cost);
       transferredMargin = addMoney(transferredMargin,moved);
-      const nextParts = addMoney(parts,used);
-      // Quality weights are not currency. Stable weighted average avoids a
-      // huge intermediate quality×quantity sum.
-      weightedQuality = weightedQuality * (parts / nextParts) + q * (used / nextParts);
-      parts = nextParts;
+      weightedQuality += q * used; // Same non-currency calculation order as legacy.
+      if (!Number.isFinite(weightedQuality)) throw Error("生産品質の加重値が不正です");
+      parts = addMoney(parts,used);
       consumed.push({sku:id,quantity:used,cost,deferred:moved});
       remaining -= used;
     }
@@ -123,14 +171,13 @@ export function produceJPY({
     result.deferred = addMoney(result.deferred ?? 0,transferredMargin);
   const total = addMoney(materialCost,operating);
   const batchQuality = quality(Math.round(parts
-    ? weightedQuality * 0.45 + quality(output.q) * 0.35 + workmanship * 0.2
+    ? (weightedQuality / parts) * 0.45 + quality(output.q) * 0.35 + workmanship * 0.2
     : workmanship));
   const oldQty = result.qty ?? 0;
   receiveExactTotal(result,quantity,total,batchQuality,"JPY",manufacturerOf(company.id,g.companies.length));
   const weekly = result.weekly ?? { sold: 0, revenue: 0 };
   result.weekly = {...weekly,made:addMoney(nonnegative(weekly.made ?? 0),quantity)};
-  result.batch = Math.round(quality(result.batch ?? 0) * (oldQty / result.qty!) +
-    workmanship * (quantity / result.qty!));
+  result.batch = quality(Math.round((quality(result.batch ?? 0) * oldQty + workmanship * quantity) / result.qty!));
   // Material use is a reclassification within Inventory; only the actual
   // operating payment increases the ledger's Inventory balance.
   let before = 0, after = 0;
@@ -151,6 +198,9 @@ export function produceJPY({
     prepareOrgYenProduction(g,unit,sku,quantity),
     prepareProfitYenProduction(g,sku,consumed),
     prepareSegmentYenProduction(g,sku,consumed.map((m)=>m.sku)),
+    personnel && unit ? prepareYenProductionMetric(g,unit,output,quantity,batchQuality) : undefined,
+    personnel && unit ? prepareYenProductionWork(g,unit.ids,output) : undefined,
+    personnel && unit ? prepareYenProductionReview(unit,g.week,quantity,personnel.planned) : undefined,
   ].filter((p):p is YenObservationPatch => p !== undefined);
   for (const patch of patches) patch.check();
   for (const patch of patches) patch.apply();

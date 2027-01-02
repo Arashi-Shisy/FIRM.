@@ -1,3 +1,5 @@
+import { beginCareerWork, finishCareerWork } from "../src/engine/careerExperience.ts";
+import { recordPersonnelReviewWeek } from "../src/engine/personnelReviewEvidence.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { A, openBook } from "../src/engine/accounting.ts";
@@ -130,4 +132,66 @@ test("自社製品ロットの実製造者を保存、材料無しの兆円実�
   assert.equal(r.total,1_000_000_000_000);assert.equal(g.items[3].book,1_000_000_000_000);
   assert.equal(g.items[3].batches[0].manufacturer,"firm:0");
   assert.equal(g.items[3].batches[0].qty,1);assert.equal(sum(g.book.balance),0n);
+});
+
+const crew=f=>{
+  f.unit.ids=[0];f.company.employees=[0];
+  f.state.people=[{salary:0}];f.state.economy.profiles.push({career:[],diligence:60,growth:60});
+  beginCareerWork(f.state);
+  return f;
+};
+const run=(f,planned=2,callback=undefined,manufacturer="firm:0")=>
+  execute(f.state,f.unit.task,80,f.unit.ids,planned,[0],callback,manufacturer,{company:f.company,unit:f.unit});
+test("実execute円生産を計画/能力/品質・人材観測に接続し、担当実績を二重に記録しない",()=>{
+  const f=crew(fixture({cash:100000})),g=f.state;
+  assert.equal(run(f,2),"2 個 生産");
+  assert.equal(g.book.delta[A.Cash],-20000);assert.equal(g.items[3].book,20014);
+  assert.equal(f.unit.milestoneMetric.current.weeks,1);
+  assert.equal(f.unit.milestoneMetric.current.quantity,2);
+  assert.equal(f.unit.milestoneMetric.current.weighted,150);
+  finishCareerWork(g);recordPersonnelReviewWeek(g,0,1);
+  assert.equal(g.economy.profiles[0].productExperience[1]["製品"],1);
+  assert.equal(g.economy.profiles[0].reviews[0].counts.met,1);
+  const p=finish(f);
+  assert.equal(g.orgWeek.allocated.production[3],2);
+  assert.equal(p.flows["item:3"].producedQty,2);
+  assert.equal(p.flows["item:3"].materialInputCost,12);
+});
+test("重複BOMの計画上限は共通source残量から正しく縮小、正常な不足statusで状態未変更",()=>{
+  const f=crew(fixture({cash:100000}));
+  assert.equal(run(f,3),"2 個 生産");
+  for(const kind of ["材料","資金","設備","休止","在庫"]){
+    const q=crew(fixture({cash:kind==="資金"?1000:100000})),g=q.state;
+    if(kind==="材料")g.items[3].inputs.push({id:0,name:"A",count:99});
+    if(kind==="設備")g.book.equipment[0][2].used=10;
+    if(kind==="休止")q.unit.task.target=0;
+    if(kind==="在庫")q.unit.task.stock=1;
+    const before=JSON.stringify(g);
+    const status=kind==="休止"||kind==="在庫"
+      ? execute(g,q.unit.task,80,q.unit.ids,undefined,[0],undefined,"firm:0",{company:q.company,unit:q.unit})
+      : run(q,2);
+    assert.equal(status,kind==="材料"?"不足：A":kind==="資金"?"操業資金不足":kind==="設備"?"生産設備不足":kind==="休止"?"計画休止":"在庫充足");
+    assert.equal(JSON.stringify(g),before);
+    finishCareerWork(g);assert.equal(g.economy.profiles[0].productExperience,undefined);
+    assert.equal(q.unit.milestoneMetric,undefined);
+  }
+});
+test("実生産の任意callback・偽製造者・未接続役割・人材品質累計overflowは全状態不変",()=>{
+  const f=crew(fixture({cash:100000})),g=f.state;
+  let called=false;
+  for(const action of [
+    ()=>run(f,2,()=>{called=true}),
+    ()=>run(f,2,undefined,"firm:99"),
+    ()=>execute(g,{role:0,item:3,label:"開発"},80,f.unit.ids,2,[0],undefined,"firm:0",{company:f.company,unit:f.unit}),
+  ]){
+    const before=JSON.stringify(g);assert.throws(action);assert.equal(JSON.stringify(g),before);
+  }
+  assert.equal(called,false);
+  f.unit.milestoneMetric={key:JSON.stringify(["production",g.name,f.unit.name,g.items[3].name,null,"0"]),week:0,
+    current:{weeks:1,quantity:MAX_MONEY,weighted:1}};
+  const before=JSON.stringify(g);
+  assert.throws(()=>run(f,2),/生産品質実績の累計/);
+  assert.equal(JSON.stringify(g),before);
+  finishCareerWork(g);assert.equal(g.economy.profiles[0].productExperience,undefined);
+  const p=finish(f);assert.equal(g.orgWeek.allocated.production[3]??0,0);assert.equal(Object.keys(p.flows??{}).length,0);
 });

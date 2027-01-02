@@ -1,5 +1,6 @@
-import type { Game, Unit } from "./types";
-import { recordCareerFact } from "./careerMilestones";
+import type { YenObservationPatch } from "./yenTradeObservations";
+import type { Game, Unit, Item } from "./types";
+import { recordCareerFact, achievementTag } from "./careerMilestones";
 import { publicProduct } from "./lifecycle";
 
 type Window = { weeks: number; quantity: number; weighted: number };
@@ -87,6 +88,57 @@ export function recordProductionMetric(
     );
     progress.reported = after;
   }
+}
+
+/** Prepare the exact legacy 13-week production milestone against a local
+ * unit row, including any real achievement text, before stock/ledger commit. */
+export function prepareYenProductionMetric(
+  g: Game, u: Unit, p: Item, quantity: number, quality: number,
+): YenObservationPatch | undefined {
+  if (g.week < 1 || !u.ids.length || (p.own && !publicProduct(p))) return;
+  const key = JSON.stringify(["production",g.name,u.name,p.name,p.version ?? null,roster(u)]);
+  const prior = u.milestoneMetric;
+  if (prior?.week === g.week && prior.key === key) return;
+  const snapshot = JSON.stringify(prior);
+  const draft: Unit = { ...u, milestoneMetric: prior ? structuredClone(prior) : undefined };
+  const result = window(g,draft,key,quantity,quantity*quality);
+  const row = draft.milestoneMetric;
+  if (!row) return;
+  for (const w of [row.current,row.previous]) if (w &&
+      (!Number.isSafeInteger(w.weeks) || w.weeks < 0 ||
+       !Number.isSafeInteger(w.quantity) || w.quantity < 0 ||
+       !Number.isFinite(w.weighted) || w.weighted < 0))
+    throw Error("生産品質実績の累計が不正です");
+  const achievements: {profile: Game["economy"]["profiles"][number]; previous: string[] | undefined; line: string}[]=[];
+  if (result && result.previous.quantity && result.completed.quantity) {
+    const before = result.previous.weighted / result.previous.quantity,
+      after = result.completed.weighted / result.completed.quantity;
+    if (!Number.isFinite(before) || !Number.isFinite(after)) throw Error("生産品質実績が不正です");
+    if (after >= Math.max(before,result.progress.reported ?? 0)+5) {
+      const line = `第${g.week}週 ${achievementTag}${g.name} 「${p.name}」新規生産ロット平均品質 ${before.toFixed(1)}→${after.toFixed(1)}（各13実働週、担当ライン・素材等も含む実測）`;
+      for (const id of new Set(u.ids)) {
+        const profile = g.economy.profiles[id];
+        if (!profile || !Array.isArray(profile.career) ||
+            (profile.achievements !== undefined && !Array.isArray(profile.achievements)))
+          throw Error("生産実績の人材所属が不正です");
+        if (profile.career.includes(line) || profile.achievements?.includes(line)) continue;
+        if ((profile.achievements?.length ?? 0) >= 0xffffffff) throw Error("人材実績の履歴上限です");
+        achievements.push({profile,previous:profile.achievements,line});
+      }
+      result.progress.reported=after;
+    }
+  }
+  return {
+    check() {
+      if (u.milestoneMetric !== prior || JSON.stringify(prior)!==snapshot ||
+          achievements.some((a)=>a.profile.achievements!==a.previous))
+        throw Error("生産品質実績の計画が古くなりました");
+    },
+    apply() {
+      u.milestoneMetric=row;
+      for (const a of achievements) (a.profile.achievements ??= []).push(a.line);
+    },
+  };
 }
 
 /** Store sales growth uses settled sales, not planned sales. Compare adjacent
