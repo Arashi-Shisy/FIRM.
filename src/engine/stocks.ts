@@ -1237,6 +1237,7 @@ function nativeIssueOrder(state:Game,c:{type:"ipo"|"issue";qty?:number;price?:nu
   check(sumMoney(spent)===amount&&subtractMoney(issuer.balance[A.Cash],b.balance[A.Cash])===amount,
     "円新株発行の現金総額が不一致です");
   checkYenTreasury(y,issuer);auditYenEquity(g);
+  reweightStockIndex(g,id,indexPosition(state,id));reweightSectorIndex(g,id,indexPosition(state,id));
   return g;
 }
 /** Actual issuer repurchases and cancellations use the real Treasury
@@ -1301,6 +1302,7 @@ function nativeTreasuryOrder(state:Game,type:"buyback"|"cancel",qty=10):Game {
   if(id===home){g.cash=issuer.balance[A.Cash];e.investors.forEach((v,i)=>v.shares=y.funds[i]);}
   else e.firms[id].assets=assets(issuer.balance,"JPY");
   checkYenTreasury(y,issuer);auditYenEquity(g);
+  reweightStockIndex(g,id,indexPosition(state,id));reweightSectorIndex(g,id,indexPosition(state,id));
   return g;
 }
 function nativeSplitOrder(state:Game,type:"split"|"merge",multiple=2):Game {
@@ -1352,6 +1354,7 @@ function nativeSplitOrder(state:Game,type:"split"|"merge",multiple=2):Game {
   // Noncash action: no ledger entries, no realized income, no actual
   // executed candle or payout rewriting. The immutable source stays intact.
   checkYenTreasury(y,book);auditYenEquity(g);
+  reweightStockIndex(g,id,indexPosition(state,id),true);reweightSectorIndex(g,id,indexPosition(state,id),true);
   return g;
 }
 function nativeStockOrder(state:Game,c:StockCommand):Game {

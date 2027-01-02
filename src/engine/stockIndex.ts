@@ -3,9 +3,10 @@
 // The divisor changes only for constituent/share-count events, never for prices.
 import type { Game } from "./types";
 import { requirePlayableMoneyWorld } from "./money";
+import {yenIndexPosition,yenIndexCapital,prepareYenStockIndex,reweightYenStockIndex,recordYenStockIndex,type YenIndexMissing} from "./yenIndices";
 export function requireLegacyIndexWorld(g:Game) {
   requirePlayableMoneyWorld(g);
-  if(g.economy.exchange?.some(x=>x.moneyUnit==="JPY"))throw Error("円株価指数はまだ未接続です");
+  if(g.economy.stockIndex?.moneyUnit==="JPY"||g.economy.sectorIndex?.moneyUnit==="JPY"||g.economy.exchange?.some(x=>x.moneyUnit==="JPY"))throw Error("円株価指数はまだ未接続です");
 }
 
 export type StockIndexPoint = {
@@ -15,12 +16,15 @@ export type StockIndexPoint = {
   series: number;
 };
 export interface StockIndex {
+  moneyUnit?: "JPY";
+  missing?: YenIndexMissing;
   divisor?: number;
   series: number;
   points: StockIndexPoint[];
   lastWeek?: number;
 }
 export function indexPosition(g: Game, id: number) {
+  if(g.moneyUnit==="JPY")return yenIndexPosition(g,id);
   requirePlayableMoneyWorld(g);
   const x = g.economy.exchange?.[id];
   if(x?.moneyUnit==="JPY")throw Error("円株価指数はまだ未接続です");
@@ -37,6 +41,10 @@ export function indexPosition(g: Game, id: number) {
 const capitalization = (p: ReturnType<typeof indexPosition>) =>
   p.listed ? p.price * p.qty : 0;
 export function indexCapital(g: Game) {
+  if(g.moneyUnit==="JPY"){
+    const p=yenIndexCapital(g);if(p.cap==null)throw Error(p.missing??"円株価指数が未算出です");
+    return {cap:p.cap,listed:p.listed};
+  }
   requireLegacyIndexWorld(g);
   let cap = 0,
     listed = 0;
@@ -50,6 +58,7 @@ export function indexCapital(g: Game) {
   return { cap, listed };
 }
 export function prepareStockIndex(g: Game) {
+  if(g.moneyUnit==="JPY")return prepareYenStockIndex(g);
   requireLegacyIndexWorld(g);
   return (g.economy.stockIndex ??= { series: 0, points: [] });
 }
@@ -63,6 +72,7 @@ export function reweightStockIndex(
   before: ReturnType<typeof indexPosition>,
   split = false,
 ) {
+  if(g.moneyUnit==="JPY")return reweightYenStockIndex(g,id,before,split);
   requireLegacyIndexWorld(g);
   const index = g.economy.stockIndex;
   if (!index?.divisor) return;
@@ -87,6 +97,7 @@ export function reweightStockIndex(
 // subsequent real closing observation. Never reconstruct historical index bars
 // from today's constituents. One small row per actual week is retained.
 export function recordStockIndex(g: Game, week: number) {
+  if(g.moneyUnit==="JPY")return recordYenStockIndex(g,week);
   const index = prepareStockIndex(g);
   if (index.lastWeek != null && week <= index.lastWeek) return;
   index.lastWeek = week;
