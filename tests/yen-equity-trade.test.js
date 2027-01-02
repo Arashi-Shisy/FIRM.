@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { A, openBook, post } from "../src/engine/accounting.ts";
-import { stockOrder, offerQuote } from "../src/engine/stocks.ts";
+import { stockOrder, offerQuote, distribute } from "../src/engine/stocks.ts";
 import { MAX_MONEY } from "../src/engine/money.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
@@ -131,7 +131,7 @@ test("公開買付の同意・最低数量・未接続関連持分/既存basis/�
   g.controlledId=1;
   unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/直接経営/);
   delete g.controlledId;
-  unchanged(g,()=>stockOrder(g,{type:"dividend",qty:1}),/未接続/);
+  unchanged(g,()=>stockOrder(g,{type:"ipo",qty:1}),/未接続/);
 });
 test("約定週不正・OHLC量overflowは先行決済も巻戻り、旧quoteと全財布を保持",()=>{
   const g=fixture(),x=g.economy.exchange[0],op={type:"buy",target:0,qty:1};
@@ -157,4 +157,93 @@ test("100%直営子会社が自身の実財布で少数投資、ホームcash不
   const next=stockOrder(g,{type:"buy",target:0,qty:1});
   assert.equal(next.cash,g.cash);assert.equal(next.economy.exchange[0].holders[1].cost,303);
   assert.equal(next.economy.firms[1].book.balance[A.Cash],697);auditYenEquity(next);
+});
+
+const profit=(g,id,amount)=>{
+  const b=id===g.companies.length?g.book:g.economy.firms[id].book;
+  post(b,A.Cash,A.Retained,amount);
+  if(id===g.companies.length)g.cash=b.balance[A.Cash];
+};
+test("円配当はfund→法人→創業者のfloorと残余、実財布・元帳・配当収益・履歴が一致",()=>{
+  const g=fixture(),x=g.economy.exchange[0],b=g.economy.firms[0].book,r=g.economy.firms[1].book;
+  profit(g,0,20);
+  const cash=totalCash(g),issuerCash=b.balance[A.Cash],receiverCash=r.balance[A.Cash];
+  distribute(g,0,7);
+  assert.equal(totalCash(g),cash);auditYenEquity(g);
+  assert.equal(b.balance[A.Cash],issuerCash-7);assert.equal(b.delta[A.Dividend],7);
+  assert.deepEqual(g.economy.investors.map(v=>v.budget),[2001,2000]);
+  assert.equal(r.balance[A.Cash],receiverCash+2);assert.equal(r.delta[A.Income],-2);
+  assert.equal(x.holders[1].income,2);assert.equal(x.holders[1].cost,1);
+  assert.equal(x.founderCash,4);assert.equal(x.adjustment,-7);
+  assert.deepEqual(x.payouts,[{week:1,per:.7,moneyUnit:"JPY",amount:7}]);
+  assert.equal(x.price,300);assert.equal(x.quoteWeek,1);assert.deepEqual(x.bars,[]);
+  distribute(g,0,7);
+  assert.equal(x.payouts[0].amount,14);assert.equal(x.payouts[0].per,1.4);
+  assert.equal(totalCash(g),cash);
+  unchanged(g,()=>distribute(g,0,7),/利益剰余金/);
+});
+test("1円配当・自己株を除外、創業者ゼロの場合は最後の実法人が全残余受取",()=>{
+  const g=fixture(),x=g.economy.exchange[0];profit(g,0,7);
+  x.treasury=1;x.founder=2;
+  const cash=totalCash(g);distribute(g,0,1);
+  assert.equal(x.founderCash,1);assert.equal(x.payouts[0].per,1/9);
+  assert.equal(totalCash(g),cash);
+  x.funds[0]+=2;x.founder=0;
+  distribute(g,0,1);assert.equal(x.holders[1].income,1);
+  assert.equal(x.founderCash,1);assert.equal(totalCash(g),cash);
+  auditYenEquity(g);
+});
+test("同週中に流通株数が変わった場合も各実配当単価の和を保持（過去の分母は置換しない）",()=>{
+  const g=fixture(),x=g.economy.exchange[0];profit(g,0,20);
+  distribute(g,0,7);
+  x.issued+=10;x.founder+=10;
+  distribute(g,0,7);
+  assert.equal(x.payouts[0].amount,14);assert.equal(x.payouts[0].per,.7+.35);
+});
+test("実株式配当注文はnative取引単位額・既定100000円総額を分離し元world不変",()=>{
+  const g=fixture();profit(g,2,100010);const cash=totalCash(g),before=JSON.stringify(g);
+  const next=stockOrder(g,{type:"dividend",qty:1});
+  assert.equal(JSON.stringify(g),before);auditYenEquity(next);
+  assert.equal(next.book.delta[A.Dividend],10);
+  const final=stockOrder(next,{type:"dividend"});auditYenEquity(final);
+  assert.equal(final.book.delta[A.Dividend],100010);
+  assert.equal(final.economy.exchange[2].payouts[0].amount,100010);
+  assert.equal(final.economy.exchange[2].payouts[0].per,10001);
+  assert.equal(totalCash(final),cash);
+  unchanged(final,()=>stockOrder(final,{type:"dividend",qty:1}),/利益剰余金/);
+});
+function internalDividend(){
+  const g=fixture(),x=g.economy.exchange[1];x.founder=0;
+  x.holders[2]={qty:10,cost:1,realized:0,income:0};
+  post(g.book,A.Securities,A.Cash,1);g.cash--;
+  g.group.basis={1:{parent:2,ratio:1,cost:1,realized:0}};
+  g.group.income=0;
+  g.economy.firms[1].business={direct:true};g.controlledId=1;
+  profit(g,1,20);
+  return g;
+}
+test("100%直営子企業の配当は本社の実Cash/Incomeと既存basisに基づくgroup.incomeを同時増加",()=>{
+  const g=internalDividend(),cash=totalCash(g),before=JSON.stringify(g);
+  const next=stockOrder(g,{type:"dividend",qty:1});
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(next),cash);auditYenEquity(next);
+  assert.equal(next.cash,g.cash+10);assert.equal(next.book.delta[A.Income],-10);
+  assert.equal(next.group.income,10);assert.equal(next.economy.exchange[1].holders[2].income,10);
+  assert.equal(next.economy.firms[1].book.delta[A.Dividend],10);
+  assert.equal(next.economy.exchange[1].price,300);assert.equal(next.economy.exchange[1].quoteWeek,1);
+});
+test("配当の後続受取overflow・履歴不正・閉鎖法人・不整合basis/group overflowで全状態不変",()=>{
+  const g=fixture(),x=g.economy.exchange[0];profit(g,0,30);
+  x.founderCash=MAX_MONEY;
+  unchanged(g,()=>distribute(g,0,7),/安全/);
+  x.founderCash=0;g.economy.investors[0].budget=MAX_MONEY;
+  unchanged(g,()=>distribute(g,0,7),/安全/);g.economy.investors[0].budget=2000;
+  x.payouts=[{week:1,per:1}];
+  unchanged(g,()=>distribute(g,0,7),/履歴/);x.payouts=[];
+  g.economy.firms[1].book.closed=true;
+  unchanged(g,()=>distribute(g,0,7),/閉鎖/);
+  const inner=internalDividend();
+  inner.group.basis[1].cost=2;
+  unchanged(inner,()=>stockOrder(inner,{type:"dividend",qty:1}),/連結取得原価/);
+  inner.group.basis[1].cost=1;inner.group.income=MAX_MONEY;
+  unchanged(inner,()=>stockOrder(inner,{type:"dividend",qty:1}),/安全/);
 });

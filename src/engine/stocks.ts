@@ -15,6 +15,8 @@ import {
   ownershipGraph,
   wouldCreateOwnershipCycle,
   equityRelationship,
+  subsidiaries,
+  votingRatio,
 } from "./ownership";
 import { clearMarket } from "./auction";
 import { issuerLaunchSignal } from "./launchPlanning";
@@ -35,7 +37,7 @@ import { listingFor } from "./economy";
 import { allocateStockCapacity } from "./stockAllocation";
 import { initialStockTerms, fairStockPrice, assertYenStockPrice, yenIssuedShares,
   displayedYenShare, yenStockAmount, boundedYenQuote, fairYenStockPrice } from "./stockPricing";
-import { requirePlayableMoneyWorld, resolveMoneyUnit, sumMoney, addMoney } from "./money";
+import { requirePlayableMoneyWorld, resolveMoneyUnit, sumMoney, addMoney, subtractMoney, assertMoney, mulDivMoney } from "./money";
 
 export interface Holding {
   qty: number;
@@ -104,7 +106,7 @@ export interface Stock {
     target?: number;
     passive?: boolean;
   }[];
-  payouts: { week: number; per: number }[];
+  payouts: { week: number; per: number; moneyUnit?: "JPY"; amount?: number }[];
 }
 export type Policy =
   "ipo" | "issue" | "buyback" | "cancel" | "dividend" | "split" | "merge";
@@ -379,7 +381,106 @@ function sync(g: Game, id: number) {
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message);
 }
+/** Integer-yen dividends settle every real entitlement once. Only the unit
+ * payout ratio is informational; history always retains the actual amount. */
+function settleYenDividend(g:Game,id:number,amount:number){
+  const a=auditYenEquity(g),home=g.companies.length,e=g.economy,x=a.stocks[id],issuer=a.books[id];
+  check(Number.isSafeInteger(id)&&x&&issuer&&issuer.failed==null&&!issuer.closed&&
+    Number.isSafeInteger(g.week)&&g.week>=1,"円配当の法人または週が不正です");
+  check(assertMoney(amount)>0,"円配当額が不正です");
+  const n=outstanding(x),dividends=issuer.delta[A.Dividend];
+  check(n>0&&assertMoney(dividends)>=0&&issuer.balance[A.Cash]>=amount&&
+    subtractMoney(-issuer.balance[A.Retained],dividends)>=amount,"現金または利益剰余金が不足しています");
+  const graph=ownershipGraph(a.stocks),scope=new Set([home,...subsidiaries(graph,home)]);
+  const group=g.group;
+  function exactBasis(holder:number){
+    if(holder===home)return true;
+    const basis=group?.basis?.[holder],parent=graph.parent.get(holder);
+    const h=parent==null?undefined:a.stocks[holder].holders[parent];
+    return basis!=null&&h!=null&&basis.parent===parent&&basis.ratio===votingRatio(a.stocks[holder],parent!)&&
+      basis.cost===h.cost&&basis.realized===h.realized;
+  }
+  function internal(receiver:number){
+    if(!scope.has(id)||!scope.has(receiver))return false;
+    for(const entity of [id,receiver]){
+      let cursor=entity;
+      while(cursor!==home){
+        check(exactBasis(cursor),"円配当の連結取得原価と所属が不一致です");
+        cursor=graph.parent.get(cursor)!;
+      }
+    }
+    check(group&&Number.isSafeInteger(group.income)&&group.income>=0,"円配当の連結収益記録が不正です");
+    return true;
+  }
+  const books=new Map<number,{book:Book;draft:Book;mirror:number}>();
+  const wallet=new Map<number,number>();
+  const next:Stock={...x,holders:{...x.holders},events:x.events.slice(),capitalHistory:x.capitalHistory?.slice(),
+    payouts:x.payouts.map(p=>({...p}))};
+  function draft(entity:number){
+    const book=a.books[entity];
+    check(book.failed==null&&!book.closed,"配当受取法人は倒産または閉鎖済みです");
+    const d={...book,balance:book.balance.slice(),delta:book.delta.slice()};
+    books.set(entity,{book,draft:d,mirror:0});return d;
+  }
+  post(draft(id),A.Dividend,A.Cash,amount);
+  let left=amount,remaining=n,income=0;
+  function portion(q:number){
+    check(Number.isSafeInteger(q)&&q>=0&&q<=remaining,"円配当の権利株数が不正です");
+    if(q===0)return 0;
+    const v=q===remaining?left:mulDivMoney(amount,q,n,"floor");
+    left=subtractMoney(left,v);remaining=subtractMoney(remaining,q);
+    return v;
+  }
+  for(const [i,q] of x.funds.entries()){
+    const v=portion(q);
+    if(v)wallet.set(i,addMoney(e.investors[i].budget,v));
+  }
+  for(const [key,h] of Object.entries(x.holders)){
+    if(!h.qty)continue;
+    const entity=+key,v=portion(h.qty);
+    if(!v)continue;
+    const inside=internal(entity);
+    const copy={...h,income:addMoney(h.income,v)};
+    post(draft(entity),A.Cash,A.Income,v);next.holders[entity]=copy;
+    if(inside)income=addMoney(income,v);
+  }
+  next.founderCash=addMoney(x.founderCash,portion(x.founder));
+  check(left===0&&remaining===0,"円配当の全額配賦が不一致です");
+  const changes=[subtractMoney(next.founderCash,x.founderCash),
+    ...[...wallet].map(([i,v])=>subtractMoney(v,e.investors[i].budget)),
+    ...[...books.values()].map(p=>subtractMoney(p.draft.balance[A.Cash],p.book.balance[A.Cash]))];
+  check(sumMoney(changes)===0,"円配当の現金総額が不一致です");
+  for(const [entity,p] of books){
+    p.mirror=entity===home?p.draft.balance[A.Cash]:assets(p.draft.balance,"JPY");
+  }
+  const nextIncome=income?addMoney(group!.income,income):group?.income;
+  next.adjustment=subtractMoney(x.adjustment??0,amount);
+  for(const [i,p] of next.payouts.entries()){
+    check(p.moneyUnit==="JPY"&&Number.isSafeInteger(p.amount)&&p.amount!>0&&Number.isFinite(p.per)&&
+      p.per>0&&p.per<=p.amount!&&Number.isSafeInteger(p.week)&&p.week>=1&&p.week<=g.week&&
+      (i===0||next.payouts[i-1].week<p.week),"円配当履歴が不正です");
+  }
+  next.payouts=next.payouts.filter(p=>g.week-p.week<52);
+  const prev=next.payouts.at(-1);
+  if(prev?.week===g.week){
+    prev.amount=addMoney(prev.amount!,amount);prev.per+=amount/n;
+    check(Number.isFinite(prev.per)&&prev.per<=prev.amount,"円配当の参考単価が不正です");
+  }else next.payouts.push({week:g.week,per:amount/n,moneyUnit:"JPY",amount});
+  check(next.capitalHistory==null||next.capitalHistory.length<0xffffffff,"円配当履歴の容量が不足しています");
+  milestone(next,g.week,"配当 "+amount+"円");
+  // All account postings, holder income, real cash wallets, group observation
+  // and payout/milestone history are preflighted before one synchronous commit.
+  for(const [entity,p] of books){
+    for(let i=0;i<A.Count;i++){p.book.balance[i]=p.draft.balance[i];p.book.delta[i]=p.draft.delta[i];}
+    if(entity===home)g.cash=p.mirror;else e.firms[entity].assets=p.mirror;
+  }
+  for(const [i,v] of wallet)e.investors[i].budget=v;
+  if(income)group!.income=nextIncome!;
+  x.founderCash=next.founderCash;x.holders=next.holders;x.adjustment=next.adjustment;
+  x.payouts=next.payouts;x.events=next.events;x.capitalHistory=next.capitalHistory;
+}
 export function distribute(g: Game, id: number, amount: number) {
+  if(g.moneyUnit==="JPY")return settleYenDividend(g,id,amount);
   legacyStockWorld(g);
   const x = g.economy.exchange![id],
     b = bookOf(g, id),
@@ -916,7 +1017,24 @@ function printYenOrder(g:Game,target:number,price:number,qty:number){
   x.bars.forEach(valid);x.archive?.forEach(valid);
   x.quoteWeek=g.week;
 }
+function nativeDividendOrder(state:Game,qty?:number):Game {
+  const id=owner(state),a=nativeOrderAuthority(state,id),x=a.stocks[id],home=state.companies.length;
+  check(x.listed,"上場が必要です");
+  const amount=qty==null?100000:mulDivMoney(assertMoney(qty),outstanding(x),1,"floor");
+  check(amount>0,"円配当額が不正です");
+  const old=state.economy,e={...old,firms:old.firms.slice(),
+    investors:old.investors.map(v=>({...v})),exchange:old.exchange!.slice()};
+  const g={...state,economy:e,...(state.group?{group:{...state.group}}:{})};
+  e.exchange[id]=structuredClone(x);
+  const touched=new Set([id,...Object.keys(x.holders).filter(k=>x.holders[+k].qty>0).map(Number)]);
+  for(const entity of touched)if(entity===home)g.book=structuredClone(a.books[entity]);else{
+    const f=old.firms[entity];e.firms[entity]={...f,book:structuredClone(f.book)};
+  }
+  settleYenDividend(g,id,amount);
+  return g;
+}
 function nativeStockOrder(state:Game,c:StockCommand):Game {
+  if(c.type==="dividend")return nativeDividendOrder(state,c.qty);
   check(c.type==="buy"||c.type==="sell"||c.type==="acquire","円株式の資本政策は未接続です");
   const id=owner(state),a=nativeOrderAuthority(state,id),target=c.target,x=a.stocks[target];
   check(Number.isSafeInteger(target)&&x&&target!==id&&a.books[target].failed==null&&!a.books[target].closed,
