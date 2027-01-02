@@ -879,3 +879,43 @@ test("円新規100%上場取得から外部部分売却へ、実原価・現金�
   next.group.minorityCash=MAX_MONEY;
   unchanged(next,()=>stockOrder(next,{type:"sell",target:1,qty:1}),/安全/);
 });
+
+test("円実グループ貸付・分割返済・最終残額、実財布/Loan/Securities/内部Debt・CFと貸借の共同確定",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  const cash=totalCash(q),prior=JSON.stringify(q),basis=structuredClone(q.group.basis),stock=q.economy.exchange[1];
+  const loan=groupAction(q,{type:"groupAction",action:"loan",id:1,amount:301});
+  assert.equal(JSON.stringify(q),prior);assert.equal(totalCash(loan),cash);
+  assert.equal(loan.cash,q.cash-301);assert.equal(loan.book.balance[A.Securities],q.book.balance[A.Securities]+301);
+  const b=loan.economy.firms[1].book;
+  assert.equal(b.balance[A.Cash],q.economy.firms[1].book.balance[A.Cash]+301);
+  assert.equal(b.balance[A.Loan],-301);assert.equal(b.internalDebt,301);assert.equal(loan.economy.firms[1].debt,0);
+  assert.deepEqual(loan.group.loans,[...q.group.loans,{from:2,to:1,amount:301}]);assert.equal(loan.group.capital,301);
+  assert.deepEqual(loan.group.basis,basis);auditYenGroupBasis(loan);
+  assert.equal(loan.economy.exchange[1].price,stock.price);assert.deepEqual(loan.economy.exchange[1].bars,stock.bars);
+  assert.equal(loan.news[0].title,"B 貸付 301円");
+  const partial=groupAction(loan,{type:"groupAction",action:"repay",id:1,amount:300});
+  assert.equal(partial.group.loans.at(-1).amount,1);assert.equal(partial.group.capital,1);
+  auditYenGroupBasis(partial);assert.equal(totalCash(partial),cash);
+  const done=groupAction(partial,{type:"groupAction",action:"repay",id:1,amount:1});
+  assert.equal(done.group.loans.at(-1).amount,0);assert.equal(done.group.capital,0);
+  assert.equal(done.cash,q.cash);assert.equal(done.book.balance[A.Securities],q.book.balance[A.Securities]);
+  assert.deepEqual(done.economy.firms[1].book.balance,q.economy.firms[1].book.balance);
+  assert.equal(done.economy.firms[1].book.internalDebt,0);auditYenGroupBasis(done);
+});
+test("円内部金融の少数株主保護・外部/停止・貸付/返済不足・overflow・未接続出資を原子拒否",()=>{
+  const g=acquisitionFixture(),major=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6}),
+    full=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  const command=(g,action,amount,id=1)=>groupAction(g,{type:"groupAction",action,id,amount});
+  unchanged(major,()=>command(major,"loan",1),/完全支配/);
+  unchanged(full,()=>command(full,"loan",1,0),/実子会社/);
+  unchanged(full,()=>command(full,"loan",501),/資金不足/);
+  unchanged(full,()=>command(full,"loan",1.1),/金額/);
+  unchanged(full,()=>command(full,"repay",1),/貸付残高/);
+  unchanged(full,()=>command(full,"fund",1),/未接続/);
+  const q=command(full,"loan",1);
+  unchanged(q,()=>command(q,"repay",2),/貸付残高/);
+  const overflow=structuredClone(full);overflow.group.capital=MAX_MONEY;
+  unchanged(overflow,()=>command(overflow,"loan",1),/安全/);
+  full.economy.firms[1].book.failed=1;
+  unchanged(full,()=>command(full,"loan",1),/完全支配/);
+});

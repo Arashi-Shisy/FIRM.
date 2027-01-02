@@ -1,4 +1,5 @@
 import { requirePlayableMoneyWorld } from "./money";
+import {yenGroupLoan} from "./yenGroupFinance";
 import { A, assets, post, carrying } from "./accounting";
 import { firmState } from "./business";
 import { groupAuthority } from "./groupManagement";
@@ -391,6 +392,8 @@ export function finance(
   refresh(g, id);
 }
 export function groupAction(state: Game, c: GroupCommand) {
+  if(state.moneyUnit==="JPY"&&(c.action==="loan"||c.action==="repay"))
+    return yenGroupLoan(state,c.id,c.action,c.amount);
   requirePlayableMoneyWorld(state);
   let g = structuredClone(state);
   bookOf(g, g.companies.length);
