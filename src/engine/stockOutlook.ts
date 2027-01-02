@@ -130,7 +130,8 @@ export function actualPeriod(
     next = r.last + 1;
   }
   if (next !== period.last + 1) return undefined;
-  return yen ? map(k=>sumMoney(relevant.map(r=>assertMoney(r.result[k])))) : result;
+  if(yen){try{return map(k=>sumMoney(relevant.map(r=>assertMoney(r.result[k]))));}catch{return undefined;}}
+  return result;
 }
 export function guidanceAt(
   rows: readonly CompanyGuidance[],
@@ -507,9 +508,12 @@ export function predictedValuation(
   price: number,
   outstanding: number,
   snapshot: ConsensusSnapshot | undefined,
+  moneyUnit?: "JPY",
 ) {
   const eps =
-    snapshot && snapshot.moneyUnit !== "JPY" && outstanding > 0
+    snapshot && snapshot.moneyUnit === moneyUnit && outstanding > 0 &&
+    (moneyUnit!=="JPY"||(Number.isSafeInteger(price)&&price>0&&Number.isSafeInteger(outstanding)&&
+      Number.isSafeInteger(snapshot.forward.range.median.net)))
       ? snapshot.forward.range.median.net / outstanding
       : null;
   return { eps, per: eps != null && eps > 0 ? price / eps : null };

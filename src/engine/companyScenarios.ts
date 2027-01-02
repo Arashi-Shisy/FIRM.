@@ -1,6 +1,7 @@
-import type { Stock } from "./stocks";
+import { publicYenQuote, type Stock } from "./stocks";
+import { sumMoney } from "./money";
 import { compareCompanies } from "./companyComparables";
-import { companyFinancialMetrics } from "./companyFinancials";
+import { companyFinancialMetrics, validYenFinancial } from "./companyFinancials";
 import { publishedActuals, type FiscalPeriod } from "./stockOutlook";
 export const scenarioKinds = ["strong", "standard", "weak"] as const;
 export type ScenarioKind = (typeof scenarioKinds)[number];
@@ -57,6 +58,7 @@ function priorFcf(x: Stock, period: FiscalPeriod | undefined, asOf: number) {
   );
   let cursor = period.first,
     sum = 0;
+  const nativeAmounts:number[]=[];
   for (const a of rows) {
     if (a.first !== cursor) return undefined;
     const f = x.publicFinancials
@@ -65,14 +67,18 @@ function priorFcf(x: Stock, period: FiscalPeriod | undefined, asOf: number) {
           p.first === a.first &&
           p.last === a.last &&
           p.published >= a.published &&
-          p.published <= asOf,
+          p.published <= asOf && p.moneyUnit===a.moneyUnit &&
+          (x.moneyUnit!=="JPY" || validYenFinancial(p)),
       )
       .at(-1);
     if (!finite(f?.freeCashFlow)) return undefined;
-    sum += f.freeCashFlow;
+    if(x.moneyUnit==="JPY"){nativeAmounts.push(f.freeCashFlow);}
+    else sum += f.freeCashFlow;
     cursor = a.last + 1;
   }
-  return cursor === period.last + 1 ? sum : undefined;
+  if(cursor!==period.last+1)return undefined;
+  if(x.moneyUnit==="JPY"){try{return sumMoney(nativeAmounts);}catch{return undefined;}}
+  return sum;
 }
 /** Basis and default assumptions are recalculated on request; no edits to the game or storage. */
 export function companyScenarioDefaults(
@@ -156,9 +162,12 @@ export function companyScenarioDefaults(
         },
       ]),
     ) as Record<ScenarioKind, ScenarioAssumptions>;
-  const shares = (x.issued - x.treasury) * (x.lot ?? 1),
-    actualPriceYen = (x.price * 10000) / (x.lot ?? 1);
+  const native=x.moneyUnit==="JPY",quote=native?publicYenQuote(x,asOf):undefined;
+  if(native&&!quote)return undefined;
+  const shares = native ? quote!.shares : (x.issued - x.treasury) * (x.lot ?? 1),
+    actualPriceYen = native ? quote!.priceYen : (x.price * 10000) / (x.lot ?? 1);
   return {
+    ...(native?{moneyUnit:"JPY" as const}:{}),
     profit,
     fcf,
     fcfComponents: {
@@ -180,6 +189,7 @@ export interface ScenarioYear {
   presentValue?: number;
 }
 export interface ScenarioResult {
+  moneyUnit?: "JPY";
   method: ScenarioMethod;
   assumptions: ScenarioAssumptions;
   reason?: string;
@@ -197,13 +207,16 @@ export function evaluateScenario(
   a: ScenarioAssumptions,
   shares: number,
   actualPriceYen: number,
+  moneyUnit?: "JPY",
 ): ScenarioResult {
+  const native=moneyUnit==="JPY";
   const invalid = (reason: string) => ({
+    ...(native?{moneyUnit:"JPY" as const}:{}),
     method,
     assumptions: { ...a },
     reason,
   });
-  if (basis.reason || !finite(basis.value) || basis.value <= 0)
+  if (basis.reason || !finite(basis.value) || basis.value <= 0 || (native&&!Number.isSafeInteger(basis.value)))
     return invalid(basis.reason ?? "公表基準値が0以下または未観測");
   if (
     !finite(a.initialGrowth) ||
@@ -227,6 +240,7 @@ export function evaluateScenario(
   if (
     shares <= 0 ||
     !finite(shares) ||
+    (native&&!Number.isSafeInteger(shares)) ||
     actualPriceYen <= 0 ||
     !finite(actualPriceYen)
   )
@@ -245,22 +259,33 @@ export function evaluateScenario(
     if (!finite(amount) || amount <= 0)
       return invalid("年次推計が非有限または0以下");
     const pv = method === "fcf" ? amount / (1 + r) ** y : undefined;
-    if (pv != null) presentFlows += pv;
+    const displayAmount=native?Math.round(amount):amount, displayPV=pv==null?undefined:native?Math.round(pv):pv;
+    if(native && (!Number.isSafeInteger(displayAmount) || (displayPV!=null&&!Number.isSafeInteger(displayPV))))
+      return invalid("円試算金額が安全範囲外");
+    if (displayPV != null) {
+      if(native){try{presentFlows=sumMoney([presentFlows,displayPV]);}catch{return invalid("円試算金額が安全範囲外");}}
+      else presentFlows += displayPV;
+    }
     years.push({
       year: y,
       growth: rate,
       ...(applied ? { appliedGrowth: rate } : {}),
-      amount,
-      ...(pv != null ? { presentValue: pv } : {}),
+      amount:displayAmount,
+      ...(displayPV != null ? { presentValue: displayPV } : {}),
     });
   }
-  const terminalValue =
+  const rawTerminal =
     method === "profit"
       ? amount * a.exitPer!
       : (amount * (1 + a.permanentGrowth)) / (r - a.permanentGrowth);
-  const presentTerminal = terminalValue / (1 + r) ** 5,
-    equity = presentFlows + presentTerminal,
-    sharePriceYen = (equity * 10000) / shares;
+  const terminalValue=native?Math.round(rawTerminal):rawTerminal;
+  const presentTerminal = native?Math.round(rawTerminal/(1+r)**5):terminalValue/(1+r)**5;
+  let equity: number;
+  if(native){
+    if(!Number.isSafeInteger(terminalValue)||!Number.isSafeInteger(presentTerminal))return invalid("円試算金額が安全範囲外");
+    try{equity=sumMoney([presentFlows,presentTerminal]);}catch{return invalid("円試算金額が安全範囲外");}
+  }else equity=presentFlows+presentTerminal;
+  const sharePriceYen = (native?equity:equity * 10000) / shares;
   const difference = ((sharePriceYen - actualPriceYen) * 100) / actualPriceYen;
   if (
     ![
@@ -276,6 +301,7 @@ export function evaluateScenario(
   )
     return invalid("株主価値の試算が非有限または0以下");
   return {
+    ...(native?{moneyUnit:"JPY" as const}:{}),
     method,
     assumptions: { ...a },
     years,
@@ -311,6 +337,7 @@ export function evaluateCompanyScenarios(
           { ...defaults.defaults[method][k], ...overrides[method]?.[k] },
           defaults.shares,
           defaults.actualPriceYen,
+          defaults.moneyUnit,
         ),
       ]),
     ) as Record<ScenarioKind, ScenarioResult>;
