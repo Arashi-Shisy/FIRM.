@@ -7,6 +7,7 @@ import {markNoncashReorganization} from "./equipmentCash";
 import {stockSlices,sliceRange,sliceQuality} from "./inventoryLots";
 import {auditYenGroupBasis,captureYenGroupBasis} from "./yenGroupBasis";
 import {establishYenOrganizationSubsidiary} from "./yenOrganizationTransfer";
+import {verifyFormationRights,moveFormationRights,type VerifiedFormationRight} from "./yenFormationRights";
 import {assertYenStockPrice} from "./stockPricing";
 
 export interface VerifiedFormationInventory {
@@ -39,12 +40,13 @@ function categoryTemplate(p:Item):Item{
  * groupAction allocation path remains guarded until tasks, equipment and
  * contracts can be checked in the same plan. */
 export function establishYenInventoryContribution(source:Game,d:ReorganizationDraft,
-  eligible:ReadonlySet<number>,requests:readonly VerifiedFormationInventory[]):Game{
+  eligible:ReadonlySet<number>,requests:readonly VerifiedFormationInventory[],rights:readonly VerifiedFormationRight[]=[]):Game{
   const {a,scope}=auditYenGroupBasis(source),home=source.companies.length,parent=d.source;
-  check(Number.isSafeInteger(parent)&&(parent===home||scope.has(parent))&&Array.isArray(requests)&&requests.length>0,
+  check(Number.isSafeInteger(parent)&&(parent===home||scope.has(parent))&&Array.isArray(requests)&&Array.isArray(rights)&&(requests.length>0||rights.length>0),
     "円現物出資の実法人・依存在庫が不正です");
   const original=inventory(source,parent),base=source.items.filter(p=>!p.own),seen=new Set<number>();
   bookInventory(original,a.books[parent]);
+  const baseCount=rights.length?verifyFormationRights(source,parent,eligible,rights):0;
   for(const r of requests){
     const p=original[r.sku],category=base[r.sku];
     check(Number.isSafeInteger(r.sku)&&r.sku>=0&&!seen.has(r.sku)&&eligible.has(r.sku)&&p===r.original&&
@@ -61,7 +63,7 @@ export function establishYenInventoryContribution(source:Game,d:ReorganizationDr
     x=g.economy.exchange![id],group=g.group!;
   check(!Object.keys(dst).length&&tb.balance[A.Inventory]===0&&tb.delta.every(v=>v===0),
     "円現物出資の新設法人の実初期状態が不正です");
-  const rows:{sku:number;quantity:number;cost:number;deferred:number}[]=[];
+  const rows:{sku:number;quantity:number;cost:number;deferred:number;destinationSku?:number;right?:true}[]=[];
   for(const r of requests){
     const p=src[r.sku],target=categoryTemplate(g.items[r.sku]),n=r.quantity,
       beforeQty=p.qty!,beforeCost=carrying(p,"JPY"),beforeDeferred=assertMoney(p.deferred??0),
@@ -80,12 +82,18 @@ export function establishYenInventoryContribution(source:Game,d:ReorganizationDr
     post(sb,A.Securities,A.Inventory,cost);post(tb,A.Inventory,A.Capital,cost);
     rows.push({sku:r.sku,quantity:n,cost,deferred});
   }
+  if(rights.length)for(const r of moveFormationRights(g,owner,id,rights,baseCount)){
+    const p=r.p,cost=carrying(p,"JPY"),quantity=assertMoney(p.qty??0),deferred=assertMoney(p.deferred??0);
+    check(quantity>=0&&cost>=0&&(quantity!==0||cost===0)&&deferred<=cost,"円製品権利の実在庫簿価が不正です");
+    post(sb,A.Securities,A.Inventory,cost);post(tb,A.Inventory,A.Capital,cost);
+    rows.push({sku:r.sku,destinationSku:r.destinationSku,right:true,quantity,cost,deferred});
+  }
   const contributed=sumMoney(rows.map(r=>r.cost)),total=addMoney(d.capital,contributed);
   const price=Math.max(1,mulDivMoney(total,1,100,"round"));
   assertYenStockPrice({issued:x.issued,lot:x.lot??1},price);
   x.holders[owner].cost=total;x.price=price;g.economy.firms[id].price=price;
   markNoncashReorganization(sb);markNoncashReorganization(tb);
-  bookInventory(src,sb);bookInventory(dst,tb);syncStock(src,sb);syncStock(dst,tb);
+  bookInventory(inventory(g,owner),sb);bookInventory(dst,tb);syncStock(inventory(g,owner),sb);syncStock(dst,tb);
   if(owner!==newHome)g.economy.firms[owner].assets=assets(sb.balance,"JPY");
   g.economy.firms[id].assets=assets(tb.balance,"JPY");
   // Finish this same unpublished formation's real opening facts once. This

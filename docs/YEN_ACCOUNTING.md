@@ -324,3 +324,8 @@
 - 内部の全体依存planが検証済みSKUと実original Item参照を渡す狭い基盤を追加。一般groupActionの任意配賦/稼働依存は引き続きguardし、この工程ではfixtureで検証する。canonicalな非所有品目、数量・実Book在庫総額・依存集合・重複/同一原本を照合し、同一現金/CEO/組織設立draftでJPY withdraw/receiveExactTotalによる総円原価・残余原価・lot実数量/品質/製造者・未実現利益の符号と端数を保持。新しい在庫項目はカタログ特性だけ、他社製品/売上/履歴をコピーしない。
 - 親Securities/Inventory、子Inventory/Capitalの真の同時非現金仕訳・在庫Book/株式簿価/実取得純資産・のれん0・現預金不変を監査。新設の同一draftに限って初回取得basisを完成し、現物取得額/実SKU・数量・原価/deferredを明示観測、既存取得時事実を後から書き換えない。子の取得openingとして非現金仕訳を除外し、親の非現金CFO+n/ICF−nを一度だけ反対方向に消去。実cash取得調整と重複せず、実week報告に根拠を残す。欠落/重複・旧単位を拒否、家元ID移動時はpending/確定履歴の実親IDも移す。
 - 品目所有権/SKU・依存組織/契約/設備一括の前計画はb2b/b3、一般再編noncash/吸収は別工程。実経済/シーディング/NPC新規創業と残るguard解放はCodex統合境界。
+
+### B3-2e3b2b — 実商品権利の限定現物出資
+- B3-2e3b2a CI 53281979626: all five jobs, focused233/full644, build, 17 browser, old world30/30 exact SHA (除外なし)。
+- 検証済原本SKUのみを同じ未公開設立draftで移管。原価は物理在庫の既存帳簿額だけ。在庫0の権利は0円、開発費・市場評価・期待価値は資産化しない。旧法人の実採算はarchiveし、残留SKUを再索引。商品履歴・製造者origin・旧経済主体は変更しない。
+- 安全境界: 稼働依存、当週商品実績、閉鎖含む契約/取引履歴の不明なSKU参照、組織実績/提案、前世代分離・非カテゴリBOMは拒否。一般groupActionの権利配賦は未接続。次段は実依存・設備・契約の全体計画へ。円世界開通なし。

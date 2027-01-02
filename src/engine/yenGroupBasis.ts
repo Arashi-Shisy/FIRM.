@@ -66,7 +66,7 @@ export function auditYenGroupBasis(g:Game){
       Number.isSafeInteger(record.cash)&&record.cash>0&&Number.isSafeInteger(record.inventory)&&record.inventory>=0&&
       record.plant===0&&Array.isArray(lines)&&lines.length>0&&
       new Set(lines.map(l=>l.sku)).size===lines.length&&lines.every(l=>Number.isSafeInteger(l.sku)&&l.sku>=0&&
-        Number.isSafeInteger(l.quantity)&&l.quantity>0&&Number.isSafeInteger(l.cost)&&l.cost>=0&&
+        Number.isSafeInteger(l.quantity)&&(l.right===true?l.quantity>=0&&Number.isSafeInteger(l.destinationSku)&&l.destinationSku!>=0:l.quantity>0&&l.destinationSku==null)&&Number.isSafeInteger(l.cost)&&l.cost>=0&&(l.quantity!==0||l.cost===0)&&
         Number.isSafeInteger(l.deferred)&&l.deferred<=l.cost)&&
       sumMoney(lines.map(l=>l.cost))===record.inventory&&
       b.acquiredCost===sumMoney([record.cash,record.inventory,record.plant])&&b.net===b.acquiredCost&&

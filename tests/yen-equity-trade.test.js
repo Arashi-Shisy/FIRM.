@@ -1482,3 +1482,59 @@ test("円現物出資のゼロ円端数・最終枯渇・符号付き未実現�
   const bad=structuredClone(g);bad.items[0].book=2;
   unchanged(bad,()=>contribute(bad,1),/簿価/);
 });
+
+import {newProductProfitBook as rightProfitBook,recordProfit as recordRightProfit} from "../src/engine/productProfit.ts";
+function rightFormation(){
+  const g=inventoryFormation(),home=g.companies.length,p=g.items[1];
+  Object.assign(p,{qty:2,book:301,deferred:-1,life:{since:1,events:[{week:1,text:"発売"}],rows:[[1,2,1,300,120,2,null,null]],total:[2,1,300,120,0],best:[],bestWeek:[]}});
+  g.items.push({name:"残留品",own:true,category:"素材",price:500,q:60,qty:0,book:0});
+  post(g.book,A.Inventory,A.Cash,301);g.cash=g.book.balance[A.Cash];
+  g.items[0].origins.push({company:home,sku:2,qty:1,manufacturer:"home"});
+  const ref={company:home,sku:1};
+  g.news=[{key:"right",week:1,section:"製品",title:"原発売",body:"原法人",importance:3,companies:[home],product:ref,relations:["自社"]}];
+  g.economy.trades=[{week:1,from:"原法人",to:"相手",item:0,qty:1,amount:300,products:[{ref,qty:1}]}];
+  g.productProfit={owner:"home",nextProject:1,projects:{},history:rightProfitBook(1)};
+  recordRightProfit(g.productProfit.history.total.entries,"item:1",{sales:300,cost:180});
+  recordRightProfit(g.productProfit.history.total.entries,"item:2",{sales:400,cost:200});
+  return g;
+}
+const transferRights=(g,ids=[1])=>establishYenInventoryContribution(g,formationDraft(g),new Set(ids),[],ids.map(sku=>({sku,original:g.items[sku]})));
+test("円製品権利は実在庫301円のみ出資、製造者・商品履歴を保持し旧法人採算をarchive/残留SKUへ",()=>{
+  const g=rightFormation(),before=JSON.stringify(g),home=g.companies.length,q=transferRights(g),f=q.economy.firms[home],p=f.business.inventory[1];
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(q),totalCash(g));
+  assert.equal(q.items[1].name,"残留品");assert.equal(p.name,"旧自社品");assert.deepEqual(p.life,g.items[1].life);
+  assert.equal(p.qty,2);assert.equal(p.book,301);assert.equal(p.deferred,-1);
+  assert.equal(q.book.balance[A.Inventory],100);assert.equal(f.book.balance[A.Inventory],301);
+  assert.equal(f.book.balance[A.Capital],-602);assert.equal(q.group.basis[home].acquiredCost,602);
+  assert.equal(q.group.basis[home].goodwill,0);
+  assert.deepEqual(q.items[0].origins.map(x=>[x.company,x.sku,x.manufacturer]),[[home,1,"home"],[home,1,"firm:0"],[home+1,1,"home"]]);
+  assert.deepEqual(q.news.find(n=>n.key==="right").product,{company:home,sku:1});
+  assert.deepEqual(q.news.find(n=>n.key==="right").companies,[home+1]);
+  assert.deepEqual(q.economy.trades[0].products[0].ref,{company:home,sku:1});
+  assert.equal(q.economy.trades[0].amount,300);
+  assert.equal(q.productProfit.history.total.entries["archived:1"].sales,300);
+  assert.equal(q.productProfit.history.total.entries["item:1"].sales,400);
+  assert.equal(q.productProfit.archived[1].priorSku,1);
+  assert.equal(f.business.productProfit,undefined);
+  assert.deepEqual(q.group.formationNoncash[0].lines,[{sku:1,destinationSku:1,right:true,quantity:2,cost:301,deferred:-1}]);
+  auditYenGroupBasis(q);
+  closeGroupFixture(q,2);closeGroup(q,2);
+  assert.equal(q.group.rows.at(-1).investingCF,0);
+  assert.equal(q.group.rows.at(-1).operatingCF,-401);
+});
+test("円製品権利の在庫なし・複数権利、別側前世代/契約/実依存は拒否",()=>{
+  const g=rightFormation(),home=g.companies.length;
+  const q=transferRights(g,[2]);assert.equal(q.group.basis[home].acquiredCost,301);
+  assert.equal(q.group.formationNoncash[0].lines[0].quantity,0);
+  const both=transferRights(g,[1,2]);assert.equal(both.items.length,1);
+  assert.equal(both.economy.firms[home].business.inventory[2].name,"残留品");
+  const predecessor=rightFormation();predecessor.items[2].life={...predecessor.items[1].life,predecessor:1};
+  unchanged(predecessor,()=>transferRights(predecessor),/前世代/);
+  const task=rightFormation();task.units.push({name:"実生産",role:1,ids:[],task:{role:1,item:1,label:"実生産"}});
+  unchanged(task,()=>transferRights(task),/稼働依存/);
+  const contract=rightFormation();contract.economy.contracts.push({seller:home,buyer:0,owner:home,sku:1,item:0,status:"closed"});
+  unchanged(contract,()=>transferRights(contract),/契約履歴/);
+  unchanged(g,()=>transferRights(g,[1,1]),/検証済SKU/);
+  unchanged(g,()=>establishYenInventoryContribution(g,formationDraft(g),new Set(),[],[{sku:1,original:g.items[1]}]),/検証済SKU/);
+  unchanged(g,()=>establish(g,{name:"任意"},{products:[1]}),/接続/);
+});

@@ -59,7 +59,7 @@ export interface GroupState {
   exitCash?: number;
   /** Actual native loss of direct control, pending this week’s close. */
   formationNoncash?: {week:number;from:number;to:number;cash:number;inventory:number;plant:number;
-    lines:{sku:number;quantity:number;cost:number;deferred:number}[]}[];
+    lines:{sku:number;quantity:number;cost:number;deferred:number;right?:true;destinationSku?:number}[]}[];
   exits?: {id:number;parent:number;listed:boolean;week:number;cash:number;net:number;cost:number;goodwill:number;
     priorQty:number;outstanding:number;soldQty:number;soldBasis:number;amount:number;priorRealized:number;gain:number;adjustment:number}[];
   exitGain?: number;
