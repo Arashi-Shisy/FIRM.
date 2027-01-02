@@ -11,6 +11,7 @@ import {
   distribute,
   outstanding,
   stockOrder,
+  nativeGroupSale,
 } from "./stocks";
 import { indexPosition, reweightStockIndex } from "./stockIndex";
 import type { Game } from "./types";
@@ -55,7 +56,7 @@ export interface GroupState {
   minorityCash?: number;
   exitCash?: number;
   /** Actual native loss of direct control, pending this week’s close. */
-  exits?: {id:number;parent:number;week:number;cash:number;net:number;cost:number;goodwill:number;
+  exits?: {id:number;parent:number;listed:boolean;week:number;cash:number;net:number;cost:number;goodwill:number;
     priorQty:number;outstanding:number;soldQty:number;soldBasis:number;amount:number;priorRealized:number;gain:number;adjustment:number}[];
   exitGain?: number;
   noncash?: { operating: number; investing: number; financing: number };
@@ -395,6 +396,7 @@ export function finance(
   refresh(g, id);
 }
 export function groupAction(state: Game, c: GroupCommand) {
+  if(state.moneyUnit==="JPY"&&c.action==="sell")return nativeGroupSale(state,c.id,c.amount);
   if(state.moneyUnit==="JPY"&&(c.action==="loan"||c.action==="repay"))
     return yenGroupLoan(state,c.id,c.action,c.amount);
   if(state.moneyUnit==="JPY"&&(c.action==="fund"||c.action==="dividend"))

@@ -61,7 +61,7 @@ export function auditYenGroupBasis(g:Game){
     check(group.exits.length===1,"円支配離脱の複数社処理は未接続です");
     const r=group.exits[0],x=a.stocks[r.id],h=x?.holders[r.parent];
     check(Number.isSafeInteger(r.id)&&r.id!==home&&!scope.has(r.id)&&r.week===g.week&&
-      (r.parent===home||scope.has(r.parent))&&x?.listed&&h&&positiveUnits(r.priorQty,r.outstanding)&&
+      (r.parent===home||scope.has(r.parent))&&x&&x.listed===r.listed&&h&&positiveUnits(r.priorQty,r.outstanding)&&
       majority(r.priorQty,r.outstanding)&&positiveUnits(r.soldQty,r.priorQty)&&
       !majority(r.priorQty-r.soldQty,r.outstanding)&&x.issued-x.treasury===r.outstanding&&
       h.qty===r.priorQty-r.soldQty&&h.cost===subtractMoney(r.cost,r.soldBasis)&&
@@ -75,7 +75,7 @@ export function auditYenGroupBasis(g:Game){
   return {a,graph,scope};
 }
 interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[];retained?:"buy"|"sell";quantity?:number;exited?:boolean}
-export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[]):OwnershipPlan{
+export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly EquityLeg[],sells:readonly EquityLeg[],groupSeller?:number):OwnershipPlan{
   const {a,graph,scope}=auditYenGroupBasis(g),home=g.companies.length,x=a.stocks[target];
   check(Number.isSafeInteger(target)&&target>=0&&target<=home&&x,"円株式の所有対象が不正です");
   const stocks=a.stocks.slice(),preview:Stock={...x,holders:{...x.holders}};
@@ -97,9 +97,9 @@ export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly Equi
     check(target!==g.group.exits[0].id&&!added.length&&!removed.length&&!(scope.has(target)&&parties.size),
       "円建て支配離脱と同週の追加支配変動は未接続です");
   if(removed.length){
-    const group=g.group!,actor=g.controlledId??home,b=a.books[target],f=g.economy.firms[target],basis=group.basis[target];
+    const group=g.group!,actor=groupSeller??g.controlledId??home,b=a.books[target],f=g.economy.firms[target],basis=group.basis[target];
     check(removed.length===1&&removed[0]===target&&added.length===0&&priorParent===actor&&
-      parent==null&&x.listed&&subsidiaries(graph,target).length===0&&
+      parent==null&&(x.listed||groupSeller!=null)&&subsidiaries(graph,target).length===0&&
       sells.length===1&&sells[0].party.kind==="company"&&sells[0].party.id===actor&&
       buys.every(l=>l.party.kind==="fund")&&basis&&basis.week<g.week&&group.rows.at(-1)?.week===g.week-1&&
       group.rows.at(-1)?.moneyUnit==="JPY"&&group.previousMargin===group.rows.at(-1)!.deferred&&Object.values(group.basis).every(v=>v.week<g.week)&&b.failed==null&&!b.closed&&!b.delta.some(Boolean)&&f?.business?.inventory&&
@@ -108,7 +108,7 @@ export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly Equi
       !group.moves.some(m=>m.from===target||m.to===target)&&
       [group.sales,group.credit,group.income,group.capital??0,group.minorityCash??0,group.exitGain??0,group.exitCash??0].every(v=>v===0)&&
       !group.noncash&&!group.absorbedPL&&!group.exits?.length,
-      "円建て支配離脱は実前回決算後の単体上場外部売却のみです（当週取引・内部残高なし）");
+      "円建て支配離脱は実前回決算後の単体外部売却のみです（当週取引・内部残高なし）");
     check(sumMoney([home,...scope].map(i=>subtractMoney(a.books[i].balance[A.Cash],a.books[i].delta[A.Cash])))===group.rows.at(-1)!.cash,
       "円支配離脱の前回連結現金が不一致です");
     const last=closedStatements(b,1)[0];
@@ -118,7 +118,7 @@ export function planYenOwnershipTransfer(g:Game,target:number,buys:readonly Equi
   }
   if(!added.length){
     if(scope.has(target)&&parties.size){
-      const actor=g.controlledId??home;
+      const actor=groupSeller??g.controlledId??home;
       check(parent===priorParent&&parent===actor&&parties.has(actor)&&
         [...parties].every(id=>id===actor||(id!==home&&!scope.has(id))),
         "円建て支配維持は直接親会社と外部の取引に限ります");
@@ -165,7 +165,7 @@ export function commitYenOwnershipTransfer(source:Game,draft:Game,plan:Ownership
       graph.parent.get(id)==null,"円支配離脱の実売却・現金・原価が不一致です");
     const group=structuredClone(source.group!);delete group.basis[id];
     group.exitCash=cash;group.exitGain=adjustment;
-    group.exits=[{id,parent,week:draft.week,cash,net,cost:old.cost,goodwill:old.goodwill,
+    group.exits=[{id,parent,listed:x.listed,week:draft.week,cash,net,cost:old.cost,goodwill:old.goodwill,
       priorQty:prior.qty,outstanding:x.issued-x.treasury,soldQty:result.quantity,soldBasis:result.transferredBasis,
       amount:result.amount,priorRealized:prior.realized,gain,adjustment}];
     if(group.focus===id)delete group.focus;

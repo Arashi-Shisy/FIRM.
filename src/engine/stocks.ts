@@ -1,5 +1,5 @@
 import { auditYenEquity, settleYenEquityTransfer, type EquityLeg } from "./yenEquityTrade";
-import {planYenOwnershipTransfer,commitYenOwnershipTransfer} from "./yenGroupBasis";
+import {auditYenGroupBasis,planYenOwnershipTransfer,commitYenOwnershipTransfer} from "./yenGroupBasis";
 import { groupAuthority } from "./groupManagement";
 import { reweightSectorIndex } from "./sectorIndex";
 import type { PublicFinancial } from "./companyFinancials";
@@ -1373,12 +1373,16 @@ function nativeStockOrder(state:Game,c:StockCommand):Game {
     const company=[{party:corp,quantity:qty}];
     buys=buy?company:legs;sells=buy?legs:company;
   }
-  const ownership=planYenOwnershipTransfer(state,target,buys,sells);
+  return settleNativeEquityOrder(state,id,target,x,a,buys,sells,price,qty,c.type==="acquire");
+}
+function settleNativeEquityOrder(state:Game,id:number,target:number,x:Stock,a:ReturnType<typeof auditYenEquity>,
+  buys:EquityLeg[],sells:EquityLeg[],price:number,qty:number,acquire:boolean,groupSeller?:number):Game{
+  const ownership=planYenOwnershipTransfer(state,target,buys,sells,groupSeller);
   const old=state.economy,home=state.companies.length,e={...old,firms:old.firms.slice(),
     investors:old.investors.map(v=>({...v})),exchange:old.exchange!.slice()};
   const g={...state,economy:e};
   e.exchange[target]=structuredClone(x);
-  if(c.type==="acquire")e.exchange[id]=structuredClone(a.stocks[id]);
+  if(acquire)e.exchange[id]=structuredClone(a.stocks[id]);
   const touched=new Set([target,...[...buys,...sells].flatMap(l=>l.party.kind==="company"?[l.party.id]:[])]);
   for(const i of touched)if(i===home)g.book=structuredClone(a.books[i]);else{
     const f=old.firms[i];e.firms[i]={...f,book:structuredClone(f.book),history:f.history.slice()};
@@ -1386,13 +1390,60 @@ function nativeStockOrder(state:Game,c:StockCommand):Game {
   const result=settleYenEquityTransfer(g,{issuer:target,price,buys,sells});
   commitYenOwnershipTransfer(state,g,ownership,result);
   if(x.listed)printYenOrder(g,target,price,qty);
-  if(c.type==="acquire"){
+  if(acquire){
     const y=e.exchange[target],text=(g.companies[id]?.name??g.name)+"が"+(g.companies[target]?.name??g.name)+
       "の株式を"+(y.listed?"公開買付":"相対交渉")+"で取得（"+shares(y,qty)+"株・"+result.amount+"円、"+equityRelationship(y,id)+"）";
     milestone(y,g.week,text,{passive:true});milestone(e.exchange[id],g.week,text,{target});
   }
   return g;
 }
+/** Existing group-sale authority is structural, unlike entering a company's
+ * direct stock-trading view. Only the real parent can sell its own shares. */
+export function nativeGroupSale(state:Game,target:number,qty:number):Game{
+  const {a,graph,scope}=auditYenGroupBasis(state),home=state.companies.length,
+    parent=graph.parent.get(target),x=a.stocks[target];
+  check(Number.isSafeInteger(target)&&scope.has(target)&&parent!=null&&x&&state.economy.firms[target]?.business&&
+    Number.isSafeInteger(qty)&&qty>0&&qty<=1000000&&qty<=(x.holders[parent]?.qty??0),"円グループ持株売却の対象・数量が不正です");
+  const stopped=new Set(state.economy.firms.flatMap((f,i)=>
+    f.book.failed!=null||f.book.closed||f.business?.absorbed?[i]:[]));
+  if(state.book?.failed!=null||state.book?.closed)stopped.add(home);
+  const affected=new Set([target,...subsidiaries(graph,target)]);
+  check(groupAuthority(a.stocks,graph,home,target,stopped).maySupervise&&
+    groupAuthority(a.stocks,graph,home,parent,stopped).mayDirect&&
+    !state.group?.loans.some(l=>l.amount&&(affected.has(l.from)||affected.has(l.to))),
+    "先に貸付を精算し直接親会社の権限を確認してください");
+  const terms=nativeTerms(x);
+  const price=x.listed?quoteStock(x,false,state.week,qty):
+    boundedYenQuote(terms,mulDivMoney(privateYenReference(state,target,x,a.books[target]),9,10,"round"));
+  assertYenStockPrice(terms,price);
+  let counts:number[]|undefined;
+  if(x.listed)counts=allocateStockCapacity(state.economy.investors.map(v=>mulDivMoney(v.budget,1,price,"floor")),qty);
+  else {
+    check(x.quoteWeek==null&&!x.bars.length&&!x.archive?.length,"非上場の公表株価履歴が不正です");
+    let left=qty;
+    counts=state.economy.investors.map(v=>{
+      const position=v.profile?.maxPosition??0.1;
+      check(Number.isFinite(position)&&position>=0&&position<=1,"円相対売却の投資家条件が不正です");
+      const n=Math.min(left,Math.floor(v.budget*position/price),mulDivMoney(v.budget,1,price,"floor"));
+      left=subtractMoney(left,n);return n;
+    });
+    check(left===0,"引受資金不足");
+  }
+  check(counts,"投資家の買付余力が不足しています");
+  const buys:EquityLeg[]=counts.flatMap((quantity,i)=>quantity?[{party:{kind:"fund",id:i},quantity}]:[]),
+    sells:EquityLeg[]=[{party:{kind:"company",id:parent},quantity:qty}];
+  const g=settleNativeEquityOrder(state,parent,target,x,a,buys,sells,price,qty,false,parent),e=g.economy;
+  const text=(state.companies[target]?.name??state.name)+" 株式売却 "+qty+"単位・"+yenStockAmount(terms,price,qty)+"円";
+  for(const i of [parent,target]){
+    const x=e.exchange![i]={...e.exchange![i],capitalHistory:[...(e.exchange![i].capitalHistory??[])]};
+    x.capitalHistory!.push({week:g.week,text,passive:true});
+  }
+  g.news=[{key:"group:"+g.week+"/"+[parent,target].join("-")+"/"+e.exchange![parent].capitalHistory!.length,
+    week:g.week,title:text,body:text,section:"企業",companies:[parent,target],
+    relations:[parent===home?"自社":"その他"],importance:3},...(state.news??[])];
+  return g;
+}
+
 export function stockOrder(state: Game, c: StockCommand) {
   if(state.moneyUnit==="JPY")return nativeStockOrder(state,c);
   legacyStockWorld(state);

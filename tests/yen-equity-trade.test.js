@@ -1126,3 +1126,66 @@ test("円0現金退去でも実退出記録・連結CF、未決内部金融/当�
   closeGroupFixture(q,2);closeGroup(q,2);
   assert.deepEqual(q.group.rows.at(-1).exits,[r]);assert.equal(q.group.rows.at(-1).cash,old.cash+r.amount);
 });
+
+function privateSaleFixture(){
+  const g=acquisitionFixture();
+  const q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  post(q.economy.firms[1].book,A.Cash,A.Sales,100);closeGroupFixture(q,1);closeGroup(q,1);q.week=2;
+  return q;
+}
+test("円非上場groupAction相対売却：実簿価参考108円×90%=97円、実投資家順/引受枠・退出・公表値なし",()=>{
+  const g=privateSaleFixture(),sell=(g,qty)=>groupAction(g,{type:"groupAction",action:"sell",id:1,amount:qty});
+  unchanged(g,()=>sell(g,6),/引受資金不足/);
+  g.economy.investors.forEach(v=>v.budget=5000);
+  const prior=JSON.stringify(g),cash=totalCash(g),old=g.group.rows[0],oldStock=g.economy.exchange[1],
+    q=sell(g,6),x=q.economy.exchange[1],r=q.group.exits[0];
+  assert.equal(JSON.stringify(g),prior);assert.equal(totalCash(q),cash);
+  assert.deepEqual(x.funds,[5,1]);assert.equal(q.economy.investors[0].budget,4515);assert.equal(q.economy.investors[1].budget,4903);
+  assert.equal(r.listed,false);assert.equal(r.amount,582);assert.equal(r.soldBasis,720);assert.equal(r.gain,-138);assert.equal(r.adjustment,-80);
+  assert.equal(x.holders[2].qty,4);assert.equal(x.holders[2].cost,480);
+  assert.equal(x.price,oldStock.price);assert.equal(x.quoteWeek,undefined);assert.deepEqual(x.bars,[]);assert.equal(x.archive,undefined);
+  assert.equal(q.news[0].title,"B 株式売却 6単位・582円");
+  auditYenGroupBasis(q);closeGroupFixture(q,2);closeGroup(q,2);
+  const report=q.group.rows.at(-1);assert.equal(report.net,-218);
+  assert.equal(report.investingCF,582-r.cash);assert.equal(report.cash,old.cash+582-r.cash);
+  assert.deepEqual(report.exits,[r]);
+});
+test("円非上場支配維持の部分売却・上場groupAction売却の実決済は直接取引と一致、架空quoteなし",()=>{
+  const g=privateSaleFixture(),cash=totalCash(g);
+  const q=groupAction(g,{type:"groupAction",action:"sell",id:1,amount:1}),x=q.economy.exchange[1];
+  assert.equal(totalCash(q),cash);assert.equal(x.holders[2].qty,9);assert.equal(x.holders[2].cost,1080);
+  assert.equal(q.group.minorityCash,97);assert.equal(q.group.exitGain,23);
+  assert.equal(q.group.basis[1].ratio,.9);assert.equal(q.group.basis[1].goodwill,g.group.basis[1].goodwill);
+  assert.equal(q.group.exits,undefined);assert.equal(x.quoteWeek,undefined);assert.deepEqual(x.bars,[]);
+  auditYenGroupBasis(q);
+  const listed=exitFixture(),a=stockOrder(listed,{type:"sell",target:1,qty:6}),
+    b=groupAction(listed,{type:"groupAction",action:"sell",id:1,amount:6});
+  assert.deepEqual(b.book,a.book);assert.deepEqual(b.economy.investors,a.economy.investors);assert.deepEqual(b.group,a.group);
+  assert.deepEqual(b.economy.exchange[1].bars,a.economy.exchange[1].bars);
+});
+test("円グループ売却の実親構造権限：完全所有の親会社は直接view未使用でも実持株を外部売却、貸借未精算は拒否",()=>{
+  const g=fixture(),x=g.economy.exchange;
+  x[0].holders[1].qty=6;x[0].founder=1;
+  x[1].founder=0;x[1].holders[2]={qty:10,cost:1,realized:0,income:0};
+  post(g.book,A.Securities,A.Cash,1);g.cash--;
+  g.economy.firms[0].business={inventory:{},groups:[]};g.economy.firms[1].business={inventory:{},groups:[],direct:false};
+  g.group.basis={1:captureYenGroupBasis(g,1),0:captureYenGroupBasis(g,0)};
+  closeGroupFixture(g,1);closeGroup(g,1);g.week=2;
+  const sell=g=>groupAction(g,{type:"groupAction",action:"sell",id:0,amount:1});
+  unchanged(g,()=>sell(g),/先に貸付/);
+  // Repay that fixture opening loan with actual Book and ledger entries in a
+  // preceding settlement before building a fresh prior consolidated week.
+  const b=fixture(),y=b.economy.exchange;
+  y[0].holders[1].qty=6;y[0].founder=1;y[1].founder=0;y[1].holders[2]={qty:10,cost:1,realized:0,income:0};
+  post(b.book,A.Securities,A.Cash,1);
+  post(b.book,A.Cash,A.Securities,300);post(b.economy.firms[0].book,A.Loan,A.Cash,300);
+  b.economy.firms[0].book.internalDebt=0;b.group.loans=[];b.cash=b.book.balance[A.Cash];
+  b.economy.firms[0].business={inventory:{},groups:[]};b.economy.firms[1].business={inventory:{},groups:[],direct:false};
+  b.group.basis={1:captureYenGroupBasis(b,1),0:captureYenGroupBasis(b,0)};
+  closeGroupFixture(b,1);closeGroup(b,1);b.week=2;
+  const before=JSON.stringify(b),q=sell(b),r=q.group.exits[0];
+  assert.equal(JSON.stringify(b),before);assert.equal(r.parent,1);assert.equal(r.id,0);
+  assert.equal(q.economy.exchange[0].holders[1].qty,5);assert.equal(q.cash,b.cash);
+  assert.equal(q.economy.firms[1].book.balance[A.Cash],b.economy.firms[1].book.balance[A.Cash]+r.amount);
+  assert.equal(q.economy.firms[1].business.direct,false);auditYenGroupBasis(q);
+});
