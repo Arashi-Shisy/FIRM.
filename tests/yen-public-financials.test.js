@@ -32,14 +32,15 @@ test("円法人ごと実13週の閉鎖済みactual/単体財務/segmentのみ公
   assert.equal(a.moneyUnit,"JPY");assert.equal(a.complete,true);assert.equal(a.result.sales,3900);
   assert.equal(f.moneyUnit,"JPY");assert.equal(f.cash,b.balance[A.Cash]-300);
   assert.equal(s.moneyUnit,"JPY");assert.equal(s.sales,3900);
-  assert.equal(x.outlook.consensus.length,0);assert.equal(x.price,10);
+  assert.equal(x.outlook.consensus.length,1);assert.equal(x.outlook.consensus[0].moneyUnit,"JPY");assert.equal(x.price,10);
   assert.equal(companyFinancialMetrics(x,13).latest,undefined);
   const m=companyFinancialMetrics(x,14);assert.equal(m.latest.cash,f.cash);
   assert.equal(m.marketCap,undefined);assert.equal(m.ev,undefined);assert.equal(m.evEbitda,null);
   assert.equal(compareCompanies(g.economy.exchange,1,14),undefined);
   const before=JSON.stringify(g);publishQuarter(g,1,row,14,true);assert.equal(JSON.stringify(g),before);
-  unchanged(g,()=>publishGuidance(g,1,{sales:1,operating:1,net:1}),/未接続/);
-  unchanged(g,()=>refreshExpectations(g,1,14,false),/未接続/);
+  unchanged(g,()=>publishGuidance(g,1,{sales:1,operating:1,net:1}),/単位/);
+  refreshExpectations(g,1,14,false);
+  assert.ok(x.outlook.consensus.every(r=>r.moneyUnit==="JPY"));
 });
 test("未上場・未公表・途中欠測・別法人row/単位不一致は公表しない",()=>{
   const g=fixture(),b=g.book,x=g.economy.exchange[1];

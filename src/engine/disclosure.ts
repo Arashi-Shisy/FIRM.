@@ -15,6 +15,8 @@ import {
   type FinancialResult,
 } from "./stockOutlook";
 import type { Game } from "./types";
+import { groupAuthority } from "./groupManagement";
+import { ownershipGraph } from "./ownership";
 
 function publicInputs(g: Game, id: number, week: number, beforeClose: boolean) {
   const e = g.economy,
@@ -50,9 +52,40 @@ function publicInputs(g: Game, id: number, week: number, beforeClose: boolean) {
   };
 }
 
-/** Publish only complete native-yen historical facts. Forecasts and prices
- * remain disconnected until their own currency boundaries are implemented. */
-function publishYenQuarter(g: Game, id: number, row: number[], week: number) {
+function yenPublicInputs(g: Game, id: number, week: number, beforeClose: boolean) {
+  const e=g.economy, x=e.exchange![id], f=e.firms[id];
+  const launch=x.ir && x.ir.week<=week && week-x.ir.week<13 &&
+    x.ir.message.endsWith(" 発売") ? x.ir.impact : 0;
+  return {moneyUnit:"JPY" as const,seed:e.capitalSeed??0,issuer:f?id:-1,
+    // Until native lot capitalization is connected, do not use legacy price.
+    analysts:3,founded:f?f.foundedWeek:(g.playerFoundedWeek??1),beforeClose,
+    clarity:x.ir && x.ir.week<=week && week-x.ir.week<13 ? x.ir.clarity : undefined,
+    sectorGrowth:(week===g.week&&Number.isFinite(e.demand)?(e.demand-100)/200:0)+
+      (week===g.week&&Number.isFinite(e.rate)?(20-e.rate)/500:0)+launch*0.015+
+      (x.releaseAttention && x.releaseAttention.week<=week?x.releaseAttention.value*0.06:0)};
+}
+function yenIssuer(g:Game,id:number) {
+  const home=g.companies.length,x=g.economy.exchange?.[id];
+  const b=id===home?g.book:g.economy.firms[id]?.book;
+  if(g.moneyUnit!=="JPY"||g.homeView||!Number.isSafeInteger(id)||id<0||id>home||
+    !x?.listed||!b||b.moneyUnit!=="JPY"||b.failed!=null||b.closed||
+    (id===home&&g.economy.firms.some(f=>f.book===b))||
+    (id!==home&&(g.book===b||g.economy.firms.some((f,i)=>i!==id&&f.book===b))))
+    throw Error("円公表予想の上場法人または帳簿が不正です");
+  return x;
+}
+function yenExpectations(g:Game,id:number,week:number,beforeClose:boolean,old:ReturnType<typeof emptyOutlook>) {
+  if(!Number.isSafeInteger(week)||week!==g.week)throw Error("円予想時点が不正です");
+  if([...old.actuals,...old.guidance,...old.consensus,...old.surprises,...old.reviews].some(r=>r.moneyUnit!=="JPY"))
+    throw Error("円と旧万円の公表情報を混在できません");
+  const snapshot=estimateConsensus({...yenPublicInputs(g,id,week,beforeClose),week,
+    actuals:old.actuals,guidance:old.guidance,trust:old.reviews.findLast(r=>r.week<=week)?.score});
+  return snapshot?{...old,consensus:appendConsensus(old.consensus,snapshot)}:old;
+}
+
+/** Publish complete native-yen historical facts and independent public forecasts.
+ * Share prices remain disconnected until native lot pricing is implemented. */
+function publishYenQuarter(g: Game, id: number, row: number[], week: number, beforeClose = false) {
   const home = g.companies.length, x = g.economy.exchange?.[id];
   if (g.moneyUnit !== "JPY" || g.homeView || !Number.isSafeInteger(id) || id < 0 || id > home ||
       !x || !Number.isSafeInteger(week) || week > g.week)
@@ -76,7 +109,7 @@ function publishYenQuarter(g: Game, id: number, row: number[], week: number) {
   if (old.actuals.some(r=>r.moneyUnit!=="JPY") ||
       x.publicFinancials?.some(r=>r.moneyUnit!=="JPY") ||
       x.publicSegments?.some(r=>r.moneyUnit!=="JPY") ||
-      old.guidance.length || old.consensus.length || old.surprises.length || old.reviews.length)
+      [...old.guidance,...old.consensus,...old.surprises,...old.reviews].some(r=>r.moneyUnit!=="JPY"))
     throw Error("円公表と旧予想/財務単位の混在は禁止です");
   if (old.actuals.some(r=>r.first===first && r.last===last)) return;
   if (old.actuals.some(r=>r.last>=first))
@@ -89,7 +122,7 @@ function publishYenQuarter(g: Game, id: number, row: number[], week: number) {
   const segment = publicSegmentQuarter(b,first,last,result.sales,week);
   const financials = [...(x.publicFinancials??[]),financial].sort((a,b)=>a.last-b.last).slice(-8);
   const segments = segment ? [...(x.publicSegments??[]),segment].sort((a,b)=>a.last-b.last).slice(-8) : undefined;
-  const outlook = {...old,actuals:[...old.actuals,actual]};
+  const outlook = recordPublicQuarter(old,actual,yenPublicInputs(g,id,week,beforeClose));
   // Commit all available output together only after factual validation.
   x.publicFinancials=financials;
   if (segments) x.publicSegments=segments;
@@ -104,7 +137,7 @@ export function publishQuarter(
   beforeClose = false,
 ) {
   if (resolveMoneyUnit(g.moneyUnit) === "JPY")
-    return publishYenQuarter(g,id,row,week);
+    return publishYenQuarter(g,id,row,week,beforeClose);
   if (resolveMoneyUnit((g.economy.firms[id]?.book ?? g.book)?.moneyUnit) === "JPY")
     throw Error("世界と帳簿の金額単位が不一致です");
   const x = g.economy.exchange![id],
@@ -149,6 +182,11 @@ export function refreshExpectations(
   week: number,
   beforeClose: boolean,
 ) {
+  if (resolveMoneyUnit(g.moneyUnit)==="JPY") {
+    const x=yenIssuer(g,id);
+    x.outlook=yenExpectations(g,id,week,beforeClose,x.outlook??emptyOutlook());
+    return;
+  }
   requirePlayableMoneyWorld(g);
   const o = g.economy.exchange![id].outlook!;
   const row = estimateConsensus({
@@ -161,7 +199,20 @@ export function refreshExpectations(
   if (row) o.consensus = appendConsensus(o.consensus, row);
 }
 
-export function publishGuidance(g: Game, id: number, result: FinancialResult) {
+export function publishGuidance(g: Game, id: number, result: FinancialResult, moneyUnit?: "JPY") {
+  if (resolveMoneyUnit(g.moneyUnit)==="JPY") {
+    const x=yenIssuer(g,id),home=g.companies.length;
+    if(moneyUnit!=="JPY" || id!==(g.controlledId??home) ||
+        (id!==home && !groupAuthority(g.economy.exchange!,ownershipGraph(g.economy.exchange!),home,id,
+          new Set(g.economy.firms.flatMap((f,i)=>f.book.failed!=null||f.book.closed?[i]:[]))).mayDirect))
+      throw Error("円公表予想の単位または経営権限が不正です");
+    const inputs=yenPublicInputs(g,id,g.week,true), period=fiscalPeriod(g.week,inputs.founded);
+    const old=recordGuidance(x.outlook??emptyOutlook(),{...period,moneyUnit:"JPY",
+      published:g.week,result:{sales:result.sales,operating:result.operating,net:result.net}});
+    x.outlook=yenExpectations(g,id,g.week,true,old);
+    return;
+  }
+  if(moneyUnit!==undefined) throw Error("万円世界へ円公表予想は適用できません");
   requirePlayableMoneyWorld(g);
   const x = g.economy.exchange![id],
     period = fiscalPeriod(g.week, publicInputs(g, id, g.week, true).founded);
@@ -177,7 +228,7 @@ export function publishGuidance(g: Game, id: number, result: FinancialResult) {
   refreshExpectations(g, id, g.week, true);
 }
 
-export type GuidanceCommand = { type: "guidance"; result: FinancialResult };
+export type GuidanceCommand = { type: "guidance"; result: FinancialResult; moneyUnit?: "JPY" };
 export function guidanceOrder(state: Game, id: number, c: GuidanceCommand) {
   const exchange = state.economy.exchange!.slice(),
     x = exchange[id];
@@ -187,7 +238,7 @@ export function guidanceOrder(state: Game, id: number, c: GuidanceCommand) {
     throw Error("経営中の上場企業だけが公表できます");
   const g = { ...state, economy: { ...state.economy, exchange } };
   exchange[id] = { ...x };
-  publishGuidance(g, id, c.result);
+  publishGuidance(g, id, c.result,c.moneyUnit);
   return g;
 }
 

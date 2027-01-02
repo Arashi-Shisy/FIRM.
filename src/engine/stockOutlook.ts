@@ -18,6 +18,7 @@ export interface PublicQuarter extends FiscalPeriod {
   result: FinancialResult;
 }
 export interface CompanyGuidance extends FiscalPeriod {
+  moneyUnit?: "JPY";
   published: number;
   result: FinancialResult;
 }
@@ -27,6 +28,7 @@ export interface ForecastRange {
   high: FinancialResult;
 }
 export interface ConsensusSnapshot {
+  moneyUnit?: "JPY";
   week: number;
   analysts: number;
   quarter: FiscalPeriod & { range: ForecastRange };
@@ -34,12 +36,14 @@ export interface ConsensusSnapshot {
   forward: FiscalPeriod & { range: ForecastRange };
 }
 export interface GuidanceReview {
+  moneyUnit?: "JPY";
   week: number;
   score: number;
   accuracy: number;
   lateRevision: number;
 }
 export interface EarningsSurprise {
+  moneyUnit?: "JPY";
   week: number;
   first: number;
   last: number;
@@ -69,7 +73,17 @@ const map = (f: (k: Metric) => number): FinancialResult => ({
 });
 // JSON serializes negative zero as 0. Canonicalize every forecast before storage.
 const whole = (value: number) => (Object.is(value, -0) ? 0 : value);
-const rounded = (r: FinancialResult) => map((k) => whole(Math.round(r[k])));
+const rounded = (r: FinancialResult, yen = false) => map((k) => {
+  const n = whole(Math.round(r[k]));
+  return yen ? assertMoney(n) : n;
+});
+function sameUnit(a: {moneyUnit?: "JPY"}, b: {moneyUnit?: "JPY"}) {
+  return a.moneyUnit === b.moneyUnit;
+}
+function checkedMidpoint(a:number,b:number) {
+  const n=BigInt(assertMoney(a))+BigInt(assertMoney(b));
+  return assertMoney(Number(n>=0n ? (n+1n)/2n : n/2n));
+}
 export function fiscalPeriod(week: number, founded = -Infinity): FiscalPeriod {
   const first = Math.floor((week - 1) / 52) * 52 + 1;
   return { first: Math.max(first, founded), last: first + 51 };
@@ -122,13 +136,15 @@ export function guidanceAt(
   rows: readonly CompanyGuidance[],
   period: FiscalPeriod,
   asOf: number,
+  moneyUnit?: "JPY",
 ) {
   return rows
     .filter(
       (r) =>
         r.first === period.first &&
         r.last === period.last &&
-        r.published <= asOf,
+        r.published <= asOf &&
+        r.moneyUnit === moneyUnit,
     )
     .reduce<CompanyGuidance | undefined>(
       (best, r) => (!best || r.published >= best.published ? r : best),
@@ -153,7 +169,9 @@ export function recordGuidance(
   state: StockOutlook,
   row: CompanyGuidance,
 ): StockOutlook {
-  if (!validGuidance(row)) throw Error("公表予想の対象期間・金額が不正です");
+  if (!validGuidance(row) ||
+      [...state.actuals,...state.guidance,...state.consensus,...state.surprises,...state.reviews].some(r=>!sameUnit(r,row)))
+    throw Error("公表予想の対象期間・金額または単位が不正です");
   // A later same-week revision replaces that week's public record, not history.
   return {
     ...state,
@@ -185,22 +203,24 @@ function stableUnit(
   n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
-function range(rows: FinancialResult[]): ForecastRange {
+function range(rows: FinancialResult[], yen = false): ForecastRange {
   const sorted = (k: Metric) => rows.map((r) => r[k]).sort((a, b) => a - b);
   return {
     median: map((k) => {
       const v = sorted(k),
         i = Math.floor(v.length / 2);
-      return whole(Math.round(v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2));
+      return yen ? (v.length%2 ? assertMoney(v[i]) : checkedMidpoint(v[i-1],v[i])) :
+        whole(Math.round(v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2));
     }),
     low: map((k) => sorted(k)[0]),
     high: map((k) => sorted(k).at(-1)!),
   };
 }
-function sum(rows: readonly FinancialResult[]) {
-  return map((k) => rows.reduce((n, r) => n + r[k], 0));
+function sum(rows: readonly FinancialResult[], yen = false) {
+  return map((k) => yen ? sumMoney(rows.map(r=>r[k])) : rows.reduce((n, r) => n + r[k], 0));
 }
 export interface ConsensusInput {
+  moneyUnit?: "JPY";
   week: number; // information available through this week
   seed: number;
   issuer: number;
@@ -215,9 +235,23 @@ export interface ConsensusInput {
 }
 // 3..8 virtual analysts with stable bias; no per-investor x per-issuer scan.
 // Quarter and next 52 weeks are only estimated from information published at asOf.
-export function estimateConsensus(
+export function estimateConsensus(input: ConsensusInput): ConsensusSnapshot | undefined {
+  const visible = [...input.actuals,...(input.guidance??[])].filter(r=>r.published<=input.week);
+  if (visible.some(r=>!sameUnit(r,input))) return undefined;
+  if (input.moneyUnit === "JPY") {
+    if (!Number.isSafeInteger(input.week) || !Number.isSafeInteger(input.seed) ||
+        !Number.isSafeInteger(input.issuer) || !Number.isSafeInteger(input.analysts) ||
+        input.analysts<3 || input.analysts>8 || visible.some(r=>!keys.every(k=>Number.isSafeInteger(r.result[k])) ||
+        r.result.sales<0)) return undefined;
+    try { return estimateConsensusCore(input); }
+    catch { return undefined; } // Unsupported range, not a false-valued forecast.
+  }
+  return estimateConsensusCore(input);
+}
+function estimateConsensusCore(
   input: ConsensusInput,
 ): ConsensusSnapshot | undefined {
+  const yen = input.moneyUnit === "JPY";
   const { week, seed, issuer } = input;
   const actuals = publishedActuals(input.actuals, week);
   const last = actuals.at(-1);
@@ -225,12 +259,12 @@ export function estimateConsensus(
   const quarterLast =
     (Math.floor((week - Number(!!input.beforeClose)) / 13) + 1) * 13;
   const fiscal = fiscalPeriod(quarterLast, input.founded);
-  const guidance = guidanceAt(input.guidance ?? [], fiscal, week);
+  const guidance = guidanceAt(input.guidance ?? [], fiscal, week,input.moneyUnit);
   if (!last) return;
   const sample = actuals.slice(-4);
   const covered = sample.reduce((n, r) => n + r.last - r.first + 1, 0);
   const baseline = map(
-    (k) => (sum(sample.map((r) => r.result))[k] / covered) * 13,
+    (k) => (sum(sample.map((r) => r.result),yen)[k] / covered) * 13,
   );
   const recent = map(
     (k) => (last.result[k] * 13) / (last.last - last.first + 1),
@@ -304,30 +338,31 @@ export function estimateConsensus(
               weight,
         );
         blended.sales = Math.max(0, blended.sales);
-        parts.push(rounded(blended));
-      } else parts.push(rounded(projected));
+        parts.push(rounded(blended,yen));
+      } else parts.push(rounded(projected,yen));
     }
-    forwards.push(sum(parts));
-    if (stub < 1) parts[0] = map((k) => whole(Math.round(parts[0][k] * stub)));
+    forwards.push(sum(parts,yen));
+    if (stub < 1) parts[0] = rounded(map(k=>parts[0][k]*stub),yen);
     quarters.push(parts[0]);
     if (ytd)
       years.push(
-        sum([ytd, ...parts.slice(0, (fiscal.last - quarterLast) / 13 + 1)]),
+        sum([ytd, ...parts.slice(0, (fiscal.last - quarterLast) / 13 + 1)],yen),
       );
   }
   return {
+    ...(yen ? {moneyUnit:"JPY" as const} : {}),
     week,
     analysts,
     quarter: {
       first: quarterFirst,
       last: quarterLast,
-      range: range(quarters),
+      range: range(quarters,yen),
     },
-    ...(years.length ? { fiscal: { ...fiscal, range: range(years) } } : {}),
+    ...(years.length ? { fiscal: { ...fiscal, range: range(years,yen) } } : {}),
     forward: {
       first: quarterFirst,
       last: quarterFirst + 51,
-      range: range(forwards),
+      range: range(forwards,yen),
     },
   };
 }
@@ -340,6 +375,7 @@ export function surpriseFor(
     .filter(
       (r) =>
         r.week < actual.published &&
+        sameUnit(r,actual) &&
         r.quarter.first === actual.first &&
         r.quarter.last === actual.last,
     )
@@ -349,9 +385,13 @@ export function surpriseFor(
     );
   if (!forecast) return;
   const expected = forecast.quarter.range.median;
-  const difference = map((k) => actual.result[k] - expected[k]);
+  let difference: FinancialResult;
+  try {
+    difference = map(k=>actual.moneyUnit==="JPY" ? sumMoney([actual.result[k],-expected[k]]) : actual.result[k]-expected[k]);
+  } catch { return; }
   const scale = Math.max(1, Math.abs(expected.net), expected.sales * 0.05);
   return {
+    ...(actual.moneyUnit === "JPY" ? {moneyUnit:"JPY" as const} : {}),
     week: actual.published,
     first: actual.first,
     last: actual.last,
@@ -367,13 +407,15 @@ export function reviewGuidance(
   period: FiscalPeriod,
   rows: readonly CompanyGuidance[],
   prior = 50,
+  moneyUnit?: "JPY",
 ): GuidanceReview | undefined {
   const revisions = rows
     .filter(
       (r) =>
         r.first === period.first &&
         r.last === period.last &&
-        r.published <= period.last,
+        r.published <= period.last &&
+        r.moneyUnit === moneyUnit,
     )
     .slice()
     .sort((a, b) => a.published - b.published);
@@ -401,6 +443,7 @@ export function reviewGuidance(
     clamp(prior * 0.8 + (accuracy - lateRevision) * 0.2, 0, 100),
   );
   return {
+    ...(moneyUnit === "JPY" ? {moneyUnit:"JPY" as const} : {}),
     week: period.last,
     score,
     accuracy: Math.round(accuracy),
@@ -415,6 +458,12 @@ export function recordPublicQuarter(
   input: Omit<ConsensusInput, "actuals" | "guidance" | "trust" | "week">,
 ): StockOutlook {
   const old = state ?? emptyOutlook();
+  const yen=actual.moneyUnit==="JPY";
+  if (!sameUnit(actual,input) ||
+      [...old.actuals,...old.guidance,...old.consensus,...old.surprises,...old.reviews].some(r=>!sameUnit(r,actual)))
+    throw Error("公表実績と予想の金額単位が不一致です");
+  if (yen && publishedActuals([actual],actual.published).length !== 1)
+    throw Error("円公表実績が不完全です");
   if (
     old.actuals.some((r) => r.first === actual.first && r.last === actual.last)
   )
@@ -422,16 +471,18 @@ export function recordPublicQuarter(
   const surprise = surpriseFor(actual, old.consensus);
   const actuals = [...old.actuals, actual];
   const fiscal = fiscalPeriod(actual.last, input.founded);
-  const annual =
-    actual.last === fiscal.last
-      ? actualPeriod(actuals, fiscal, actual.published)
-      : undefined;
+  let annual: FinancialResult | undefined;
+  if (actual.last === fiscal.last) {
+    if (yen) { try { annual=actualPeriod(actuals,fiscal,actual.published); } catch { /* unavailable */ } }
+    else annual=actualPeriod(actuals,fiscal,actual.published);
+  }
   const review = annual
     ? reviewGuidance(
         annual,
         fiscal,
         old.guidance,
         old.reviews.at(-1)?.score ?? 50,
+        actual.moneyUnit,
       )
     : undefined;
   const reviews = review ? [...old.reviews, review] : old.reviews;
@@ -458,7 +509,7 @@ export function predictedValuation(
   snapshot: ConsensusSnapshot | undefined,
 ) {
   const eps =
-    snapshot && outstanding > 0
+    snapshot && snapshot.moneyUnit !== "JPY" && outstanding > 0
       ? snapshot.forward.range.median.net / outstanding
       : null;
   return { eps, per: eps != null && eps > 0 ? price / eps : null };
@@ -468,6 +519,7 @@ export function appendConsensus(
   history: ConsensusSnapshot[],
   row: ConsensusSnapshot,
 ) {
+  if (history.some(r=>!sameUnit(r,row))) throw Error("公表コンセンサスの金額単位が不一致です");
   return [
     ...history.filter(
       (r) => r.week !== row.week || r.quarter.last !== row.quarter.last,
