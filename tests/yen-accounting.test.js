@@ -81,7 +81,7 @@ test("JPY仕訳は勘定・同一勘定・数値・貸借・更新後値を検�
   unchanged(invalid,()=>post(invalid,A.Cash,A.Sales,1));
 });
 
-test("世界・帳簿の明示単位が整合する時だけ試験用JPY仕訳、初期化・決算は未接続",()=>{
+test("世界・帳簿の明示単位が整合する時だけ試験用JPY仕訳、初期化・財務諸表は未接続",()=>{
   const b=makeBook(1000,300), g=state(b);
   playerPost(g,A.Cash,A.Loan,1);
   assert.equal(g.cash,1001);
@@ -92,8 +92,10 @@ test("世界・帳簿の明示単位が整合する時だけ試験用JPY仕訳�
   unchanged(g,()=>playerPost({...g,moneyUnit:undefined},A.Cash,A.Loan,1));
   unchanged(g,()=>playerPost(g,A.Count,A.Cash,1));
   unchanged(g,()=>cashPlan(g));
+  const before=JSON.stringify(b);
+  windDown(b,1);assert.equal(JSON.stringify(b),before);
+  closeBook(b,1);
   unchanged(b,()=>closeBook(b,1));
-  unchanged(b,()=>windDown(b,1));
   unchanged(b,()=>statements(b,1,1));
   unchanged(b,()=>closedStatements(b,13));
   unchanged(b,()=>invest(b,1));

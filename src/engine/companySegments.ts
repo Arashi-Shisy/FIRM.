@@ -1,4 +1,4 @@
-import { addMoney } from "./money";
+import { addMoney, assertMoney } from "./money";
 import type { YenObservationPatch } from "./yenTradeObservations";
 import type { YenSaleObservation } from "./yenTransactions";
 import type { Book } from "./accounting";
@@ -239,13 +239,23 @@ export function closeSegments(b: Book, week: number, sales: number) {
   if (p.last != null && p.last !== week - 1) p.invalid = true;
   p.first ??= week;
   p.last = week;
-  p.weeks++;
+  const yen = b.moneyUnit === "JPY";
+  if (yen && [p.weeks, p.sales, p.pending, sales].some((n) => assertMoney(n) < 0))
+    throw Error("売上観測が不正です");
+  p.weeks = yen ? addMoney(p.weeks, 1) : p.weeks + 1;
   if (p.pending !== sales) p.invalid = true;
-  p.sales += sales;
+  p.sales = yen ? addMoney(p.sales, sales) : p.sales + sales;
   p.pending = 0;
   delete p.pendingWeek;
   if (week % 13 === 0) {
-    if (sumSales(p) !== p.sales) p.invalid = true;
+    const total = yen
+      ? Object.values(p.lines).reduce((sum, line) => fields.reduce((n, k) => {
+          const value = assertMoney(line[k] ?? 0);
+          if (value < 0) throw Error("売上観測が不正です");
+          return addMoney(n, value);
+        }, sum), 0)
+      : sumSales(p);
+    if (total !== p.sales) p.invalid = true;
     b.segments!.sealed = p;
     delete b.segments!.current;
   }

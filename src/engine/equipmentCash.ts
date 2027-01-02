@@ -1,4 +1,5 @@
 import { A, type Book } from "./accounting";
+import { addMoney, assertMoney } from "./money";
 interface CashFlowWeek {
   acquired: number;
   sold: number;
@@ -40,8 +41,11 @@ export function markNoncashReorganization(b: Book) {
   observe(b).pending.noncash = true;
 }
 export function closeEquipmentCash(b: Book, week: number) {
+  const yen = b.moneyUnit === "JPY";
   const s = observe(b),
     p = s.pending;
+  if (yen && [p.acquired, p.sold].some((n) => assertMoney(n) < 0))
+    throw Error("設備現金観測が不正です");
   s.pending = { acquired: 0, sold: 0, complete: true };
   if (week < 1) return;
   const first = Math.floor((week - 1) / 13) * 13 + 1;
@@ -55,19 +59,23 @@ export function closeEquipmentCash(b: Book, week: number) {
       sold: 0,
     };
   const q = s.current;
+  if (yen && [q.acquired, q.sold, q.weeks].some((n) => assertMoney(n) < 0))
+    throw Error("設備現金観測が不正です");
+  const matches = yen
+    ? BigInt(assertMoney(b.delta[A.Plant])) === BigInt(p.acquired) - BigInt(p.sold) -
+        BigInt(assertMoney(b.delta[A.Depreciation])) - BigInt(assertMoney(b.delta[A.Disposal]))
+    : b.delta[A.Plant] === p.acquired - p.sold - b.delta[A.Depreciation] - b.delta[A.Disposal];
   if (
     q.last !== week - 1 ||
     !p.complete ||
-    (!p.noncash &&
-      b.delta[A.Plant] !==
-        p.acquired - p.sold - b.delta[A.Depreciation] - b.delta[A.Disposal])
+    (!p.noncash && !matches)
   )
     q.incomplete = true;
   if (p.noncash) q.noncash = true;
   q.last = week;
-  q.weeks++;
-  q.acquired += p.acquired;
-  q.sold += p.sold;
+  q.weeks = yen ? addMoney(q.weeks, 1) : q.weeks + 1;
+  q.acquired = yen ? addMoney(q.acquired, p.acquired) : q.acquired + p.acquired;
+  q.sold = yen ? addMoney(q.sold, p.sold) : q.sold + p.sold;
   if (week % 13 === 0) {
     s.sealed = q;
     delete s.current;

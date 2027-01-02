@@ -26,6 +26,7 @@ import {
   subtractMoney,
   type MoneyUnit,
 } from "./money";
+import { closeYenBook, windDownYenBook } from "./yenClosing";
 import { yenFacilityDepreciation } from "./yenFacilityMath";
 import { operatingForecast } from "./operatingForecast";
 
@@ -549,7 +550,7 @@ export function facilityDepreciation(lot: Facility, moneyUnit?: MoneyUnit) {
     : Math.round(lot[0] / lot[1]);
 }
 export function closeBook(b: Book, week: number, weeklyLimit = 104) {
-  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の決算はまだ未接続です");
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") return closeYenBook(b, week, weeklyLimit);
   for (const lot of b.equipment) {
     if (!lot[1]) continue;
     const charge = facilityDepreciation(lot);
@@ -567,7 +568,7 @@ export function closeBook(b: Book, week: number, weeklyLimit = 104) {
 }
 // Settle final credit trades and later receipts (e.g. dividends) without restarting operations.
 export function windDown(b: Book, week: number, weeklyLimit = 104) {
-  if (resolveMoneyUnit(b.moneyUnit) === "JPY") throw Error("円会計の整理決算はまだ未接続です");
+  if (resolveMoneyUnit(b.moneyUnit) === "JPY") return windDownYenBook(b, week, weeklyLimit);
   if (
     b.failed == null ||
     b.failed >= week ||
