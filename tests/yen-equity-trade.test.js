@@ -822,7 +822,7 @@ test("円支配取得の実basisは負の純資産も保持、現金等の旧万
   post(target,A.Admin,A.Unpaid,2000);
   const q=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6}),b=q.group.basis[1];
   assert.equal(b.net,-1000);assert.equal(b.goodwill,1800);auditYenGroupBasis(q);
-  for(const action of [()=>syncGroup(q),()=>closeGroup(q,1),()=>standalone(q,1,1),
+  for(const action of [()=>syncGroup(q),()=>standalone(q,1,1),
     ()=>absorbPeriod(q,1),()=>groupAction(q,{type:"groupAction",action:"mode",id:1,direct:true}),
     ()=>finance(q,2,1,"loan",1),()=>directView(q,1),()=>previewReorganization(q,{})])
     unchanged(q,action,/未接続/);
@@ -978,6 +978,7 @@ test("円純粋連結実報告：取得前売上を除外、取得時純資産/�
   assert.equal(r.sales,200);assert.equal(r.operating,200);assert.equal(r.net,140);
   assert.equal(r.goodwill,540);assert.equal(r.minority,496);assert.equal(r.minorityProfit,56);
   assert.equal(r.cash,1739);assert.equal(r.assets,2580);assert.equal(r.liabilities,0);assert.equal(r.equity,2084);
+  // Real parent opening cash 2,000: outside loan -300, acquisition -1,200, acquired cash +1,099; post-acquisition operating cash +140.
   assert.equal(r.operatingCF,140);assert.equal(r.investingCF,-401);assert.equal(r.financingCF,0);
   assert.equal(q.group.rows.length,0);
 });
@@ -986,6 +987,7 @@ test("円純粋連結の内部貸付/出資/配当/掛売買と実在庫未実�
   post(q.economy.firms[1].book,A.Cash,A.Sales,100);closeGroupFixture(q,1);
   const opening=yenGroupReport(q,1),cash=opening.cash;q.week=2;
   const action=(g,action,amount)=>groupAction(g,{type:"groupAction",action,id:1,amount});
+  // The 1 yen internal contribution adds one trading unit: 11 units × 4 yen = 44; home taxable ordinary 40+44, tax floor=16.
   const r=action(action(action(q,"loan",301),"fund",1),"dividend",44),b=r.economy.firms[1].book;
   post(r.book,A.Inventory,A.Cash,60);
   post(r.book,A.Receivable,A.Sales,100);post(r.book,A.Cost,A.Inventory,60);
@@ -1028,4 +1030,51 @@ test("円純粋連結は未閉鎖/欠測、実在庫/内部消去過大、再編
   unchanged(credit,()=>yenGroupReport(credit,1),/内部売上/);
   const reorg=structuredClone(q);reorg.group.noncash={operating:0,investing:0,financing:0};
   unchanged(reorg,()=>yenGroupReport(reorg,1),/再編/);
+});
+
+test("円実連結週確定：取得週の真のPLから連続実週の内部掛売買・在庫未実現利益解消、累計は一度のみリセット",()=>{
+  const g=acquisitionFixture();post(g.economy.firms[1].book,A.Cash,A.Sales,100);
+  const q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  closeGroupFixture(q,1);const old=q.group,first=yenGroupReport(q,1);
+  closeGroup(q,1);assert.notEqual(q.group,old);assert.equal(old.rows.length,0);
+  assert.deepEqual(q.group.rows,[first]);assert.equal(q.group.previousMargin,0);
+  unchanged(q,()=>closeGroup(q,1),/二重決算/);
+  const action=(g,action,amount)=>groupAction(g,{type:"groupAction",action,id:1,amount});
+  q.week=2;
+  const r=action(action(action(q,"loan",301),"fund",1),"dividend",44),b=r.economy.firms[1].book;
+  post(r.book,A.Inventory,A.Cash,60);post(r.book,A.Receivable,A.Sales,100);post(r.book,A.Cost,A.Inventory,60);
+  post(b,A.Inventory,A.Payable,100);
+  r.economy.firms[1].business.inventory={product:{qty:1,book:100,deferred:40}};
+  r.group.sales=100;r.group.credit=100;closeGroupFixture(r,2);
+  const bad=structuredClone(r);bad.group.rows[0].cash++;
+  unchanged(bad,()=>closeGroup(bad,2),/前回現金/);
+  const wrong=structuredClone(r);wrong.group.previousMargin=1;
+  unchanged(wrong,()=>closeGroup(wrong,2),/前週未実現利益/);
+  const pre=r.group,report=yenGroupReport(r,2);closeGroup(r,2);
+  assert.deepEqual(r.group.rows,[first,report]);assert.equal(r.group.previousMargin,40);
+  assert.equal(pre.sales,100);assert.equal(pre.capital,302);assert.equal(pre.income,44);
+  assert.equal(r.group.sales,0);assert.equal(r.group.credit,0);assert.equal(r.group.income,0);assert.equal(r.group.capital,0);
+  assert.equal(r.group.loans.at(-1).amount,301);
+  assert.equal(report.cash,first.cash-76);
+  r.week=3;
+  post(r.book,A.Cash,A.Receivable,100);post(b,A.Payable,A.Cash,100);
+  post(b,A.Cash,A.Sales,150);post(b,A.Cost,A.Inventory,100);
+  r.economy.firms[1].business.inventory={product:{qty:0,book:0,deferred:0}};
+  closeGroupFixture(r,3);closeGroup(r,3);
+  const last=r.group.rows.at(-1);
+  assert.equal(last.sales,150);assert.equal(last.operating,90);assert.equal(last.net,80);
+  assert.equal(last.cash,report.cash+140);assert.equal(last.deferred,0);assert.equal(r.group.previousMargin,0);
+  assert.equal(r.group.rows.length,3);assert.deepEqual(r.group.rows.map(row=>row.week),[1,2,3]);
+  r.week=5;unchanged(r,()=>closeGroup(r,5),/欠測週/);
+});
+test("円連結初観測は実週だけ保存・欠測/旧単位履歴拒否、非グループ状態は架空報告を生成しない",()=>{
+  const empty=fixture(),prior=JSON.stringify(empty);closeGroup(empty,1);assert.equal(JSON.stringify(empty),prior);
+  const g=acquisitionFixture();g.week=5;
+  const q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  closeGroupFixture(q,5);closeGroup(q,5);assert.deepEqual(q.group.rows.map(row=>row.week),[5]);
+  q.week=6;closeGroupFixture(q,6);
+  const old=structuredClone(q);delete old.group.rows[0].moneyUnit;
+  unchanged(old,()=>closeGroup(old,6),/既存実週履歴/);
+  closeGroup(q,6);assert.deepEqual(q.group.rows.map(row=>row.week),[5,6]);
+  q.week=4;unchanged(q,()=>closeGroup(q,4),/逆順/);
 });

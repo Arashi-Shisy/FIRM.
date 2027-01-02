@@ -115,3 +115,40 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
     "円連結の現金・貸借が不一致です");
   return report;
 }
+
+/** Commit only one actual closed group week. No partial reporting or counter
+ * reset on failure, and no synthetic history for an unobserved period. */
+export function closeYenGroup(g:Game,w:number){
+  check(Number.isSafeInteger(w)&&w>=1&&w===g.week,"円連結の実決算週が不正です");
+  const {scope}=auditYenGroupBasis(g),ls=g.group;
+  if(!scope.size){
+    check(!ls||(!ls.rows.length&&!ls.noncash&&!ls.absorbedPL&&
+      [ls.sales,ls.credit,ls.income,ls.previousMargin,ls.capital??0,ls.minorityCash??0,ls.exitCash??0,
+        ls.exitGain??0,ls.mergedGoodwill??0].every(v=>v===0)),
+      "円連結の支配離脱・再編は未接続です");
+    return;
+  }
+  check(ls?.moneyUnit==="JPY"&&Array.isArray(ls.rows),"円連結の実週履歴が不正です");
+  const keys=[
+    "sales","net","operating","minorityProfit","cash","assets","liabilities","equity","minority",
+    "goodwill","operatingCF","investingCF","financingCF","internalSales","deferred","loans","credit","income"
+  ] as const;
+  for(const [i,row] of ls.rows.entries()){
+    check(row.moneyUnit==="JPY"&&Number.isSafeInteger(row.week)&&row.week>=1&&
+      (i===0||row.week===ls.rows[i-1].week+1)&&keys.every(k=>Number.isSafeInteger(row[k]))&&
+      sumMoney([row.liabilities,row.equity,row.minority])===row.assets,
+      "円連結の既存実週履歴が不正です");
+    if(i>0)check(sumMoney([ls.rows[i-1].cash,row.operatingCF,row.investingCF,row.financingCF])===row.cash,
+      "円連結の既存週履歴の現金が不一致です");
+  }
+  const prev=ls.rows.at(-1);
+  check(!prev||w===prev.week+1,"円連結の二重決算・逆順・欠測週です");
+  check(ls.previousMargin===(prev?.deferred??0),"円連結の前週未実現利益が不一致です");
+  const r=yenGroupReport(g,w);
+  if(prev)check(sumMoney([prev.cash,r.operatingCF,r.investingCF,r.financingCF])===r.cash,
+    "円連結の前回現金と実CFが不一致です");
+  // All validation precedes the one assignment. Preserve existing history
+  // without a new retention limit; capacity will be measured before rollup.
+  g.group={...ls,rows:[...ls.rows,r],previousMargin:r.deferred,
+    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0};
+}

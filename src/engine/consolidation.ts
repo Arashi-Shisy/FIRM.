@@ -1,4 +1,5 @@
 import { requirePlayableMoneyWorld } from "./money";
+import {closeYenGroup} from "./yenConsolidation";
 import { A, assets, liabilities, earnings, type Book } from "./accounting";
 import { ownershipGraph, subsidiaries, votingRatio } from "./ownership";
 import { ledger } from "./groupControl";
@@ -173,6 +174,7 @@ export function standalone(
   };
 }
 export function closeGroup(g: Game, w: number) {
+  if(g.moneyUnit==="JPY")return closeYenGroup(g,w);
   requirePlayableMoneyWorld(g);
   const ls = g.group;
   if (
