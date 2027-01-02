@@ -1,3 +1,4 @@
+import { sumMoney, assertMoney } from "./money";
 // Published financial forecasts, in whole 万円 for the whole issuer (not per share).
 // This module does not read Game, non-public books, or the operating RNG.
 export interface FinancialResult {
@@ -10,6 +11,9 @@ export interface FiscalPeriod {
   last: number;
 }
 export interface PublicQuarter extends FiscalPeriod {
+  /** Missing marker denotes legacy whole 万円. */
+  moneyUnit?: "JPY";
+  complete?: true;
   published: number;
   result: FinancialResult;
 }
@@ -82,7 +86,9 @@ export function emptyOutlook(): StockOutlook {
 export function publishedActuals(rows: readonly PublicQuarter[], asOf: number) {
   return rows
     .filter(
-      (r) => r.published <= asOf && r.last <= r.published && r.last >= r.first,
+      (r) => r.published <= asOf && r.last <= r.published && r.last >= r.first &&
+        (r.moneyUnit !== "JPY" || (r.complete === true && r.last-r.first === 12 &&
+          (r.first-1)%13 === 0 && keys.every(k=>Number.isSafeInteger(r.result[k])) && r.result.sales >= 0)),
     )
     .slice()
     .sort((a, b) => a.first - b.first || a.published - b.published);
@@ -93,6 +99,12 @@ export function actualPeriod(
   period: FiscalPeriod,
   asOf: number,
 ): FinancialResult | undefined {
+  // Detect mixed native units before filtering incomplete/invalid yen snapshots.
+  // An invalid yen fact must never make legacy-only coverage appear complete.
+  const raw = rows.filter(r=>r.published<=asOf && r.last<=r.published &&
+    r.first>=period.first && r.last<=period.last);
+  const yen = raw.some(r=>r.moneyUnit === "JPY");
+  if (yen && raw.some(r=>r.moneyUnit !== "JPY")) return;
   const relevant = publishedActuals(rows, asOf).filter(
     (r) => r.first >= period.first && r.last <= period.last,
   );
@@ -100,10 +112,11 @@ export function actualPeriod(
   const result = empty();
   for (const r of relevant) {
     if (r.first !== next) return;
-    for (const k of keys) result[k] += r.result[k];
+    if (!yen) for (const k of keys) result[k] += r.result[k];
     next = r.last + 1;
   }
-  return next === period.last + 1 ? result : undefined;
+  if (next !== period.last + 1) return undefined;
+  return yen ? map(k=>sumMoney(relevant.map(r=>assertMoney(r.result[k])))) : result;
 }
 export function guidanceAt(
   rows: readonly CompanyGuidance[],

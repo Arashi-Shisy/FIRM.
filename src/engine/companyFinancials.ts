@@ -1,3 +1,4 @@
+import { assertMoney, sumMoney, addMoney, subtractMoney } from "./money";
 import { A, assets, equity, closedStatements, type Book } from "./accounting";
 import { equipmentCashQuarter } from "./equipmentCash";
 import {
@@ -8,6 +9,7 @@ import {
 import type { Stock } from "./stocks";
 /** Supplemental public facts only; sales, operating and net remain in Outlook.actuals. */
 export interface PublicFinancial {
+  moneyUnit?: "JPY";
   first: number;
   last: number;
   published: number;
@@ -31,6 +33,8 @@ export function publicFinancialQuarter(
   a: PublicQuarter,
 ): PublicFinancial | undefined {
   if (a.first < 1 || a.last < a.first || a.last > a.published) return;
+  const yen = b.moneyUnit === "JPY";
+  if (yen !== (a.moneyUnit === "JPY") || (yen && (a.complete !== true || a.last-a.first !== 12))) return;
   let s: ReturnType<typeof closedStatements>[number] | undefined;
   try {
     s = closedStatements(b, 13).find(
@@ -41,20 +45,26 @@ export function publicFinancialQuarter(
   }
   if (
     !s ||
+    (yen && !s.complete) ||
     s.sales !== a.result.sales ||
     s.operating !== a.result.operating ||
     s.net !== a.result.net
   )
     return;
   const equipment = equipmentCashQuarter(b, a.first, a.last);
+  if (yen && equipment.acquired !== undefined) {
+    if (assertMoney(equipment.acquired) < 0 || assertMoney(equipment.sold!) < 0)
+      throw Error("円公表設備現金観測が不正です");
+  }
   return {
+    ...(yen ? { moneyUnit: "JPY" as const } : {}),
     first: a.first,
     last: a.last,
     published: a.published,
-    startAssets: assets(s.start),
-    endAssets: assets(s.end),
-    startEquity: equity(s.start) || 0,
-    endEquity: equity(s.end) || 0,
+    startAssets: assets(s.start,a.moneyUnit),
+    endAssets: assets(s.end,a.moneyUnit),
+    startEquity: equity(s.start,a.moneyUnit) || 0,
+    endEquity: equity(s.end,a.moneyUnit) || 0,
     cash: s.end[A.Cash],
     debt: -s.end[A.Loan] || 0,
     depreciation: s.d[A.Depreciation],
@@ -65,7 +75,7 @@ export function publicFinancialQuarter(
       : {}),
     ...(equipment.unknown
       ? { cashFlowUnknown: equipment.unknown }
-      : { freeCashFlow: s.operatingCF - equipment.acquired! }),
+      : { freeCashFlow: yen ? subtractMoney(s.operatingCF, equipment.acquired!) : s.operatingCF - equipment.acquired! }),
   };
 }
 const ratio = (a: number | undefined, b: number | undefined, k = 100) =>
@@ -80,11 +90,16 @@ function currentFinancials(x: Stock, asOf: number) {
     .slice()
     .sort((a, b) => a.last - b.last || a.published - b.published);
 }
+/** Until native share pricing is connected, prevent all mixed-unit comparisons. */
+export function hasYenPublicFinancials(x: Stock, asOf: number) {
+  return x.listed && ([...(x.outlook?.actuals??[]),...(x.publicFinancials??[])].some(
+    r=>r.moneyUnit==="JPY" && r.published<=asOf && r.last<=r.published));
+}
 /** Compare issuers using only public snapshots available at the stated date. */
 export function companyFinancialMetrics(x: Stock, asOf: number) {
-  const actuals = x.listed
-    ? publishedActuals(x.outlook?.actuals ?? [], asOf)
-    : [];
+  const visible = x.listed ? publishedActuals(x.outlook?.actuals ?? [], asOf) : [];
+  const yen = hasYenPublicFinancials(x,asOf);
+  const actuals = yen && visible.some(r=>r.moneyUnit !== "JPY") ? [] : visible;
   const recent = actuals.at(-1),
     last = recent?.last;
   const period = last == null ? undefined : { first: last - 51, last };
@@ -96,7 +111,7 @@ export function companyFinancialMetrics(x: Stock, asOf: number) {
     : undefined;
   const financials = x.listed
     ? currentFinancials(x, asOf).filter((f) =>
-        actuals.some(
+        (f.moneyUnit === "JPY") === yen && actuals.some(
           (a) =>
             a.first === f.first &&
             a.last === f.last &&
@@ -134,7 +149,7 @@ export function companyFinancialMetrics(x: Stock, asOf: number) {
       | "freeCashFlow",
   ) =>
     supplementary?.every((r) => r[key] != null)
-      ? supplementary.reduce((s, r) => s + r[key]!, 0)
+      ? yen ? sumMoney(supplementary.map(r=>r[key]!)) : supplementary.reduce((s, r) => s + r[key]!, 0)
       : undefined;
   const depreciation = sum("depreciation"),
     dividend = sum("dividend"),
@@ -144,10 +159,10 @@ export function companyFinancialMetrics(x: Stock, asOf: number) {
     fcf = sum("freeCashFlow");
   const ebitda =
     annual && depreciation != null
-      ? annual.operating + depreciation
+      ? yen ? addMoney(annual.operating, depreciation) : annual.operating + depreciation
       : undefined;
   const marketCap =
-    x.listed && x.issued > x.treasury
+    !yen && x.listed && x.issued > x.treasury
       ? (x.issued - x.treasury) * x.price
       : undefined;
   const ev =
@@ -155,6 +170,7 @@ export function companyFinancialMetrics(x: Stock, asOf: number) {
       ? marketCap + latest.debt - latest.cash
       : undefined;
   return {
+    ...(yen ? { moneyUnit:"JPY" as const } : {}),
     period: annual ? period : undefined,
     priorPeriod: prior ? priorPeriod : undefined,
     annual,
@@ -165,11 +181,11 @@ export function companyFinancialMetrics(x: Stock, asOf: number) {
     margin: ratio(annual?.operating, annual?.sales),
     roe: ratio(
       annual?.net,
-      first && end ? (first.startEquity + end.endEquity) / 2 : undefined,
+      first && end ? (yen ? first.startEquity/2+end.endEquity/2 : (first.startEquity + end.endEquity) / 2) : undefined,
     ),
     roa: ratio(
       annual?.net,
-      first && end ? (first.startAssets + end.endAssets) / 2 : undefined,
+      first && end ? (yen ? first.startAssets/2+end.endAssets/2 : (first.startAssets + end.endAssets) / 2) : undefined,
     ),
     equityRatio: ratio(latest?.endEquity, latest?.endAssets),
     salesGrowth: yoy(annual?.sales, prior?.sales),

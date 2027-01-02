@@ -1,4 +1,5 @@
-import { addMoney, assertMoney } from "./money";
+import { addMoney, assertMoney, sumMoney } from "./money";
+import { closedStatements } from "./accounting";
 import type { YenObservationPatch } from "./yenTradeObservations";
 import type { YenSaleObservation } from "./yenTransactions";
 import type { Book } from "./accounting";
@@ -40,6 +41,7 @@ export interface SegmentBook {
   sealed?: SegmentPeriod;
 }
 export interface PublicSegments {
+  moneyUnit?: "JPY";
   first: number;
   last: number;
   published: number;
@@ -56,8 +58,15 @@ const fields = [
 ] as const;
 export const segmentSales = (line: SegmentLine) =>
   fields.reduce((s, k) => s + (line[k] ?? 0), 0);
-const sumSales = (p: SegmentPeriod) =>
-  Object.values(p.lines).reduce((s, l) => s + segmentSales(l), 0);
+const segmentAmount = (line: SegmentLine, yen: boolean) =>
+  yen ? sumMoney(fields.map(k=>{
+    const n = assertMoney(line[k] ?? 0);
+    if(n < 0) throw Error("売上観測が不正です");
+    return n;
+  })) : segmentSales(line);
+const sumSales = (p: SegmentPeriod, yen = false) =>
+  yen ? sumMoney(Object.values(p.lines).map(l=>segmentAmount(l,true))) :
+    Object.values(p.lines).reduce((s, l) => s + segmentSales(l), 0);
 const quarter = (week: number) => Math.floor((week - 1) / 13) * 13 + 1;
 function observe(b: Book | undefined, week: number) {
   if (!b || week < 1 || !Number.isInteger(week)) return undefined;
@@ -268,6 +277,9 @@ export function publicSegmentQuarter(
   published: number,
 ): PublicSegments | undefined {
   const p = b.segments?.sealed;
+  const yen = b.moneyUnit === "JPY";
+  if (yen && !closedStatements(b,13).some(r=>r.complete && r.first===first && r.last===last && r.sales===sales))
+    return;
   if (
     !p ||
     p.invalid ||
@@ -278,55 +290,57 @@ export function publicSegmentQuarter(
     last - first !== 12 ||
     p.sales !== sales ||
     sales <= 0 ||
-    sumSales(p) !== sales ||
+    sumSales(p,yen) !== sales ||
     published < last
   )
     return;
   return {
+    ...(yen ? {moneyUnit:"JPY" as const} : {}),
     first,
     last,
     published,
     sales,
     lines: Object.values(p.lines)
       .filter(
-        (l) => segmentSales(l) > 0 || (l.material && l.produced && l.consumed),
+        (l) => segmentAmount(l,yen) > 0 || (l.material && l.produced && l.consumed),
       )
       .map((l) => ({ ...l })),
   };
 }
-function dominant(rows: Record<string, number>, total: number) {
+function dominant(rows: Record<string, number>, total: number, yen = false) {
   if (total <= 0) return "不明";
   const sorted = Object.entries(rows).sort((a, b) => b[1] - a[1]);
   const known = sorted.find(([key]) => key !== "不明");
-  return known && known[1] * 5 >= total * 3
+  return known && (yen ? BigInt(assertMoney(known[1])) * 5n >= BigInt(assertMoney(total)) * 3n : known[1] * 5 >= total * 3)
     ? known[0]
     : (rows["不明"] ?? 0) > 0
       ? "不明"
       : "複合";
 }
 export function classifySegments(p?: PublicSegments) {
+  const yen = p?.moneyUnit === "JPY";
   if (
     !p ||
     p.sales <= 0 ||
-    p.lines.reduce((s, l) => s + segmentSales(l), 0) !== p.sales
+    (yen ? sumMoney(p.lines.map(l=>segmentAmount(l,true))) : p.lines.reduce((s, l) => s + segmentSales(l), 0)) !== p.sales
   )
     return { industry: "不明", business: "不明", upstream: [] as string[] };
   const industries: Record<string, number> = {},
     business: Record<string, number> = {};
   const add = (r: Record<string, number>, key: string, n: number) => {
-    r[key] = (r[key] ?? 0) + n;
+    r[key] = yen ? addMoney(r[key] ?? 0,n) : (r[key] ?? 0) + n;
   };
   for (const l of p.lines) {
-    add(industries, l.field || "不明", segmentSales(l));
+    add(industries, l.field || "不明", segmentAmount(l,yen));
     add(business, "メーカー", l.wholesaleOwn ?? 0);
     add(business, "卸売", l.wholesalePurchased ?? 0);
     add(business, "小売", l.retailPurchased ?? 0);
     add(business, "垂直統合", l.retailOwn ?? 0);
-    add(business, "不明", (l.wholesaleUnknown ?? 0) + (l.retailUnknown ?? 0));
+    add(business, "不明", yen ? sumMoney([l.wholesaleUnknown ?? 0,l.retailUnknown ?? 0]) : (l.wholesaleUnknown ?? 0) + (l.retailUnknown ?? 0));
   }
   return {
-    industry: dominant(industries, p.sales),
-    business: dominant(business, p.sales),
+    industry: dominant(industries, p.sales,yen),
+    business: dominant(business, p.sales,yen),
     upstream: p.lines
       .filter((l) => l.produced && l.consumed)
       .map((l) => l.category),
@@ -338,7 +352,7 @@ export function companySegmentLabel(g: Game, id: number) {
   if (x?.listed)
     return {
       ...classifySegments(
-        x.publicSegments?.filter((p) => p.published <= g.week).at(-1),
+        x.publicSegments?.filter((p) => p.published <= g.week && (p.moneyUnit === "JPY") === (g.moneyUnit === "JPY")).at(-1),
       ),
       source: "公表決算" as const,
     };
