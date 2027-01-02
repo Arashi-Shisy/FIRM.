@@ -1,3 +1,6 @@
+import { requirePlayableMoneyWorld, resolveMoneyUnit } from "./money";
+import { transactJPY } from "./yenTransactions";
+import type { YenMarketTotals } from "./yenTradeExecution";
 import {
   manufacturerOf,
   recordSegmentSale,
@@ -527,7 +530,7 @@ export function negotiate(
 }
 
 interface Listing extends Product {
-  settle: (qty: number) => void;
+  settle: (qty: number, market?: YenMarketTotals) => void;
 }
 export function allocate(
   products: Product[],
@@ -743,12 +746,34 @@ export function materialFlows(
     flows,
   };
 }
+// A single real store settlement can be tested independently of the still
+// unsupported whole JPY consumer-market calculation.
+export function settleYenRetail(
+  c: Company, u: import("./types").Unit, item: number, sold: number, price: number,
+  parts: readonly StockSlice[], revenues: Map<import("./types").Unit, number>,
+  market: YenMarketTotals, facilityIndices?: number[],
+) {
+  if (!Number.isSafeInteger(sold) || sold < 0) throw Error("店頭売上数量が不正です");
+  if (!sold) return;
+  const x = c.state.items[item];
+  if (!x) throw Error("店頭売上品目が不正です");
+  transactJPY({
+    seller: { state: c.state, item: x, sku: item, companyId: c.id },
+    quantity: sold, unitPrice: price, exactSlices: parts,
+    filter: { selection: { kind: "category" }, ownRef: x.own ? { company: c.id, sku: item } : undefined },
+    execution: {
+      channel: "retail", seller: c, unit: u, revenues, market,
+      usage: (sold * retailUnitTicks(x)) / retailTicksPerPoint, facilityIndices,
+    },
+  });
+}
 export function clearMarkets(
   g: Game,
   week: number,
   all: Company[],
   snapshots?: ReturnType<typeof materialFlows>,
 ) {
+  requirePlayableMoneyWorld(g); // Price formation and full JPY market execution are not connected yet.
   const e = g.economy;
   const listings = g.items.map(() => [] as Listing[]);
   const launchCount = new Map<string, number>();
@@ -890,7 +915,12 @@ export function clearMarkets(
             supply: count,
             sold: 0,
             bySegment: [0, 0, 0, 0],
-            settle: (sold) => {
+            settle: (sold, market) => {
+              if (resolveMoneyUnit(a.moneyUnit) === "JPY") {
+                if (!market) throw Error("店頭市場の円会計集計が未準備です");
+                settleYenRetail(c, u, item, sold, price, sliceRange(part.parts, sold), revenues, market, facilityAccess(plan.facilities, u));
+                return;
+              }
               const before = carrying(x);
               // Sales are assigned to the actual lots offered from this particular
               // store; use FIFO within the selected design, never another version.
@@ -1043,9 +1073,15 @@ export function clearMarkets(
     let sold = 0,
       amount = 0;
     for (const { settle, ...x } of products) {
-      settle(x.sold);
-      sold += x.sold;
-      amount += x.price * x.sold;
+      if (resolveMoneyUnit(g.moneyUnit) === "JPY") {
+        const totals = { sold, amount };
+        settle(x.sold, totals);
+        sold = totals.sold; amount = totals.amount;
+      } else {
+        settle(x.sold);
+        sold += x.sold;
+        amount += x.price * x.sold;
+      }
       m.products.push(x);
     }
     m.deferred = Math.min(demand, supply) - sold;

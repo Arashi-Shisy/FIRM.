@@ -1,3 +1,4 @@
+import { prepareYenExecution, type YenTradeExecution } from "./yenTradeExecution";
 import { prepareYenTradeObservations, type YenTradeObservationContext } from "./yenTradeObservations";
 import { A, carrying, playerPost, receiveExactTotal, sell } from "./accounting";
 import { sliceQuality, sliceRange, stockSlices, type StockSlice } from "./inventoryLots";
@@ -49,6 +50,8 @@ interface YenTradeOptions {
   previousObservation?: YenObservationTotals;
   /** Explicit fixture only; production market observers are not connected. */
   observations?: YenTradeObservationContext;
+  /** Actual transfer or store settlement; derives mandatory observation owners. */
+  execution?: YenTradeExecution;
   /** Optional caller-owned aggregate; return a new value only on success. */
   previous?: YenTradeTotals;
 }
@@ -198,7 +201,7 @@ function observation(
  */
 export function transactJPY({
   seller, buyer, quantity, unitPrice, credit = false, filter, previous,
-  exactSlices, previousObservation, observations,
+  exactSlices, previousObservation, observations, execution,
 }: YenTradeOptions) {
   if (nonnegative(quantity) < 1 || nonnegative(unitPrice) < 1)
     throw Error("取引単価または数量が不正です");
@@ -228,6 +231,9 @@ export function transactJPY({
     amount: addMoney(nonnegative(previous?.amount ?? 0), amount),
   };
   const from = stage(seller);
+  // Market reservations already point at the seller's live lots. Preserve
+  // their identity on successful actual sales, including partial withdrawals.
+  const sellerLots = execution ? translateOriginal(seller.item, from.item) : undefined;
   const to = buyer ? stage(buyer) : undefined;
   if (to) {
     const b = to.state.book!;
@@ -269,9 +275,35 @@ export function transactJPY({
   }
   // All observer plans are prepared against live original owners before any
   // ledger/physical draft is applied. No external callback participates.
-  const plan = observations ? prepareYenTradeObservations(seller, buyer, event, observations) : undefined;
+  const context = execution
+    ? execution.channel === "wholesale"
+      ? { sellerUnit: execution.sellerUnit, buyerUnit: execution.buyerUnit }
+      : { sellerUnit: execution.unit }
+    : observations;
+  const plan = context ? prepareYenTradeObservations(seller, buyer, event, context) : undefined;
+  const extra = execution ? prepareYenExecution(execution, seller, buyer, event, credit, to?.item) : undefined;
+  // All execution and observation arithmetic has passed. Market/organization/
+  // ledger records are committed only within this synchronous boundary.
   plan?.commit();
+  if (sellerLots) {
+    const reverse = new Map([...sellerLots].map(([original, draft]) => [draft, original]));
+    for (const [original, draft] of sellerLots) original.qty = draft.qty;
+    if (from.item.batches) from.item.batches = from.item.batches.map((lot) => (reverse.get(lot) ?? lot) as typeof lot);
+    if (from.item.origins) from.item.origins = from.item.origins.map((lot) => (reverse.get(lot) ?? lot) as typeof lot);
+  }
   commit(seller, from);
-  if (buyer && to) commit(buyer, to);
+  if (buyer && to) {
+    if (execution) {
+      // NPC catalogue slots can share their initial Item object with every
+      // other firm. Private receipt replacement must occur only on success.
+      const b = buyer.state.book!, next = to.state.book!;
+      for (let i = 0; i < A.Count; i++) { b.balance[i] = next.balance[i]; b.delta[i] = next.delta[i]; }
+      buyer.state.cash = to.state.cash;
+      buyer.state.debt = to.state.debt;
+      buyer.state.items[buyer.sku] = to.item;
+      buyer.item = to.item;
+    } else commit(buyer, to);
+  }
+  extra?.();
   return { quantity, unitPrice, amount, cost, quality, origins, totals, event, observed };
 }

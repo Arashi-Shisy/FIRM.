@@ -1,3 +1,6 @@
+import { resolveMoneyUnit, transactionAmount, addMoney } from "./money";
+import { transactJPY } from "./yenTransactions";
+import { assertYenCompany } from "./yenTradeExecution";
 import { manufacturerOf, recordSegmentSale } from "./companySegments";
 import { recordProductionMetric } from "./careerMetrics";
 import {
@@ -602,6 +605,38 @@ export function companiesForWeek(
   }
   return companies;
 }
+// Actual wholesale entry for a future fully connected JPY world. The
+// standard week/market entry guards still prohibit that world from running.
+function transferYen(
+  seller: Company, buyer: Company, sku: number, n: number, price: number,
+  credit: boolean, sellerUnit?: Unit, buyerUnit?: Unit, selection?: ProductSelection,
+) {
+  assertYenCompany(seller); assertYenCompany(buyer);
+  const from = seller.state, to = buyer.state, x = from.items[sku];
+  if (from === to || seller.id === buyer.id || !x || !saleable(x) ||
+      !Number.isSafeInteger(n) || n < 1 || !Number.isSafeInteger(price) || price < 1 ||
+      from.book?.failed != null || to.book?.failed != null || (x.qty ?? 0) < n)
+    return false;
+  const amount = transactionAmount(price, n);
+  const available = credit
+    ? addMoney(addMoney(to.cash, to.book!.balance[A.Payable]), to.book!.balance[A.Receivable])
+    : to.cash;
+  if (available < amount) return false;
+  const id = x.own ? from.items.findIndex((p) => !p.own && p.name === x.category) : sku;
+  const target = to.items[id];
+  if (!target || target.own) return false;
+  const ownRef = x.own ? { company: seller.id, sku } : undefined;
+  const filter = { selection: selection ?? { kind: "category" as const }, ownRef };
+  const parts = sliceRange(selectedStock(x, filter.selection, ownRef), n);
+  if (parts.reduce((sum, part) => addMoney(sum, part.qty), 0) !== n) return false;
+  transactJPY({
+    seller: { state: from, item: x, sku, companyId: seller.id },
+    buyer: { state: to, item: target, sku: id, companyId: buyer.id },
+    quantity: n, unitPrice: price, credit, filter,
+    execution: { channel: "wholesale", seller, buyer, sellerUnit, buyerUnit, selection },
+  });
+  return true;
+}
 export function transfer(
   seller: Company,
   buyer: Company,
@@ -613,6 +648,14 @@ export function transfer(
   buyerUnit?: Unit,
   selection?: ProductSelection,
 ) {
+  const sellerMode = resolveMoneyUnit(seller.state.moneyUnit),
+    buyerMode = resolveMoneyUnit(buyer.state.moneyUnit);
+  if (sellerMode !== buyerMode ||
+      resolveMoneyUnit(seller.state.book?.moneyUnit) !== sellerMode ||
+      resolveMoneyUnit(buyer.state.book?.moneyUnit) !== buyerMode)
+    throw Error("取引法人の金額単位が不一致です");
+  if (sellerMode === "JPY")
+    return transferYen(seller, buyer, sku, n, price, credit, sellerUnit, buyerUnit, selection);
   const from = seller.state,
     to = buyer.state,
     x = from.items[sku],
