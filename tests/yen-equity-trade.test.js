@@ -1299,7 +1299,7 @@ test("円実親法人からの資本・CEO移籍：homeは未出資、実親のB
   }
   const before=JSON.stringify(g),capital=100,d={source:parent,selected:[parent+":person:0"],capital,mode:"autonomous"};
   unchanged(g,()=>establish(g,{...d,ceo:undefined,externalCEO:0,selected:[]}),/実所属/);
-  unchanged(g,()=>establish(g,{...d,selected:[parent+":person:0",parent+":unit:0"]}),/内部CEO/);
+  unchanged(g,()=>establish(g,{...d,selected:[parent+":person:0",parent+":unit:0"]}),/稼働タスク/);
   unchanged(g,()=>establish(g,d,{inventory:{0:1}}),/内部CEO/);
   unchanged(g,()=>establish(g,{...d,capital:2000}),/実現預金/);
   const corrupt=structuredClone(g);corrupt.units=[{name:"別会社",role:1,ids:[0]}];
@@ -1360,5 +1360,65 @@ test("円外部CEOは所属あり・求職条件外・旧/不明給与・重複�
   const duplicate=structuredClone(g);duplicate.units[0].ids.push(1);
   unchanged(duplicate,()=>externalFormation(duplicate),/重複所属/);
   unchanged(g,()=>establish(g,{ceo:0,externalCEO:1,selected:[]}),/内部CEO/);
-  unchanged(g,()=>establish(g,{ceo:undefined,externalCEO:1,selected:[g.companies.length+":person:0"]}),/内部CEO/);
+  unchanged(g,()=>establish(g,{ceo:undefined,externalCEO:1,selected:[g.companies.length+":person:99"]}),/実選択対象/);
+});
+
+function organizationFixture(){
+  const g=formationFixture(),home=g.companies.length;
+  for(let i=1;i<=7;i++){
+    g.people.push({name:"社員"+i,gender:"male",salary:301+i,skills:[50,70],hired:true,
+      unit:i===3||i===4?"休止生産":i===5?"残留開発":null});
+    g.economy.profiles.push({age:30+i,employer:null,executive:undefined,retired:false,job:1,preference:1,
+      experience:10+i,career:["入社"],assignments:[{from:1,to:1,company:home,place:"配属",job:"実務",active:1}]});
+  }
+  const fieldStaff={count:3,target:3,weeklyWage:301,experience:10,itemExperience:{p:10},mastery:{p:50}};
+  g.economyScale="expanded-v1";g.fieldStaffPool={1:{population:5,available:{count:2,experience:10,itemExperience:{p:10},mastery:{p:50}}},
+    3:{population:0,available:{count:0,experience:0,itemExperience:{},mastery:{}}}};
+  g.units.push({name:"休止生産",role:1,ids:[3,4],fieldStaff},{name:"残留開発",role:0,ids:[5]},{name:"空ユニット",role:0,ids:[]});
+  g.economy.groups=[{name:"事業部",division:true,children:[1,2],manager:1},
+    {name:"移管部署",division:false,children:[1,2],manager:2},
+    {name:"残留部署",division:false,children:[3],manager:7}];
+  return g;
+}
+const orgSelection=g=>["person:0","division:0","department:1","unit:1","person:1","person:3","person:5","person:6"].map(s=>g.companies.length+":"+s);
+test("円現金設立の部門/ユニット/実人員とwhole field cohort移管：選択の境界を保ち実予定給与・所属と履歴を維持",()=>{
+  const g=organizationFixture(),home=g.companies.length,before=JSON.stringify(g),cash=totalCash(g);
+  const q=establish(g,{selected:orgSelection(g)}),f=q.economy.firms[home],b=f.business;
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(q),cash);
+  assert.deepEqual(q.units.map(u=>u.name),["営業","残留開発","空ユニット"]);
+  assert.deepEqual(q.units[1].ids,[]);assert.deepEqual(q.economy.groups,[{name:"残留部署",division:false,children:[2],manager:7}]);
+  assert.deepEqual(b.units.map(u=>u.name),["休止生産"]);assert.deepEqual(b.units[0].ids,[3]);
+  assert.deepEqual(b.groups,[{name:"事業部",division:true,children:[1],manager:1},
+    {name:"移管部署",division:false,children:[0],manager:null}]);
+  assert.deepEqual(b.units[0].fieldStaff,g.units[1].fieldStaff);assert.deepEqual(q.fieldStaffPool,g.fieldStaffPool);
+  for(const id of [1,3,5,6]){
+    assert.equal(q.people[id].hired,false);assert.equal(q.people[id].unit,null);
+    assert.equal(q.economy.profiles[id].employer,home);assert.equal(q.economy.profiles[id].executive,undefined);
+    assert.equal(q.people[id].salary,g.people[id].salary);assert.equal(q.economy.profiles[id].experience,g.economy.profiles[id].experience);
+    assert.equal(q.economy.profiles[id].assignments[0].company,home+1);
+  }
+  for(const id of [2,4,7]){assert.equal(q.people[id].hired,true);assert.equal(q.people[id].unit,null);assert.equal(q.economy.profiles[id].employer,null);}
+  assert.equal(f.ceo.person,0);auditYenGroupBasis(q);
+  closeGroupFixture(q,2);closeGroup(q,2);assert.equal(q.group.rows.at(-1).cash,g.cash);assert.equal(q.group.rows.at(-1).investingCF,0);
+});
+test("円組織移管のactive/task・実階層/人員/field population・資産/提案未接続は原子拒否",()=>{
+  const g=organizationFixture(),selected=orgSelection(g);
+  const bad=structuredClone(g);bad.units[1].task={role:1,item:0,label:"稼働"};
+  unchanged(bad,()=>establish(bad,{selected}),/稼働タスク/);
+  const prop=structuredClone(g);prop.economy.groups[1].proposal={id:1};
+  unchanged(prop,()=>establish(prop,{selected}),/計画・委任/);
+  const hierarchy=structuredClone(g);hierarchy.economy.groups[2].children=[1,3];
+  unchanged(hierarchy,()=>establish(hierarchy,{selected}),/実階層/);
+  const duplicate=structuredClone(g);duplicate.units[2].ids.push(3);
+  unchanged(duplicate,()=>establish(duplicate,{selected}),/実人員所属/);
+  const pool=structuredClone(g);pool.fieldStaffPool[1].population=6;
+  unchanged(pool,()=>establish(pool,{selected}),/労働人口/);
+  unchanged(g,()=>establish(g,{selected:[...selected,selected[1]]}),/選択/);
+  unchanged(g,()=>establish(g,{selected},{inventory:{0:1}}),/接続/);
+});
+test("円外部CEOで実社員1人のみ移管、選ばなかった元の稼働ユニットは残留",()=>{
+  const g=seekingFormation(),home=g.companies.length,q=establish(g,{ceo:undefined,externalCEO:1,selected:[home+":person:0"]});
+  assert.equal(q.economy.firms[home].ceo.person,1);assert.equal(q.economy.profiles[0].employer,home);
+  assert.equal(q.economy.profiles[0].executive,undefined);assert.equal(q.people[0].hired,false);
+  assert.deepEqual(q.units[0].ids,[]);assert.equal(q.units[0].name,"営業");assert.equal(q.economy.firms[home].business.units.length,0);
 });
