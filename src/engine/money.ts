@@ -237,3 +237,11 @@ export function formatMoneyAmount(
   }
   return (value < 0 ? "-" : "") + formatted + " " + requested;
 }
+
+// Until every native-yen subsystem is connected, reject before any world mutation.
+export function requirePlayableMoneyWorld(world: { moneyUnit?: unknown; book?: { moneyUnit?: unknown } }) {
+  const unit = resolveMoneyUnit(world.moneyUnit);
+  if (world.book && resolveMoneyUnit(world.book.moneyUnit) !== unit)
+    throw Error("世界と帳簿の金額単位が不一致です");
+  if (unit === "JPY") throw Error("円会計のゲーム実行はまだ未接続です");
+}

@@ -1,3 +1,4 @@
+import { requirePlayableMoneyWorld } from "./money";
 import { auditFieldStaffWorld } from "./fieldStaff";
 import { auditFacilityCohortWorld } from "./facilityCohorts";
 import { recordRecruitmentMilestone } from "./careerMilestones";
@@ -327,6 +328,7 @@ function financial(c: Command): c is StockCommand {
   ].includes(c.type);
 }
 export function apply(state: Game, c: Command): Game {
+  requirePlayableMoneyWorld(state);
   if (c.type === "guidance") {
     const view = directView(state);
     return guidanceOrder(state, view.controlledId ?? state.companies.length, c);
