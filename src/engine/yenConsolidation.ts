@@ -40,7 +40,7 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
   check(Number.isSafeInteger(w)&&w>=1&&w===g.week,"円連結の実決算週が不正です");
   const {a,graph,scope}=auditYenGroupBasis(g),home=g.companies.length,ls=g.group;
   check(ls?.moneyUnit==="JPY"&&(scope.size>0||ls.rows.length>0),"円連結の実グループがありません");
-  check(!ls.absorbedPL&&!ls.noncash&&!(ls.mergedGoodwill??0)&&(!(ls.exitCash??0)||ls.exits?.length===1),
+  check(!ls.absorbedPL&&!ls.noncash&&(!(ls.exitCash??0)||ls.exits?.length===1),
     "円連結の支配離脱・再編の非現金調整は未接続です");
   const ids=[home,...subsidiaries(graph,home)],members=new Set(ids);
   const stakes=new Map<number,Ratio>([[home,{numerator:1n,denominator:1n}]]);
@@ -51,9 +51,11 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
     internalInvestment:[] as number[],deferred:[] as number[],receivable:[] as number[],payable:[] as number[],
     acquiredCash:[] as number[],openingCash:[] as number[],income:[] as number[]
   };
+  if(ls.absorption)sums.openingCash.push(ls.absorption.balance[A.Cash]);
+  sums.goodwill.push(ls.mergedGoodwill??0);
   for(const id of ids){
     const b=a.books[id],r=actualWeek(b,w),basis=id===home?undefined:ls.basis[id],
-      first=basis?.week===w,opening=first?basis!.opening:undefined,
+      first=basis?.week===w,opening=first?basis!.opening:id===home?ls.absorption?.movement:undefined,
       d=r.d.slice(0,A.Count).map((v,i)=>subtractMoney(v,opening?.[i]??0));
     check(sumMoney(d)===0,"円連結の取得後実仕訳が不一致です");
     const p=earnings(d,"JPY"),cf=flow(d),assetsNow=assets(r.end,"JPY"),liabilitiesNow=liabilities(r.end,"JPY");
@@ -101,6 +103,7 @@ export function yenGroupReport(g:Game,w:number):GroupReport{
     liabilitiesTotal=sumMoney([...sums.liabilities,-loans,-credit]),cash=sumMoney(sums.cash);
   const formationInventory=sumMoney((ls.formationNoncash??[]).map(r=>r.inventory));
   const report:GroupReport={
+    ...(ls.absorption?{absorption:structuredClone(ls.absorption)}:{}),
     moneyUnit:"JPY",...(ls.exits?.length?{exits:structuredClone(ls.exits)}:{}),
     ...(ls.formationNoncash?.length?{formationNoncash:structuredClone(ls.formationNoncash)}:{}),week:w,sales:subtractMoney(sales,internalSales),
     net:sumMoney([...sums.net,-income,-margin,exitGain]),
@@ -152,5 +155,5 @@ export function closeYenGroup(g:Game,w:number){
   // All validation precedes the one assignment. Preserve existing history
   // without a new retention limit; capacity will be measured before rollup.
   g.group={...ls,rows:[...ls.rows,r],previousMargin:r.deferred,
-    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0,exits:undefined,formationNoncash:undefined};
+    sales:0,credit:0,income:0,capital:0,minorityCash:0,exitCash:0,exitGain:0,exits:undefined,formationNoncash:undefined,absorption:undefined};
 }

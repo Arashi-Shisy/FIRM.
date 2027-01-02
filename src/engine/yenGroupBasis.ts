@@ -1,4 +1,4 @@
-import type {Game} from "./types";
+﻿import type {Game} from "./types";
 import type {GroupState} from "./groupControl";
 import type {Stock} from "./stocks";
 import {A,assets,liabilities,closedStatements} from "./accounting";
@@ -9,6 +9,17 @@ import {auditYenEquity,type EquityLeg} from "./yenEquityTrade";
 
 type Basis=GroupState["basis"][number];
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw Error(message)}
+// Only the opening balance of a settled leaf is transferred. This vector
+// is also the exact non-operating change removed from consolidated flows.
+export function absorptionMovement(balance:number[],cost:number,loan:number){
+  const movement=Array<number>(A.Count).fill(0);
+  for(const i of [A.Cash,A.Inventory,A.Plant,A.Unpaid,A.Loan])movement[i]=balance[i];
+  movement[A.Loan]=addMoney(movement[A.Loan],loan);
+  movement[A.Securities]=-addMoney(cost,loan);
+  movement[A.Retained]=-sumMoney(movement);
+  return movement;
+}
+
 function positiveUnits(q:number,n:number){
   return Number.isSafeInteger(q)&&Number.isSafeInteger(n)&&q>0&&n>0&&q<=n;
 }
@@ -77,7 +88,8 @@ export function auditYenGroupBasis(g:Game){
     formations.add(record.to);
   }
   for(const [key,b] of entries)if(b.formationNoncash){
-    const id=+key,closed=group!.rows.find(r=>r.week===b.week)?.formationNoncash?.find(r=>r.to===id),
+    const id=+key,weekRow=group!.rows[b.week-(group!.rows[0]?.week??0)],
+      closed=weekRow?.week===b.week?weekRow.formationNoncash?.find(r=>r.to===id):undefined,
       pending=formations.has(id);
     check((pending||closed)&&!(pending&&closed)&&
       (!closed||(closed.from===b.parent&&closed.inventory===b.formationNoncash.inventory&&closed.plant===b.formationNoncash.plant)),
@@ -98,6 +110,31 @@ export function auditYenGroupBasis(g:Game){
       group.exitCash===r.cash&&group.exitGain===r.adjustment,
       "円支配離脱の実記録と持分・簿価・現金が不一致です");
   }else check(!(group?.exitCash??0),"円支配離脱の実記録が不明です");
+  if(group){
+    const goodwill:number[]=[];
+    const first=group.rows[0]?.week??0;
+    if(group.absorption)check(group.absorption.week===g.week&&g.economy.firms[group.absorption.id]?.business?.absorbed?.week===g.week,
+      "円再編の吸収週が不正です");
+    for(const [id,f] of g.economy.firms.entries()){
+      const absorbed=f.business?.absorbed;
+      if(!absorbed||absorbed.by!==home)continue;
+      const row=group.rows[absorbed.week-first],pending=group.absorption?.id===id;
+      const r=pending?group.absorption:row?.absorption;
+      check(r&&r.id===id&&(pending?!row:row.week===r.week),"円再編の吸収記録が欠落または重複しています");
+      const b=r.basis,x=a.stocks[id];
+      check(r.week<=g.week&&b.week<r.week&&
+        b.moneyUnit==="JPY"&&b.parent===home&&b.ratio===1&&majority(b.acquiredUnits!,b.acquiredOutstanding!)&&
+        b.goodwill===subtractMoney(b.acquiredCost!,mulDivMoney(b.net,b.acquiredUnits!,b.acquiredOutstanding!,"round"))&&
+        f?.business?.absorbed?.by===home&&f.business.absorbed.week===r.week&&f.book.closed&&
+        f.book.balance.every(v=>!v)&&x.issued===x.treasury&&!x.listed&&
+        r.balance.length===A.Count&&sumMoney(r.balance)===0&&r.balance[A.Cash]>=0&&
+        Number.isSafeInteger(r.loan)&&r.loan>=0&&r.loan<=-r.balance[A.Loan]&&
+        r.movement.length===A.Count&&absorptionMovement(r.balance,b.cost,r.loan).every((v,i)=>v===r.movement[i]),
+        "円再編の吸収履歴・取得原価・実仕訳が不一致です");
+      goodwill.push(b.goodwill);
+    }
+    check((group.mergedGoodwill??0)===sumMoney(goodwill),"円再編ののれんが不一致です");
+  }
   return {a,graph,scope};
 }
 interface OwnershipPlan {target:number;acquired:boolean;parent?:number;scope:number[];retained?:"buy"|"sell";quantity?:number;exited?:boolean}

@@ -8,6 +8,7 @@ import {stockSlices,sliceRange,sliceQuality} from "./inventoryLots";
 import {auditYenGroupBasis,captureYenGroupBasis} from "./yenGroupBasis";
 import {organizationDraft,establishYenOrganizationSubsidiary} from "./yenOrganizationTransfer";
 import type {Allocation} from "./restructure";
+import {succeedContracts} from "./yenContractSuccession";
 import {planYenFormation} from "./yenFormationPlan";
 import {verifyFormationRights,moveFormationRights,type VerifiedFormationRight} from "./yenFormationRights";
 import {verifyFormationEquipment,moveFormationEquipment,type VerifiedFormationEquipment} from "./yenFormationEquipment";
@@ -75,8 +76,9 @@ function contribute(source:Game,d:ReorganizationDraft,eligible:ReadonlySet<numbe
     x=g.economy.exchange![id],group=g.group!;
   check(!Object.keys(dst).length&&tb.balance[A.Inventory]===0&&tb.delta.every(v=>v===0),
     "円現物出資の新設法人の実初期状態が不正です");
+  const inherited=plan?succeedContracts(g,plan.contracts):new Set<number>();
   if(plan&&!requests.length&&!rights.length&&!equipment?.requests.length){
-    plan.finish(g,owner,id);
+    plan.finish(g,owner,id,inherited);
     auditYenGroupBasis(g);
     return g;
   }
@@ -99,14 +101,14 @@ function contribute(source:Game,d:ReorganizationDraft,eligible:ReadonlySet<numbe
     post(sb,A.Securities,A.Inventory,cost);post(tb,A.Inventory,A.Capital,cost);
     rows.push({sku:r.sku,quantity:n,cost,deferred});
   }
-  if(rights.length)for(const r of moveFormationRights(g,owner,id,rights,baseCount,plan?.contracts)){
+  if(rights.length)for(const r of moveFormationRights(g,owner,id,rights,baseCount,plan?inherited:undefined)){
     const p=r.p,cost=carrying(p,"JPY"),quantity=assertMoney(p.qty??0),deferred=assertMoney(p.deferred??0);
     check(quantity>=0&&cost>=0&&(quantity!==0||cost===0)&&deferred<=cost,"円製品権利の実在庫簿価が不正です");
     post(sb,A.Securities,A.Inventory,cost);post(tb,A.Inventory,A.Capital,cost);
     rows.push({sku:r.sku,destinationSku:r.destinationSku,right:true,quantity,cost,deferred});
   }
   const plant=equipment?.requests.length?moveFormationEquipment(g,owner,id,equipment.requests):undefined;
-  plan?.finish(g,owner,id);
+  plan?.finish(g,owner,id,inherited);
   const contributed=sumMoney(rows.map(r=>r.cost)),total=sumMoney([d.capital,contributed,plant?.value??0]);
   const price=Math.max(1,mulDivMoney(total,1,100,"round"));
   assertYenStockPrice({issued:x.issued,lot:x.lot??1},price);

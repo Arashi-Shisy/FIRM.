@@ -8,6 +8,10 @@ import { firmState } from "./business";
 import { facilityAllocation, keyFor } from "./facilities";
 import { lines } from "./portfolio";
 import { live } from "./contracts";
+import {
+  verifySuccession,
+  transferContractParties,
+} from "./yenContractSuccession";
 import { assertMoney } from "./money";
 import { economyScale } from "./fieldStaff";
 import { auditFacilityCohortWorld } from "./facilityCohorts";
@@ -153,21 +157,7 @@ export function planYenFormation(
           c.owner === parent &&
           (c.status === "pending" || c.status === "active") &&
           !c.internal &&
-          !c.credit &&
-          !l.credit &&
-          Number.isSafeInteger(c.opened) &&
-          c.opened <= g.week &&
-          Number.isSafeInteger(c.start) &&
-          Number.isSafeInteger(c.end) &&
-          c.start! >= c.opened &&
-          c.end! >= g.week &&
-          c.end! >= c.start! &&
-          c.last == null &&
-          !c.history?.length &&
-          c.due === 0 &&
-          c.delivered === 0 &&
-          c.amount === 0 &&
-          c.profit === 0 &&
+          c.credit === !!l.credit &&
           assertMoney(c.price) > 0 &&
           assertMoney(c.term) > 0 &&
           c.count === l.count &&
@@ -178,6 +168,7 @@ export function planYenFormation(
           JSON.stringify(l.selection) === JSON.stringify(c.selection),
         "円契約の承継選択・当事者・履行または精算状態が不正です",
       );
+      verifySuccession(g, c);
       bound.add(c.id);
     }
   }
@@ -244,17 +235,13 @@ export function planYenFormation(
     equipment.push({ kind: "cohort", id, count, original });
   }
   const before = facilityAllocation(s);
-  function finish(q: Game, owner: number, child: number) {
-    for (const c of q.economy.contracts)
-      if (contracts.has(c.id)) {
-        c.owner = child;
-        if (c.seller === owner) c.seller = child;
-        else c.buyer = child;
-        for (const b of [...q.economy.firms.map((f) => f.business!), q])
-          for (const u of b.units)
-            for (const l of [...lines(u.task), ...lines(u.vacancy)])
-              if (l.contractId === c.id) l.company = l.buy ? c.seller : c.buyer;
-      }
+  function finish(
+    q: Game,
+    owner: number,
+    child: number,
+    inherited: ReadonlySet<number>,
+  ) {
+    transferContractParties(q, inherited, owner, child);
     for (const [id, units] of [
       [owner, left],
       [child, moved],

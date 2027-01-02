@@ -1,4 +1,5 @@
 import { requirePlayableMoneyWorld } from "./money";
+import {absorbYenLeaf} from "./yenAbsorption";
 import {establishYenSubsidiary} from "./yenFormationInventory";
 import {yenGroupLoan,yenGroupCapital} from "./yenGroupFinance";
 import { A, assets, post, carrying } from "./accounting";
@@ -55,6 +56,7 @@ export interface GroupState {
   rows: import("./consolidation").GroupReport[];
   absorbedPL?: { sales: number; operating: number; net: number };
   mergedGoodwill?: number;
+  absorption?: import("./yenAbsorption").YenAbsorption;
   minorityCash?: number;
   exitCash?: number;
   /** Actual native loss of direct control, pending this week’s close. */
@@ -402,6 +404,8 @@ export function finance(
 export function groupAction(state: Game, c: GroupCommand) {
   if(state.moneyUnit==="JPY"&&c.action==="reorganize"&&c.draft.kind==="establish")
     return establishYenSubsidiary(state,c.draft,c.allocation);
+  if(state.moneyUnit==="JPY"&&c.action==="reorganize"&&c.draft.kind==="absorb")
+    return absorbYenLeaf(state,c.draft,c.allocation);
   if(state.moneyUnit==="JPY"&&c.action==="sell")return nativeGroupSale(state,c.id,c.amount);
   if(state.moneyUnit==="JPY"&&(c.action==="loan"||c.action==="repay"))
     return yenGroupLoan(state,c.id,c.action,c.amount);

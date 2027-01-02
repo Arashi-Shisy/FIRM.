@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { A, openBook, post, closeBook, equity } from "../src/engine/accounting.ts";
+import { A, openBook, post, closeBook, equity, assets } from "../src/engine/accounting.ts";
 import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor, publicYenQuote, quoteStock, longCandles, matchStocks } from "../src/engine/stocks.ts";
 import { MAX_MONEY } from "../src/engine/money.ts";
 import {recordStockIndex,indexPosition,reweightStockIndex,indexCapital} from "../src/engine/stockIndex.ts";
@@ -1644,4 +1644,162 @@ test("円稼働設立：欠員の卸売SKU再索引と明示契約、履行履�
   assert.deepEqual(q.economy.contracts[1],{...g.economy.contracts[1],owner:id+1,seller:id+1,selection:{kind:"product",ref:{company:id+1,sku:2}}});
   assert.equal(q.items[0].origins.at(-1).manufacturer,"home");
   assert.equal(q.group.basis[id].acquiredCost,301);
+});
+
+function settledLeaf(){
+  const base=operatingFixture(),id=base.companies.length;
+  const g=establish(base,{selected:orgSelection(base)},{equipment:[0],inventory:{0:2}});
+  closeGroupFixture(g,2);closeGroup(g,2);g.week=3;
+  const q=groupAction(g,{type:"groupAction",action:"loan",id,amount:300});
+  post(q.economy.firms[id].book,A.Cash,A.Loan,1);q.economy.firms[id].debt=1;
+  closeGroupFixture(q,3);closeGroup(q,3);q.week=4;
+  q.economy.firms[id].assets=assets(q.economy.firms[id].book.balance,"JPY");
+  return q;
+}
+const absorbLeaf=g=>groupAction(g,{type:"groupAction",action:"reorganize",draft:{
+  kind:"absorb",source:g.companies.length-1,name:"",capital:0,mode:"direct",selected:[],placement:{}}});
+test("円吸収：完全子会社の人員・専用機・在庫と外部債務を承継、内部貸付を消去して連結実CFを保持",()=>{
+  const g=settledLeaf(),id=g.companies.length-1,prior=g.group.rows.at(-1),before=JSON.stringify(g);
+  const q=absorbLeaf(g),f=q.economy.firms[id];
+  assert.equal(JSON.stringify(g),before);
+  assert.equal(totalCash(q),totalCash(g));assert.equal(q.cash,prior.cash);
+  assert.equal(q.debt,1);assert.deepEqual(q.group.loans,g.group.loans.filter(l=>l.to!==id));
+  assert.equal(q.group.basis[id],undefined);assert.equal(q.group.absorption.loan,300);
+  assert.deepEqual(q.group.absorption.basis,g.group.basis[id]);
+  assert.equal(q.items[0].qty,3);assert.equal(q.items[0].book,100);
+  assert.deepEqual(q.book.equipment,g.economy.firms[id].book.equipment);
+  assert.deepEqual(q.units.at(-1).fieldStaff,g.economy.firms[id].business.units[0].fieldStaff);
+  assert.equal(q.people[3].unit,"休止生産");assert.equal(q.people[0].hired,true);
+  assert.equal(f.formerExecutives.at(-1).person,0);assert.equal(f.book.closed,true);
+  assert.ok(f.book.balance.every(n=>n===0));assert.deepEqual(f.business.inventory,{});
+  assert.equal(q.economy.exchange[id].treasury,q.economy.exchange[id].issued);
+  assert.deepEqual(q.group.rows,g.group.rows);auditYenGroupBasis(q);
+  post(q.book,A.Cash,A.Loan,300);q.cash+=300;q.debt+=300;
+  closeBook(q.book,4);closeGroup(q,4);
+  const r=q.group.rows.at(-1);
+  assert.equal(r.operatingCF,0);assert.equal(r.investingCF,0);assert.equal(r.financingCF,300);
+  assert.equal(r.cash,prior.cash+300);assert.equal(r.absorption.id,id);assert.equal(q.group.absorption,undefined);
+  auditYenGroupBasis(q);
+});
+test("円吸収：未精算・設備不一致・不明所属・二重吸収と履歴改変を原子拒否",()=>{
+  const g=settledLeaf(),id=g.companies.length-1;
+  for(const change of [q=>post(q.economy.firms[id].book,A.Cash,A.Sales,1),
+    q=>q.economy.firms[id].book.equipment[0][0]++,
+    q=>q.economy.firms[id].business.units[0].ids.push(0),
+    q=>q.economy.contracts.push({seller:id,status:"active"})]){
+    const bad=structuredClone(g);change(bad);unchanged(bad,()=>absorbLeaf(bad),/帳簿|設備|所属|契約|簿価/);
+  }
+  const q=absorbLeaf(g);unchanged(q,()=>absorbLeaf(q),/完全支配/);
+  q.group.absorption.movement[A.Cash]++;
+  unchanged(q,()=>auditYenGroupBasis(q),/吸収履歴/);
+});
+test("円吸収：外部取得の実のれんを維持し、同じ現金を二重計上しない",()=>{
+  const g=acquisitionFixture(),f=g.economy.firms[1];
+  g.items=[];g.units=[];g.economy.groups=[];g.economy.contracts=[];g.economy.markets=[];g.economy.trades=[];
+  g.economy.firms[0].business={inventory:{},units:[],groups:[]};f.business.units=[];
+  f.debt=0;
+  g.people=[{name:"社長",hired:false,salary:300,unit:null}];
+  g.economy.profiles=[{employer:1,executive:1,career:[],assignments:[]}];f.ceo={person:0,name:"社長"};
+  delete g.economy.exchange[0].holders[1];g.economy.exchange[0].founder+=4;
+  post(f.book,A.Cash,A.Securities,1);
+  post(g.book,A.Cash,A.Capital,3000);g.cash+=3000;
+  const q=stockOrder(g,{type:"acquire",target:1,price:200,qty:10,minimum:10});
+  closeGroupFixture(q,1);closeGroup(q,1);q.week=2;
+  const prior=q.group.rows[0],after=absorbLeaf(q);
+  closeBook(after.book,2);closeGroup(after,2);
+  const r=after.group.rows[1];
+  assert.equal(r.goodwill,1000);assert.equal(r.goodwill,prior.goodwill);assert.equal(r.assets,prior.assets);
+  assert.equal(r.cash,prior.cash);assert.equal(r.investingCF,0);assert.equal(r.financingCF,0);
+  const restored=JSON.parse(JSON.stringify(after));auditYenGroupBasis(restored);
+  delete restored.group.rows[1].absorption;
+  unchanged(restored,()=>auditYenGroupBasis(restored),/吸収記録/);
+});
+
+test("精算済みの履行契約は旧IDで終了、残期間だけ新IDへ承継し、旧法人・SKU・履行額を固定",()=>{
+  const g=rightFormation(),home=g.companies.length;
+  g.economy.sequence=17;
+  const selection={kind:"product",ref:{company:home,sku:2}};
+  const old={id:3,owner:home,seller:home,buyer:0,item:0,sku:2,selection,price:300,count:2,term:13,
+    status:"active",opened:1,start:1,end:13,due:2,last:1,delivered:1,amount:300,profit:-1,misses:{"在庫不足":1},
+    trust:0.25,credit:true,history:[{week:1,delivered:1,missing:1,reason:"在庫不足"}]};
+  g.economy.contracts=[old];
+  g.units.push({role:2,ids:[],name:"契約卸売",vacancy:{role:2,buy:false,company:0,item:2,count:2,label:"継続契約 #3",
+    contractId:3,selection,credit:true}});
+  const run=q=>establish(q,{selected:[home+":person:0",home+":unit:1"]},{products:[2],contracts:[3]});
+  for(const change of [q=>post(q.book,A.Receivable,A.Sales,1),
+    q=>post(q.economy.firms[0].book,A.Cost,A.Payable,1),
+    q=>q.economy.contracts[0].amount++,q=>q.economy.contracts[0].history[0].week++,
+    q=>q.economy.sequence=Number.MAX_SAFE_INTEGER]){
+    const bad=structuredClone(g);change(bad);unchanged(bad,()=>run(bad),/精算|安全|整数|範囲/);
+  }
+  const before=JSON.stringify(g),q=run(g),[prior,next]=q.economy.contracts;
+  assert.equal(JSON.stringify(g),before);
+  assert.deepEqual(prior,{...old,owner:home+1,seller:home+1,selection:{kind:"product",ref:{company:home+1,sku:2}},
+    status:"closed",reason:"再編により契約 #18 へ承継"});
+  assert.equal(next.id,18);assert.equal(q.economy.sequence,18);
+  assert.deepEqual([next.start,next.end,next.term,next.count,next.price,next.credit],[2,13,12,2,300,true]);
+  assert.deepEqual([next.owner,next.seller,next.buyer,next.sku],[home,home,0,1]);
+  assert.deepEqual([next.delivered,next.amount,next.profit,next.due,next.history],[0,0,0,0,undefined]);
+  const line=q.economy.firms[home].business.units[0].vacancy;
+  assert.equal(line.contractId,18);assert.equal(line.label,"継続契約 #18");
+  assert.deepEqual(line.selection,next.selection);
+});
+
+import {startYenFirm,closeYenStartup} from "../src/engine/yenStartup.ts";
+import {advanceYenSettlementWeek} from "../src/engine/yenSettlementWeek.ts";
+function startupFixture(){
+  const g=seekingFormation();
+  Object.assign(g.economy.profiles[1],{founder:"実創業",management:75,knowledge:70,sense:70});
+  g.items=[{name:"素材",mat:true,q:50,price:300,qty:0,book:0}];
+  g.economy.rate=1;g.economy.bank=0;g.units[0].task=null;
+  for(const f of g.economy.firms)f.debt=0;
+  return g;
+}
+test("円創業から実決算週・復元翌週・創業者への残余財産分配まで、現金・給与・株数を照合",()=>{
+  const g=startupFixture(),before=JSON.stringify(g),id=g.companies.length;
+  const q=startYenFirm(g,1,0),x=q.economy.exchange[id];
+  assert.equal(JSON.stringify(g),before);assert.equal(q.economy.firms[id].book.balance[A.Cash],10000000);
+  assert.equal(x.founder*x.price,10000000);assert.equal(x.founderCash,0);assert.equal(q.cash,g.cash);
+  unchanged(q,()=>startYenFirm(q,1,0),/創業/);
+  const r=advanceYenSettlementWeek(q);
+  assert.equal(r.week,3);assert.equal(r.cash,g.cash-301);assert.equal(r.book.weeks.at(-1)[A.Wages],301);
+  const loaded=JSON.parse(JSON.stringify(r));
+  assert.equal(JSON.stringify(advanceYenSettlementWeek(loaded)),JSON.stringify(advanceYenSettlementWeek(r)));
+  r.economy.firms[id].business.management.entry.closing=true;
+  const closed=advanceYenSettlementWeek(r),f=closed.economy.firms[id],y=closed.economy.exchange[id];
+  assert.ok(f.book.closed);assert.ok(f.book.balance.every(n=>n===0));
+  assert.equal(y.founderCash,10000000);assert.equal(y.issued,y.treasury);
+  assert.equal(closed.economy.profiles[1].executive,undefined);auditYenGroupBasis(closed);
+  unchanged(closed,()=>closeYenStartup(closed,id),/廃業/);
+});
+test("円創業後の実支払不能と整理決算、営業依存・精算不足の原子拒否",()=>{
+  const g=startupFixture(),id=g.companies.length,q=startYenFirm(g,1,0);
+  const b=q.economy.firms[id].book;
+  post(b,A.Admin,A.Cash,10000001);
+  const r=advanceYenSettlementWeek(q),failed=r.economy.firms[id].book;
+  assert.equal(failed.failed,2);assert.equal(failed.balance[A.Unpaid],-1);assert.equal(failed.balance[A.Cash],0);
+  post(failed,A.Receivable,A.Income,300);
+  const s=advanceYenSettlementWeek(r);
+  assert.equal(s.economy.firms[id].book.balance[A.Cash],300);assert.equal(s.economy.firms[id].book.balance[A.Receivable],0);
+  const bad=startYenFirm(g,1,0);bad.economy.firms[id].business.management.entry.closing=true;
+  bad.economy.contracts.push({seller:id,status:"pending"});
+  unchanged(bad,()=>closeYenStartup(bad,id),/未精算/);
+  unchanged(bad,()=>advanceYenSettlementWeek(bad),/営業/);
+});
+
+test("円吸収：明示した精算済み契約を親へ承継し旧子会社の取引記録を保持",()=>{
+  const g=settledLeaf(),id=g.companies.length-1,home=id+1;
+  const old={id:5,owner:id,seller:id,buyer:0,item:0,sku:0,price:300,count:1,term:13,status:"active",opened:3,start:3,end:15,
+    due:1,last:1,delivered:1,amount:300,profit:100,misses:{},trust:0,credit:false,history:[{week:3,delivered:1,missing:0}]};
+  g.economy.contracts=[old];g.economy.sequence=5;
+  g.economy.firms[id].business.units.push({name:"子会社の営業",role:2,ids:[],vacancy:{
+    role:2,buy:false,item:0,company:0,count:1,label:"継続契約 #5",contractId:5}});
+  unchanged(g,()=>absorbLeaf(g),/契約/);
+  const q=groupAction(g,{type:"groupAction",action:"reorganize",draft:{
+    kind:"absorb",source:id,name:"",capital:0,mode:"direct",selected:[],placement:{}},allocation:{contracts:[5]}});
+  const [before,after]=q.economy.contracts;
+  assert.deepEqual(before,{...old,status:"closed",reason:"再編により契約 #6 へ承継"});
+  assert.equal(after.owner,home);assert.equal(after.seller,home);assert.equal(after.id,6);
+  assert.equal(after.term,12);assert.equal(after.end,15);assert.equal(after.amount,0);
+  assert.equal(q.units.at(-1).vacancy.contractId,6);
 });
