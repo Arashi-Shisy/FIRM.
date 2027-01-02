@@ -1,0 +1,29 @@
+name: Nagi Scale B1 Candidate Validation
+on:
+  push:
+    branches: [nagi/scale-b1-ci-20270102]
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Focused B1
+        run: node --import tsx --test tests/field-staff.test.js
+      - name: Unit tests
+        run: npm test
+      - name: Typecheck and build
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser integration
+        env:
+          BUILT: "1"
+        run: npm run test:browser
