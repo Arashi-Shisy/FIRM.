@@ -19,6 +19,7 @@ import {
   votingRatio,
 } from "./ownership";
 import { clearMarket } from "./auction";
+import { planYenAuction } from "./yenAuction";
 import { issuerLaunchSignal } from "./launchPlanning";
 import {
   A,
@@ -36,7 +37,7 @@ import type { Game } from "./types";
 import { listingFor } from "./economy";
 import { allocateStockCapacity } from "./stockAllocation";
 import { initialStockTerms, fairStockPrice, assertYenStockPrice, yenIssuedShares,
-  displayedYenShare, yenStockAmount, boundedYenQuote, fairYenStockPrice } from "./stockPricing";
+  displayedYenShare, yenStockAmount, boundedYenQuote, fairYenStockPrice, yenStockAuctionPrice } from "./stockPricing";
 import { requirePlayableMoneyWorld, resolveMoneyUnit, sumMoney, addMoney, subtractMoney, assertMoney, mulDivMoney } from "./money";
 
 export interface Holding {
@@ -161,6 +162,7 @@ function legacyStock(x:Stock|undefined) {
 }
 function legacyStockWorld(g:Game) {
   requirePlayableMoneyWorld(g);
+  if(g.economy.auction?.moneyUnit==="JPY")throw Error("円株式auctionは旧世界では未接続です");
   for(const x of g.economy.exchange??[]) legacyStock(x);
 }
 export const cutoff = (week: number) => Math.floor((week - 1) / 13) * 13;
@@ -1477,7 +1479,120 @@ export function capitalDecisions(g: Game, week: number) {
     }
   }
 }
+/** Native weekly auction: observe actual public events in a private draft,
+ * generate the plan internally from that same week's state, then replay all
+ * fund↔fund fills with local exact checks. Nothing externally supplied can
+ * become a settlement; the actual world is committed only after final audit. */
+function matchYenStocks(g:Game,w:number){
+  check(g.moneyUnit==="JPY"&&Number.isSafeInteger(w)&&w>=1&&w===g.week,
+    "円株式auctionの実週または通貨が不正です");
+  const a=auditYenEquity(g),old=g.economy,home=g.companies.length,previous=old.auction;
+  check(!previous||(previous.moneyUnit==="JPY"&&Number.isSafeInteger(previous.week)&&previous.week>=1&&
+    previous.week<=w&&Number.isSafeInteger(previous.fills)&&previous.fills>=0),
+    "円株式auctionの既存履歴が不正です");
+  if(previous?.week===w)return;
+  const e={...old,exchange:old.exchange!.slice(),firms:old.firms.slice(),investors:old.investors.slice()},
+    draft={...g,economy:e},stopped=new Set<number>(),changedStocks=new Set<number>(),
+    changedFirms=new Set<number>(),changedInvestors=new Set<number>();
+  function stockDraft(id:number){
+    if(!changedStocks.has(id)){e.exchange[id]=structuredClone(e.exchange[id]);changedStocks.add(id);}
+    return e.exchange[id];
+  }
+  function investorDraft(id:number){
+    if(!changedInvestors.has(id)){e.investors[id]={...e.investors[id]};changedInvestors.add(id);}
+    return e.investors[id];
+  }
+  function firmDraft(id:number){
+    if(id===home||changedFirms.has(id))return;
+    const f=e.firms[id];e.firms[id]={...f,history:f.history.slice()};changedFirms.add(id);
+  }
+  for(const [id,original] of a.stocks.entries()){
+    if(!original.listed)continue;
+    const book=a.books[id],f=old.firms[id];
+    if(book.failed!=null||book.closed||f?.business?.absorbed){
+      stopped.add(id);
+      if(book.failed!=null&&!book.closed&&!f?.business?.absorbed&&original.events[0]?.text!=="倒産・売買停止")
+        event(stockDraft(id),w,"倒産・売買停止");
+      continue;
+    }
+    // Publication is a true event independently of whether a trade follows.
+    // No absent product data or incomplete closed quarter is filled in.
+    const items=id===home?g.items:f?.business?.inventory?Object.values(f.business.inventory):undefined;
+    let launchChanged=false;
+    if(items){
+      const value=issuerLaunchSignal(items,w),prior=original.releaseAttention?.value??0;
+      check(Number.isFinite(value)&&Number.isFinite(prior),"円株式の発売観測が不正です");
+      if(value!==prior){stockDraft(id).releaseAttention={week:w,value,change:value-prior};launchChanged=true;}
+    }
+    let published=false;
+    if(w%13===0&&!original.outlook?.actuals.some(r=>r.moneyUnit==="JPY"&&r.last===w)){
+      const actual=book.quarters.findLast(r=>r[A.Count+1]===w&&r[A.Count]>0);
+      const observed=actual?closedStatements(book,13).find(r=>r.first===actual[A.Count]&&r.last===w&&
+        r.complete===true&&r.observedWeeks===13):undefined;
+      if(actual&&observed){
+        const x=stockDraft(id);
+        publishQuarter(draft,id,actual,w);
+        published=!!x.outlook?.actuals.some(r=>r.moneyUnit==="JPY"&&r.last===w&&r.published===w);
+        if(published){
+          // Only actual current issuer weekly product sales observations are
+          // eligible; old/incomplete product lists must not become public facts.
+          if(f?.history.at(-1)?.week===w&&Array.isArray(f.products)&&f.products.every(i=>
+            Number.isSafeInteger(i)&&i>=0&&Number.isSafeInteger(f.lastSales?.[i])&&f.lastSales[i]>=0&&
+            Number.isSafeInteger(f.sold?.[i])&&f.sold[i]>=0))
+            x.publicUnits=f.products.map(i=>[i,f.lastSales[i],f.sold[i]]);
+          event(x,w,"四半期決算");
+        }
+      }
+    }
+    const ir=original.ir?.week===w;
+    if(ir&&!original.irWeeks?.includes(w))(stockDraft(id).irWeeks??=[]).push(w);
+    if((launchChanged||ir)&&e.exchange[id].outlook&&!published) {
+      stockDraft(id);refreshExpectations(draft,id,w,false);
+    }
+  }
+  const plan=planYenAuction(draft,w,stopped);
+  const orders=new Map(plan.orders.map(o=>[o.investor+":"+o.target,{...o}]));
+  for(const fill of plan.fills){
+    const {issuer:id,buyer,seller,price,quantity,amount}=fill,x=e.exchange[id];
+    check(Number.isSafeInteger(id)&&id>=0&&id<e.exchange.length&&x.listed&&!stopped.has(id)&&
+      publicYenQuote(x,w)!=null&&Number.isSafeInteger(buyer)&&Number.isSafeInteger(seller)&&
+      buyer>=0&&seller>=0&&buyer<e.investors.length&&seller<e.investors.length&&buyer!==seller&&
+      Number.isSafeInteger(quantity)&&quantity>0&&yenStockAmount(nativeTerms(x),price,quantity)===amount,
+      "円株式auctionの実約定が不正です");
+    const bid=orders.get(buyer+":"+id),ask=orders.get(seller+":"+id);
+    check(bid?.side==="buy"&&ask?.side==="sell"&&quantity<=bid.qty&&quantity<=ask.qty&&
+      price<=bid.limit&&price>=ask.limit&&yenStockAuctionPrice(nativeTerms(x),a.stocks[id].price,bid.limit,ask.limit)===price,
+      "円株式auctionの注文限度・価格・数量が不一致です");
+    bid.qty=subtractMoney(bid.qty,quantity);ask.qty=subtractMoney(ask.qty,quantity);
+    const pay=e.investors[buyer].budget,held=x.funds[seller];
+    check(pay>=amount&&held>=quantity,"円株式auctionの実資金または保有株数が不足しています");
+    const toWallet=addMoney(e.investors[seller].budget,amount),toHolding=addMoney(x.funds[buyer],quantity),
+      fromWallet=subtractMoney(pay,amount),fromHolding=subtractMoney(held,quantity);
+    const y=stockDraft(id);
+    investorDraft(buyer).budget=fromWallet;investorDraft(seller).budget=toWallet;
+    y.funds[buyer]=toHolding;y.funds[seller]=fromHolding;
+    firmDraft(id);printYenOrder(draft,id,price,quantity);
+  }
+  const homeFunds=e.exchange[home].funds;
+  for(const [i,v] of e.investors.entries())if(v.shares!==homeFunds[i])investorDraft(i).shares=homeFunds[i];
+  check(e.investors.every((v,i)=>v.budget===plan.budgets[i])&&e.exchange.every((x,id)=>
+    x.funds.length===plan.funds[id].length&&x.funds.every((q,i)=>q===plan.funds[id][i]))&&
+    sumMoney(e.investors.map((v,i)=>subtractMoney(v.budget,old.investors[i].budget)))===0,
+    "円株式auctionの計画と実決済が不一致です");
+  check(draft.book===g.book&&e.firms.every((f,i)=>f.book===old.firms[i].book),
+    "円株式auctionで法人帳簿が変更されています");
+  auditYenEquity(draft);
+  // Keep the outer Economy identity for the caller's weekly market loop.
+  // No fills/no public event leave the original quote/history/wallet rows
+  // intact; the actual auction observation alone makes this week idempotent.
+  if(changedStocks.size)old.exchange=e.exchange;
+  if(changedFirms.size)old.firms=e.firms;
+  if(changedInvestors.size)old.investors=e.investors;
+  if(draft.stock!==g.stock)g.stock=draft.stock;
+  old.auction={moneyUnit:"JPY",week:w,fills:plan.fills.length};
+}
 export function matchStocks(g: Game, w: number) {
+  if(g.moneyUnit==="JPY")return matchYenStocks(g,w);
   legacyStockWorld(g);
   const e = g.economy,
     stocks = e.exchange!;

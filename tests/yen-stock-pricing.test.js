@@ -67,7 +67,7 @@ test("価格は純粋・不完全JPY世界または混在銘柄の注文/未接�
   const x=stock(),b=openBook(1000,0,0,0,undefined,"JPY");
   const g={moneyUnit:"JPY",book:b,week:1,economy:{exchange:[x]},companies:[]};
   unchanged(g,()=>stockOrder(g,{type:"buy",target:0,qty:1}),/不正/);
-  unchanged(g,()=>matchStocks(g,1),/未接続/);
+  unchanged(g,()=>matchStocks(g,1),/不正/);
   unchanged(g,()=>capitalDecisions(g,1),/未接続/);
   unchanged(g,()=>initializeStocks(g),/未接続/);
   unchanged(g,()=>distribute(g,0,1),/不正/);

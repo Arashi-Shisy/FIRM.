@@ -53,7 +53,7 @@ export interface Economy {
   stockIndex?: StockIndex;
   sectorIndex?: SectorIndex;
   capitalSeed?: number;
-  auction?: { week: number; fills: number };
+  auction?: { week: number; fills: number; moneyUnit?: "JPY" };
   announcement?: { clarity?: number; message: string; impact: number };
   groups: Group[];
   profiles: (ReturnType<typeof profile> & {

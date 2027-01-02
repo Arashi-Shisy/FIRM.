@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { A, openBook, post, closeBook, equity } from "../src/engine/accounting.ts";
-import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor, publicYenQuote, quoteStock, longCandles } from "../src/engine/stocks.ts";
+import { stockOrder, offerQuote, distribute, ipoReference, yenListingFor, publicYenQuote, quoteStock, longCandles, matchStocks } from "../src/engine/stocks.ts";
 import { MAX_MONEY } from "../src/engine/money.ts";
 import {recordStockIndex,indexPosition,reweightStockIndex,indexCapital} from "../src/engine/stockIndex.ts";
 import {recordSectorIndex,reweightSectorIndex} from "../src/engine/sectorIndex.ts";
@@ -10,6 +10,7 @@ import {publicYenStockSignal,investorMarket,investorIntents,investorProfile,prep
 import {planYenAuction} from "../src/engine/yenAuction.ts";
 import {clearMarket} from "../src/engine/auction.ts";
 import {proposals} from "../src/engine/capitalPolicy.ts";
+import {publishQuarter} from "../src/engine/disclosure.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
 const leg=(party,quantity)=>({party,quantity});
@@ -684,4 +685,93 @@ test("円auctionの複数注文過剰予約・同一銘柄両注文・売株数/
   unchanged(g,()=>clearMarket(g.economy,1,new Set(),()=>{}),/未接続/);
   unchanged(g,()=>prepareInvestorUniverse(g,"seed"),/未接続/);
   unchanged(g,()=>Array.from(proposals(g,14)),/未接続/);
+});
+
+function actualAuctionFixture(){
+  const g=indexReady(fixture());g.economy.demand=100;g.economy.rate=20;
+  recordBoth(g);g.week=15;
+  for(let i=0;i<2;i++){g.economy.investors.push({budget:2000,shares:0});g.economy.exchange.forEach(x=>x.funds.push(0));}
+  for(const [i,v] of g.economy.investors.entries())v.profile={
+    ...investorProfile(42,i,"機関"),risk:1,reserve:0,maxPosition:i<2 ? .01 : 1,targetHoldings:10,activity:1};
+  for(let seed=0;seed<100;seed++){
+    g.economy.capitalSeed=seed;const p=planYenAuction(g,g.week);
+    if(p.fills.length)return {g,p};
+  }
+  assert.fail("決定的な実auction交差fixtureを生成できません");
+}
+test("円週次実auctionは原本から同週純粋計画を再生成、実fund財布/保有/price-OHLC/quoteWeekを一括確定",()=>{
+  const {g,p}=actualAuctionFixture(),cash=totalCash(g),e=g.economy,old=e.exchange,book=g.book,
+    books=e.firms.map(f=>f.book),index=JSON.stringify([e.stockIndex,e.sectorIndex]);
+  const ledger=JSON.stringify([book,...books]),actual=p.fills;
+  matchStocks(g,g.week);
+  assert.equal(g.economy,e);assert.deepEqual(e.auction,{moneyUnit:"JPY",week:g.week,fills:actual.length});
+  assert.deepEqual(e.investors.map(v=>v.budget),p.budgets);assert.deepEqual(e.exchange.map(x=>x.funds),p.funds);
+  assert.equal(totalCash(g),cash);assert.equal(g.book,book);
+  assert.ok(e.firms.every((f,i)=>f.book===books[i]));assert.equal(JSON.stringify([g.book,...e.firms.map(f=>f.book)]),ledger);
+  assert.equal(JSON.stringify([e.stockIndex,e.sectorIndex]),index);auditYenEquity(g);
+  for(const [id,x] of e.exchange.entries()){
+    const trades=actual.filter(r=>r.issuer===id);
+    if(!trades.length){assert.equal(x,old[id]);assert.equal(x.quoteWeek,old[id].quoteWeek);assert.deepEqual(x.bars,old[id].bars);continue;}
+    const prices=trades.map(r=>r.price),last=prices.at(-1);
+    assert.equal(x.price,last);assert.equal(x.quoteWeek,g.week);
+    assert.deepEqual(x.bars.at(-1),{week:g.week,open:prices[0],high:Math.max(...prices),low:Math.min(...prices),close:last,
+      volume:trades.reduce((n,r)=>n+r.quantity,0)});
+    assert.equal(x.issued,old[id].issued);assert.equal(x.treasury,old[id].treasury);assert.equal(x.founder,old[id].founder);
+    assert.deepEqual(x.holders,old[id].holders);
+  }
+  const after=JSON.stringify(g);matchStocks(g,g.week);assert.equal(JSON.stringify(g),after);
+  const cap=indexCapital(g).cap,divisor=e.stockIndex.divisor;recordBoth(g);near(broad(g).value,cap/divisor);
+});
+test("円実auction後続足volume overflowは全fill/財布/保有/指数/auction観測を原子拒否",()=>{
+  const {g,p}=actualAuctionFixture(),id=p.fills.at(-1).issuer,x=g.economy.exchange[id];
+  x.bars=[{week:g.week,open:x.price,high:x.price,low:x.price,close:x.price,volume:MAX_MONEY}];x.quoteWeek=g.week;
+  assert.ok(planYenAuction(g,g.week).fills.some(f=>f.issuer===id));
+  const before=JSON.stringify(g),stocks=g.economy.exchange,investors=g.economy.investors,book=g.book;
+  assert.throws(()=>matchStocks(g,g.week),/安全/);
+  assert.equal(JSON.stringify(g),before);assert.equal(g.economy.exchange,stocks);
+  assert.equal(g.economy.investors,investors);assert.equal(g.book,book);
+});
+test("円未成立auctionは実価格・履歴・wallet/株数/参照を維持し同週一度のみ、旧/未来記録は拒否",()=>{
+  const g=fixture();g.economy.demand=100;g.economy.rate=20;
+  const e=g.economy,stocks=e.exchange,investors=e.investors,firms=e.firms,book=g.book;
+  const before=JSON.stringify([stocks,investors,firms,book]);
+  matchStocks(g,1);
+  assert.deepEqual(e.auction,{moneyUnit:"JPY",week:1,fills:0});assert.equal(e.exchange,stocks);
+  assert.equal(e.investors,investors);assert.equal(e.firms,firms);assert.equal(g.book,book);
+  assert.equal(JSON.stringify([stocks,investors,firms,book]),before);
+  const after=JSON.stringify(g);matchStocks(g,1);assert.equal(JSON.stringify(g),after);
+  e.auction={week:1,fills:0};unchanged(g,()=>matchStocks(g,1),/既存履歴/);
+  e.auction={moneyUnit:"JPY",week:2,fills:0};unchanged(g,()=>matchStocks(g,1),/既存履歴/);
+});
+function disclosureAuction(){
+  const g=fixture();g.economy.demand=100;g.economy.rate=20;g.week=13;
+  for(let w=1;w<=13;w++){post(g.book,A.Cash,A.Sales,300);closeBook(g.book,w);}
+  g.cash=g.book.balance[A.Cash];return g;
+}
+test("実公開決算イベントは未約定でも独立、同週実auction/公開の二重実行はしない",()=>{
+  const g=disclosureAuction(),book=JSON.stringify(g.book),price=g.economy.exchange[2].price;
+  matchStocks(g,13);const x=g.economy.exchange[2];
+  assert.equal(g.economy.auction.fills,0);assert.equal(x.outlook.actuals.length,1);
+  assert.equal(x.outlook.actuals[0].result.sales,3900);assert.equal(x.outlook.actuals[0].moneyUnit,"JPY");
+  assert.equal(x.publicFinancials[0].cash,g.cash);assert.equal(x.report,undefined);
+  assert.equal(x.events[0].text,"四半期決算");
+  assert.equal(x.price,price);assert.equal(x.quoteWeek,1);assert.deepEqual(x.bars,[]);
+  assert.equal(JSON.stringify(g.book),book);
+  const after=JSON.stringify(g);matchStocks(g,13);assert.equal(JSON.stringify(g),after);
+  const already=disclosureAuction();publishQuarter(already,2,already.book.quarters[0],13);
+  already.economy.exchange[2].ir={week:13,message:"製品 発売",impact:.2,clarity:80};
+  matchStocks(already,13);const y=already.economy.exchange[2];
+  assert.equal(y.outlook.actuals.length,1);assert.deepEqual(y.irWeeks,[13]);
+  const done=JSON.stringify(already);matchStocks(already,13);assert.equal(JSON.stringify(already),done);
+});
+test("円実auctionでは実停止銘柄の約定/quoteを更新せず、真の破綻停止ログだけ一度記録",()=>{
+  const g=fixture();g.economy.demand=100;g.economy.rate=20;g.week=2;
+  g.economy.firms[0].book.failed=2;
+  const x=g.economy.exchange[0],other=g.economy.exchange[1],prior=JSON.stringify(x.funds);
+  matchStocks(g,2);
+  const stopped=g.economy.exchange[0];
+  assert.equal(JSON.stringify(stopped.funds),prior);assert.equal(stopped.price,x.price);assert.equal(stopped.quoteWeek,x.quoteWeek);
+  assert.deepEqual(stopped.bars,x.bars);assert.equal(stopped.events[0].text,"倒産・売買停止");
+  assert.equal(g.economy.exchange[1],other);
+  const after=JSON.stringify(g);matchStocks(g,2);assert.equal(JSON.stringify(g),after);
 });
