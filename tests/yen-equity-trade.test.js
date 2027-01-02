@@ -6,6 +6,10 @@ import { MAX_MONEY } from "../src/engine/money.ts";
 import {recordStockIndex,indexPosition,reweightStockIndex,indexCapital} from "../src/engine/stockIndex.ts";
 import {recordSectorIndex,reweightSectorIndex} from "../src/engine/sectorIndex.ts";
 import {yenIndexCapital} from "../src/engine/yenIndices.ts";
+import {publicYenStockSignal,investorMarket,investorIntents,investorProfile,prepareInvestorUniverse} from "../src/engine/investors.ts";
+import {planYenAuction} from "../src/engine/yenAuction.ts";
+import {clearMarket} from "../src/engine/auction.ts";
+import {proposals} from "../src/engine/capitalPolicy.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
 const leg=(party,quantity)=>({party,quantity});
@@ -591,4 +595,93 @@ test("新業種構成だけの欠測は旧構成の実価格終端を消さず�
   g.week++;g.economy.exchange[3].quoteWeek=g.week;recordBoth(g);
   assert.equal(sector(g).points.at(-1).series,2);assert.equal(sector(g).points.at(-1).value,100);
   assert.equal(sector(g).points.length,3);
+});
+
+const intent=(investor,target,side,limit,qty=1)=>({investor,target,side,limit,qty,score:0});
+test("円public signalは完備実績と同単位予想だけ使用、52週未観測は旧年換算reportを混ぜない",()=>{
+  const x=stock(100,[0,0]);x.issued=100;x.price=1000;x.lot=100;x.quoteWeek=52;
+  const actuals=[],publicFinancials=[];
+  for(let first=1;first<=52;first+=13){
+    const last=first+12;
+    actuals.push({moneyUnit:"JPY",complete:true,first,last,published:last,result:{sales:100000,operating:10000,net:5000}});
+    publicFinancials.push({moneyUnit:"JPY",first,last,published:last,startAssets:120000,endAssets:120000,startEquity:100000,
+      endEquity:100000,cash:300,debt:100,depreciation:200,dividend:1,operatingCF:1200,equipmentAcquired:200,
+      equipmentSold:0,freeCashFlow:1000});
+  }
+  x.outlook={actuals,guidance:[],consensus:[],reviews:[],surprises:[]};x.publicFinancials=publicFinancials;
+  const q=publicYenStockSignal(x,52);assert.equal(q.fair,1550);assert.equal(q.observations.financial,true);
+  x.adjustment=999999;assert.deepEqual(publicYenStockSignal(x,52),q);
+  const result={sales:500000,operating:60000,net:25000};
+  const forecast={moneyUnit:"JPY",week:52,forward:{first:53,last:104,range:{low:result,median:result,high:result}}};
+  x.outlook.consensus=[forecast];assert.ok(publicYenStockSignal(x,52).fair>q.fair);
+  x.outlook.consensus=[{...forecast,week:53}];assert.deepEqual(publicYenStockSignal(x,52),q);
+  x.outlook.consensus=[{...forecast,moneyUnit:undefined}];assert.equal(publicYenStockSignal(x,52),undefined);
+  x.outlook.consensus=[];x.outlook.actuals=actuals.slice(-1);
+  x.report={week:52,annual:999999999,equity:999999999,sales:100000,growth:.5};
+  const unknown=publicYenStockSignal(x,52);assert.equal(unknown.fair,1000);assert.equal(unknown.observations.financial,false);
+});
+test("円分割前の実足/配当を現revisionの比率で比較し、架空momentumや配当増減を作らない",()=>{
+  const g=fixture(),x=g.economy.exchange[2];g.week=1;profit(g,2,20);
+  const paid=stockOrder(g,{type:"dividend",qty:1}),a=paid.economy.exchange[2];
+  a.bars=[{week:1,open:300,high:300,low:300,close:300,volume:1}];
+  paid.week=5;
+  const prior=publicYenStockSignal(a,5);
+  const split=stockOrder(paid,{type:"split",qty:2}),b=split.economy.exchange[2],after=publicYenStockSignal(b,5);
+  assert.equal(after.momentum,0);assert.equal(after.observations.momentum,true);
+  near(after.yield,prior.yield);assert.equal(after.observations.yield,true);assert.deepEqual(b.bars,a.bars);
+  delete b.payouts[0].componentsComplete;delete b.payouts[0].components;
+  const unknown=publicYenStockSignal(b,5);
+  assert.equal(unknown.yield,0);assert.equal(unknown.observations.yield,false);
+});
+test("円投資意図は旧style/候補/ハッシュ/数量stepと決定性を維持、予算を限度価格で留保",()=>{
+  const g=fixture(),stocks=g.economy.exchange;g.week=13;
+  g.economy.demand=100;g.economy.rate=20;
+  for(const [i,v] of g.economy.investors.entries())v.profile={...investorProfile(42,i,"機関"),risk:1,reserve:0,maxPosition:1,targetHoldings:10,activity:1};
+  const market=investorMarket(stocks,2,13),legacy=investorMarket(stocks.map(x=>({...x,moneyUnit:undefined})),2,13);
+  for(const [i,v] of g.economy.investors.entries()){
+    const a=investorIntents(market,v,i,42,13),b=investorIntents(legacy,v,i,42,13);
+    assert.deepEqual(a,b);
+    assert.ok(a.filter(o=>o.side==="buy").reduce((n,o)=>n+o.limit*o.qty,0)<=v.budget);
+    assert.ok(a.every(o=>o.qty<=4&&Number.isSafeInteger(o.limit)));
+  }
+  const before=JSON.stringify(g),one=planYenAuction(g,13),two=planYenAuction(g,13);
+  assert.deepEqual(one,two);assert.equal(JSON.stringify(g),before);
+});
+test("円投資家portfolioの未観測・安全上限超過では架空余力を生成しない",()=>{
+  const huge=stock(0,[10]);huge.price=Math.floor(MAX_MONEY/huge.issued);
+  const market=investorMarket([huge,{...huge,funds:[10]}],1,13);
+  const v={budget:100,shares:10,profile:investorProfile(42,0,"機関")};
+  assert.equal(market.portfolioValue[0],undefined);assert.deepEqual(investorIntents(market,v,0,42,13),[]);
+  const missing={...huge,quoteWeek:undefined};
+  const m=investorMarket([missing],1,13);
+  assert.equal(m.portfolioValue[0],undefined);assert.equal(m.positions.get(0).get(0),10);
+  assert.deepEqual(investorIntents(m,v,0,42,13),[]);
+});
+test("円純粋auction計画は同価格生成順・価格優先・クロス/残余を保持、実財布/全株数計画と原本不変",()=>{
+  const g=fixture(),x=g.economy.exchange[0];
+  for(let i=0;i<2;i++){g.economy.investors.push({budget:2000,shares:0});g.economy.exchange.forEach(y=>y.funds.push(0));}
+  x.founder--;x.funds[2]=1;
+  const orders=[intent(3,0,"buy",310),intent(0,0,"buy",310),intent(1,0,"sell",295),intent(2,0,"sell",290)];
+  const before=JSON.stringify(g),raw=JSON.stringify(orders),r=planYenAuction(g,1,new Set(),orders);
+  assert.equal(JSON.stringify(g),before);assert.equal(JSON.stringify(orders),raw);
+  assert.deepEqual(r.fills,[{issuer:0,buyer:3,seller:2,price:300,quantity:1,amount:300},
+    {issuer:0,buyer:0,seller:1,price:303,quantity:1,amount:303}]);
+  assert.deepEqual(r.budgets,[1697,2303,2300,1700]);assert.deepEqual(r.funds[0],[3,0,0,1]);
+  const noncross=planYenAuction(g,1,new Set(),[intent(3,0,"buy",290),intent(2,0,"sell",310)]);
+  assert.deepEqual(noncross.fills,[]);assert.deepEqual(noncross.budgets,g.economy.investors.map(v=>v.budget));
+  assert.deepEqual(noncross.funds,g.economy.exchange.map(x=>x.funds));
+});
+test("円auctionの複数注文過剰予約・同一銘柄両注文・売株数/停止・財布overflowを原子的に拒否",()=>{
+  const g=fixture(),run=orders=>planYenAuction(g,1,new Set(),orders);
+  g.economy.investors[0].budget=500;
+  unchanged(g,()=>run([intent(0,0,"buy",300),intent(0,1,"buy",300)]),/予約/);
+  g.economy.investors[0].budget=2000;
+  unchanged(g,()=>run([intent(0,0,"buy",300),intent(0,0,"sell",300)]),/重複/);
+  unchanged(g,()=>run([intent(1,0,"sell",300,2)]),/保有株数/);
+  unchanged(g,()=>planYenAuction(g,1,new Set([0]),[intent(0,0,"buy",300)]),/注文/);
+  g.economy.investors[1].budget=MAX_MONEY;
+  unchanged(g,()=>run([intent(0,0,"buy",310),intent(1,0,"sell",290)]),/安全/);
+  unchanged(g,()=>clearMarket(g.economy,1,new Set(),()=>{}),/未接続/);
+  unchanged(g,()=>prepareInvestorUniverse(g,"seed"),/未接続/);
+  unchanged(g,()=>Array.from(proposals(g,14)),/未接続/);
 });

@@ -13,6 +13,7 @@ export function clearMarket(
   settle: (id: number, price: number, qty: number) => void,
 ) {
   const stocks = e.exchange!;
+  if(stocks.some(x=>x.moneyUnit==="JPY"))throw Error("円株式auctionの実決済は未接続です");
   let fills = 0;
   const market = investorMarket(stocks, e.investors.length, w, halted);
   for (const s of market.quotes.values()) {

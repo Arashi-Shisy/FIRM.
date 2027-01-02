@@ -1,6 +1,9 @@
 import type { Game } from "./types";
-import type { Stock } from "./stocks";
-import { fairStockPrice } from "./stockPricing";
+import {publicYenQuote,type Stock} from "./stocks";
+import {companyFinancialMetrics,compatiblePublicStockCurrency} from "./companyFinancials";
+import {publishedActuals,type FinancialResult} from "./stockOutlook";
+import {addMoney,subtractMoney,sumMoney,assertMoney} from "./money";
+import { fairStockPrice,fairYenStockPrice,boundedYenQuote,yenStockAmount,type YenStockTerms } from "./stockPricing";
 import { personNamePool, executiveNameGender } from "./personNaming";
 
 export type InvestorStyle = "割安" | "成長" | "配当" | "順張り" | "分散";
@@ -131,6 +134,7 @@ export function prepareInvestorUniverse(
   mode: "seed" | "restore",
 ): InvestorUniverse {
   const stocks = g.economy.exchange!;
+  if(g.moneyUnit==="JPY"||stocks.some(x=>x.moneyUnit==="JPY"))throw Error("円投資家の初期配分は未接続です");
   const old = g.economy.investors;
   if (stocks.some((x) => x.funds.length !== old.length))
     throw Error("株主数と投資家数が一致しません");
@@ -281,6 +285,8 @@ export function installInvestorUniverse(g: Game, mode: "seed" | "restore") {
 
 // The market interface contains public information only, never an issuer's book.
 export interface PublicStockSignal {
+  moneyUnit?: "JPY";
+  observations?: {financial:boolean;momentum:boolean;yield:boolean};
   price: number;
   fair: number;
   value: number; // relative valuation discount
@@ -292,10 +298,93 @@ export interface PublicStockSignal {
   repricing?: number;
   news?: number;
 }
+const validYenResult=(r:FinancialResult|undefined)=>r!=null&&Number.isSafeInteger(r.sales)&&r.sales>=0&&
+  Number.isSafeInteger(r.operating)&&Number.isSafeInteger(r.net);
+function revisionFactor(x:Stock,revision:number,week:number,direction:"price"|"yield",ratio:number){
+  const now=x.capitalRevision??0,events=x.capitalRevisions??[];
+  if(!Number.isSafeInteger(revision)||revision<0||revision>now||
+    (revision>0&&week<events[revision-1].week)||(revision<now&&week>events[revision].week))return;
+  for(const e of events.slice(revision)){
+    const up=(e.type==="split")===(direction==="price");
+    ratio=up?ratio*e.multiple:ratio/e.multiple;
+    if(!Number.isFinite(ratio)||ratio<0)return;
+  }
+  return ratio;
+}
+/** The same public-signal weights, with complete observed native earnings
+ * instead of the legacy annualized report, and no future/private facts. */
+export function publicYenStockSignal(x:Stock,week:number):PublicStockSignal|undefined{
+  const quote=publicYenQuote(x,week);
+  if(!quote||!compatiblePublicStockCurrency(x,week))return;
+  const n=quote.units,t={issued:x.issued,lot:x.lot??1},o=x.outlook;
+  const m=companyFinancialMetrics(x,week);
+  const actuals=publishedActuals(o?.actuals??[],week),recent=actuals.at(-1),previous=actuals.at(-2);
+  let report:{bps:number;eps:number;sales:number;growth:number}|undefined;
+  if(m.annual&&m.latest&&recent&&m.latest.last===recent.last){
+    try{
+      // Until the adjustment baseline has an explicit publication period,
+      // do not add accumulated historical cash events a second time.
+      const eq=assertMoney(m.latest.endEquity);
+      report={bps:eq/n,eps:m.annual.net/n,sales:recent.result.sales,
+        growth:previous&&previous.last+1===recent.first&&previous.result.sales>0
+          ?clamp(recent.result.sales/previous.result.sales-1,-0.5,0.5):0};
+    }catch{/* An unsafe or unobserved balance is not a valuation input. */}
+  }
+  const snapshot=o?.consensus?.findLast(r=>r.moneyUnit==="JPY"&&Number.isSafeInteger(r.week)&&r.week>=1&&
+    r.week<=week&&r.forward.last>=week&&r.forward.last-r.forward.first===51&&
+    [r.forward.range.low,r.forward.range.median,r.forward.range.high].every(validYenResult));
+  const range=snapshot?.forward.range,expected=range?.median;
+  const review=o?.reviews?.findLast(r=>r.moneyUnit==="JPY"&&r.week<=week&&Number.isFinite(r.score)&&r.score>=0&&r.score<=100);
+  const trust=(review?.score??50)/100;
+  const scale=expected?Math.max(1,Math.abs(expected.net),expected.sales*0.05):1;
+  const uncertainty=range?clamp(range.high.net/scale-range.low.net/scale,0,2)/2:0;
+  const weight=(0.25+trust*0.4)*(1-uncertainty*0.65);
+  const growth=report?.growth??0;
+  const trend=expected&&!report?weight*clamp(expected.net/Math.max(1,expected.sales),-0.5,0.5):
+    expected&&report?.sales?growth+weight*(clamp(expected.sales/report.sales/4-1,-0.5,0.5)-growth):growth;
+  const fair=report?fairYenStockPrice(t,report.bps,report.eps,trend,expected?{eps:expected.net/n,weight}:undefined):x.price;
+  const surprise=o?.surprises?.findLast(r=>r.moneyUnit==="JPY"&&r.week===week&&Number.isFinite(r.signal));
+  const prior=snapshot?.week===week&&!surprise?o?.consensus?.findLast(r=>r.moneyUnit==="JPY"&&r.week<week&&
+    r.forward.last===snapshot.forward.last&&validYenResult(r.forward.range.median)):undefined;
+  const revision=prior&&expected?Math.tanh(expected.net/scale-prior.forward.range.median.net/scale):0;
+  const launchEvent=x.releaseAttention?.week===week&&Number.isFinite(x.releaseAttention.change)
+    ?clamp(x.releaseAttention.change*0.6,-0.6,0.6):undefined;
+  const news=surprise?.signal??(launchEvent==null?revision:prior?0.7*revision+0.3*launchEvent:launchEvent);
+  const earlier=x.bars.filter(b=>b.week<=week-4).at(-1);
+  const relative=earlier&&Number.isSafeInteger(earlier.close)&&earlier.close>0
+    ?revisionFactor(x,earlier.revision??0,earlier.week,"price",x.price/earlier.close):undefined;
+  const momentum=relative==null?0:clamp(relative-1,-0.5,0.5);
+  let payoutYield=0,yieldObserved=true;
+  for(const p of x.payouts.filter(r=>r.week<=week&&week-r.week<52)){
+    if(p.moneyUnit!=="JPY"||!Number.isSafeInteger(p.amount)||p.amount!<=0||!Number.isFinite(p.per)||p.per<=0||p.per>p.amount!){
+      yieldObserved=false;break;
+    }
+    if(!(x.capitalRevision??0)){payoutYield+=p.per/x.price;continue;}
+    if(!p.componentsComplete||!p.components?.length){yieldObserved=false;break;}
+    try{
+      if(sumMoney(p.components.map(c=>c.amount))!==p.amount||
+        p.components.reduce((v,c)=>v+c.amount/c.units,0)!==p.per)throw Error("配当明細不一致");
+      for(const c of p.components){
+        if(!Number.isSafeInteger(c.amount)||c.amount<=0||!Number.isSafeInteger(c.units)||c.units<=0)
+          throw Error("配当明細不正");
+        const r=revisionFactor(x,c.revision,p.week,"yield",c.amount/c.units/x.price);
+        if(r==null)throw Error("配当revision不明");
+        payoutYield+=r;
+      }
+    }catch{yieldObserved=false;break;}
+  }
+  if(!Number.isFinite(payoutYield))yieldObserved=false;
+  return {moneyUnit:"JPY",observations:{financial:!!report,momentum:relative!=null,yield:yieldObserved},
+    price:x.price,fair,value:clamp(fair/x.price-1,-0.75,1),growth:clamp(trend,-0.5,0.5),
+    news,yield:yieldObserved?clamp(payoutYield,0,0.25):0,momentum,
+    risk:clamp((report?Number(report.bps<=0)*0.5+(report.eps<0?0.25:0):0.35)+
+      Math.abs(momentum)*0.5+uncertainty*0.15,0,1),announced:!!report};
+}
 export function publicStockSignal(
   x: Stock,
   week: number,
 ): PublicStockSignal | undefined {
+  if(x.moneyUnit==="JPY")return publicYenStockSignal(x,week);
   if (!x.listed || !Number.isFinite(x.price) || x.price <= 0) return;
   const n = x.issued - x.treasury;
   if (n <= 0) return;
@@ -410,21 +499,51 @@ export function investorScore(profile: InvestorProfile, s: PublicStockSignal) {
 }
 
 export interface InvestorMarket {
+  moneyUnit?: "JPY";
+  week?: number;
+  terms?: Map<number,YenStockTerms>;
   quotes: Map<number, PublicStockSignal>;
   listed: number[];
   positions: Map<number, Map<number, number>>;
-  portfolioValue: number[];
+  portfolioValue: (number|undefined)[];
 }
 /** Build once per week. One linear pass over existing dense holdings only.
  * No per-investor scan/ranking of every company is required. Failed IDs must be
  * passed from the public trading-halt status supplied by the settlement engine.
  */
+/** A native portfolio's missing/unsafe marked-to-market input cannot be
+ * converted into nonexistent free buying capacity. */
+export function yenInvestorMarket(
+  stocks:readonly Stock[],count:number,week:number,halted:ReadonlySet<number>=new Set()
+):InvestorMarket{
+  if(!Number.isSafeInteger(count)||count<0||!Number.isSafeInteger(week)||week<1||
+    stocks.some(x=>x.moneyUnit!=="JPY"||x.funds.length!==count||
+      x.funds.some(q=>!Number.isSafeInteger(q)||q<0)||sumMoney(x.funds)>x.issued-x.treasury))
+    throw Error("円投資家市場の通貨・保有株数が不正です");
+  const quotes=new Map<number,PublicStockSignal>(),terms=new Map<number,YenStockTerms>(),
+    positions=new Map<number,Map<number,number>>(),portfolioValue=Array(count).fill(0) as (number|undefined)[];
+  for(const [id,x] of stocks.entries()){
+    if(!x.listed||halted.has(id))continue;
+    const q=publicYenQuote(x,week),signal=q?publicYenStockSignal(x,week):undefined,t={issued:x.issued,lot:x.lot??1};
+    if(signal){quotes.set(id,signal);terms.set(id,t);}
+    for(const [i,qty] of x.funds.entries()){
+      if(qty<=0)continue;
+      let held=positions.get(i);if(!held)positions.set(i,held=new Map());
+      held.set(id,qty);
+      if(!q||portfolioValue[i]==null){portfolioValue[i]=undefined;continue;}
+      try{portfolioValue[i]=addMoney(portfolioValue[i]!,yenStockAmount(t,q.lotPrice,qty));}
+      catch{portfolioValue[i]=undefined;}
+    }
+  }
+  return {moneyUnit:"JPY",week,quotes,terms,listed:[...quotes.keys()],positions,portfolioValue};
+}
 export function investorMarket(
   stocks: readonly Stock[],
   count: number,
   week: number,
   halted: ReadonlySet<number> = new Set(),
 ): InvestorMarket {
+  if(stocks.some(x=>x.moneyUnit==="JPY"))return yenInvestorMarket(stocks,count,week,halted);
   const quotes = new Map<number, PublicStockSignal>();
   const positions = new Map<number, Map<number, number>>();
   const portfolioValue = Array(count).fill(0) as number[];
@@ -479,6 +598,47 @@ export interface InvestorIntent {
  * Enforce residual cash/holdings again at actual matching. Trade only
  * when the counterparty and price cross. One side per investor/target.
  */
+function nativeInvestorIntents(market:InvestorMarket,v:Investor,investor:number,seed:number,week:number):InvestorIntent[]{
+  const profile=v.profile;
+  if(!Number.isSafeInteger(investor)||investor<0||investor>=market.portfolioValue.length||!Number.isSafeInteger(week)||week<1||market.week!==week)
+    throw Error("円投資家注文の主体または実週が不正です");
+  if(!profile)return [];
+  if(!styles.includes(profile.style)||!["機関","個人"].includes(profile.kind)||
+    ![profile.risk,profile.reserve,profile.maxPosition,profile.activity].every(n=>Number.isFinite(n)&&n>=0&&n<=1)||
+    !Number.isSafeInteger(profile.targetHoldings)||profile.targetHoldings<1||
+    !Number.isSafeInteger(profile.horizon)||profile.horizon<1||assertMoney(v.budget)<0)
+    throw Error("円投資家選好・財布が不正です");
+  const value=market.portfolioValue[investor];
+  if(value==null)return [];
+  let netAssets:number;
+  try{netAssets=addMoney(v.budget,value);}catch{return [];}
+  const held=market.positions.get(investor)??new Map<number,number>();
+  let available=Math.max(0,Math.floor(v.budget-netAssets*profile.reserve)),
+    slots=Math.max(0,profile.targetHoldings-held.size);
+  const candidates=investorCandidates(market,profile,investor,seed,week)
+    .filter(target=>market.quotes.has(target))
+    .map(target=>({target,s:market.quotes.get(target)!}))
+    .map(({target,s})=>({target,s,score:investorScore(profile,s)+(unit(seed,week,investor,target,239)-0.5)*0.12}))
+    .sort((a,b)=>b.score-a.score||a.target-b.target);
+  const intents:InvestorIntent[]=[];
+  for(const {target,s,score} of candidates){
+    const t=market.terms?.get(target);
+    if(!t||s.moneyUnit!=="JPY")throw Error("円投資家注文の銘柄単位が不正です");
+    const qty=held.get(target)??0,tilt=(unit(seed,week,investor,target,251)-0.5)*0.08,
+      base=s.price*(1+(s.repricing??0)+tilt),exposure=yenStockAmount(t,s.price,qty),
+      cap=netAssets*profile.maxPosition,step=profile.kind==="機関"?4:1;
+    if(qty>0&&(score<-.09||exposure>cap*1.2||unit(seed,week,investor,target,257)<.2)){
+      const limit=boundedYenQuote(t,base*(1+clamp(score*.1,-.06,.03)));
+      intents.push({investor,target,side:"sell",limit,qty:Math.min(qty,step),score});
+    }else if(score>-.025&&available>0&&(qty||slots>0)){
+      const limit=boundedYenQuote(t,base*(1+clamp(score*.1,0,.06)));
+      const buy=Math.min(step,t.issued,Math.floor(available/limit),Math.floor(Math.max(0,cap-exposure)/limit));
+      if(buy>0){intents.push({investor,target,side:"buy",limit,qty:buy,score});
+        available=subtractMoney(available,yenStockAmount(t,limit,buy));if(!qty)slots--;}
+    }
+  }
+  return intents;
+}
 export function investorIntents(
   market: InvestorMarket,
   v: Investor,
@@ -486,6 +646,7 @@ export function investorIntents(
   seed: number,
   week: number,
 ): InvestorIntent[] {
+  if(market.moneyUnit==="JPY")return nativeInvestorIntents(market,v,investor,seed,week);
   const profile = v.profile;
   if (!profile) return [];
   const held = market.positions.get(investor) ?? new Map<number, number>();

@@ -62,6 +62,8 @@ function suppliers(g: Game) {
   return links;
 }
 export function* proposals(g: Game, week: number): Generator<Proposal> {
+  if(g.moneyUnit==="JPY"||g.economy.exchange?.some(x=>x.moneyUnit==="JPY"))
+    throw Error("円法人資本policyは未接続です");
   if (week <= 1 || week % 13 !== 1) return;
   const e = g.economy,
     stocks = e.exchange!,
