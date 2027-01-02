@@ -1252,3 +1252,65 @@ test("円新法人slot追加は実退出pendingと閉鎖済み退出履歴の親
   assert.deepEqual(after.group.rows[1].exits[0],{...original,parent:old+2});
   assert.equal(r.group.rows[1].exits[0].parent,old+1);auditYenGroupBasis(after);
 });
+
+function formationFixture(){
+  const g=fixture();g.week=1;g.items=[];g.units=[{name:"営業",role:2,ids:[0],task:{role:2,item:0,label:"営業",company:0,buy:false,count:1}}];
+  g.people=[{name:"実在社員",gender:"male",salary:301,skills:[50,60,70],hired:true,unit:"営業"}];
+  g.economy.profiles=[{age:35,employer:null,executive:undefined,retired:false,job:2,preference:2,experience:99,
+    familiarity:{2:{p:55}},career:["入社"],assignments:[]}];
+  g.economy.groups=[];g.economy.contracts=[];g.economy.trades=[];g.economy.markets=[];g.controlledId=g.companies.length;g.seed=42;
+  for(const f of g.economy.firms)f.business={units:[],groups:[],inventory:{},bank:0,brand:0};
+  closeGroupFixture(g,1);g.week=2;
+  g.economy.profiles[0].assignments=[{from:1,to:1,company:g.companies.length,place:"営業",job:"営業",active:1}];
+  return g;
+}
+const establish=(g,overrides={},allocation)=>groupAction(g,{type:"groupAction",action:"reorganize",draft:{
+  kind:"establish",source:g.companies.length,name:"新会社",capital:301,mode:"direct",ceo:0,
+  selected:[g.companies.length+":person:0"],placement:{},...overrides},allocation});
+test("円実現金子会社設立：301円親出資、実内部CEO移籍・現金総額・100%取得basis・非上場、取得週CF相殺",()=>{
+  const g=formationFixture(),old=g.companies.length,prior=JSON.stringify(g),cash=totalCash(g),q=establish(g),
+    f=q.economy.firms[old],x=q.economy.exchange[old],b=q.group.basis[old];
+  assert.equal(JSON.stringify(g),prior);assert.equal(totalCash(q),cash);
+  assert.equal(q.companies.length,old+1);assert.equal(q.cash,g.cash-301);
+  assert.equal(q.book.balance[A.Securities],g.book.balance[A.Securities]+301);
+  assert.equal(f.book.balance[A.Cash],301);assert.equal(f.book.balance[A.Capital],-301);assert.ok(f.book.delta.every(v=>v===0));
+  assert.equal(x.issued,100);assert.equal(x.founder,0);assert.equal(x.holders[old+1].cost,301);
+  assert.equal(x.price,3);assert.equal(x.quoteWeek,undefined);assert.deepEqual(x.bars,[]);
+  assert.equal(b.cost,301);assert.equal(b.net,301);assert.equal(b.goodwill,0);assert.equal(b.parent,old+1);assert.equal(b.ratio,1);
+  assert.equal(q.group.capital,undefined);assert.equal(f.business.direct,true);assert.equal(access(q,old).mayDirect,true);
+  assert.equal(f.ceo.person,0);assert.equal(f.ceo.name,g.people[0].name);assert.equal(q.people[0].salary,g.people[0].salary);
+  assert.equal(q.people[0].hired,false);assert.equal(q.people[0].unit,null);assert.equal(q.economy.profiles[0].employer,old);
+  assert.equal(q.economy.profiles[0].executive,old);assert.equal(q.economy.profiles[0].experience,99);
+  assert.deepEqual(q.economy.profiles[0].familiarity,g.economy.profiles[0].familiarity);
+  assert.equal(q.economy.profiles[0].assignments[0].company,old+1);assert.equal(q.economy.profiles[0].assignments[0].to,1);
+  assert.deepEqual(q.units[0].ids,[]);assert.equal(f.business.units.length,0);auditYenGroupBasis(q);
+  closeGroupFixture(q,2);closeGroup(q,2);const row=q.group.rows.at(-1);
+  assert.equal(row.cash,g.cash);assert.equal(row.investingCF,0);assert.equal(row.financingCF,0);assert.equal(row.operatingCF,0);
+  assert.equal(row.goodwill,0);assert.equal(row.minority,0);assert.equal(row.sales,0);
+});
+test("円実親法人からの資本・CEO移籍：homeは未出資、実親のBook/所属のみ、合併・外部CEO・複数移管は拒否",()=>{
+  const g=exitFixture(),parent=1;
+  g.items=[];g.units=[];g.economy.groups=[];g.economy.markets=[];g.economy.contracts=[];g.economy.trades=[];
+  g.people=[{name:"親法人社員",gender:"male",skills:[50],salary:123,hired:false,unit:"生産"}];
+  g.economy.profiles=[{age:40,employer:parent,executive:undefined,retired:false,career:[],assignments:[],experience:20}];
+  for(const [i,f] of g.economy.firms.entries()){
+    f.business??={inventory:{},units:[],groups:[],bank:0,brand:0};f.business.units=[];
+    if(i===parent){f.business.groups=[];f.business.units=[{name:"生産",role:1,ids:[0],task:{role:1,item:0,label:"生産"}}];}
+  }
+  const before=JSON.stringify(g),capital=100,d={source:parent,selected:[parent+":person:0"],capital,mode:"autonomous"};
+  unchanged(g,()=>establish(g,{...d,ceo:undefined,externalCEO:0,selected:[]}),/内部CEO/);
+  unchanged(g,()=>establish(g,{...d,selected:[parent+":person:0",parent+":unit:0"]}),/内部CEO/);
+  unchanged(g,()=>establish(g,d,{inventory:{0:1}}),/内部CEO/);
+  unchanged(g,()=>establish(g,{...d,capital:2000}),/実現預金/);
+  const corrupt=structuredClone(g);corrupt.units=[{name:"別会社",role:1,ids:[0]}];
+  unchanged(corrupt,()=>establish(corrupt,d),/別法人/);
+  const q=establish(g,d),id=g.companies.length,f=q.economy.firms[id];
+  assert.equal(JSON.stringify(g),before);assert.equal(totalCash(q),totalCash(g));assert.deepEqual(q.book,g.book);
+  assert.equal(q.economy.firms[parent].book.balance[A.Cash],g.economy.firms[parent].book.balance[A.Cash]-capital);
+  assert.equal(q.group.basis[id].parent,parent);assert.equal(q.group.basis[id].goodwill,0);
+  assert.equal(f.ceo.person,0);assert.equal(q.economy.profiles[0].employer,id);assert.equal(q.people[0].salary,123);
+  assert.deepEqual(q.economy.firms[parent].business.units[0].ids,[]);assert.equal(f.business.direct,false);
+  auditYenGroupBasis(q);closeGroupFixture(q,2);closeGroup(q,2);
+  assert.equal(q.group.rows.at(-1).cash,g.group.rows.at(-1).cash);
+  assert.equal(q.group.rows.at(-1).investingCF,0);
+});

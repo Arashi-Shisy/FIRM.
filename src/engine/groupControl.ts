@@ -1,4 +1,5 @@
 import { requirePlayableMoneyWorld } from "./money";
+import {establishYenCashSubsidiary} from "./yenEstablish";
 import {yenGroupLoan,yenGroupCapital} from "./yenGroupFinance";
 import { A, assets, post, carrying } from "./accounting";
 import { firmState } from "./business";
@@ -396,6 +397,8 @@ export function finance(
   refresh(g, id);
 }
 export function groupAction(state: Game, c: GroupCommand) {
+  if(state.moneyUnit==="JPY"&&c.action==="reorganize"&&c.draft.kind==="establish")
+    return establishYenCashSubsidiary(state,c.draft,c.allocation);
   if(state.moneyUnit==="JPY"&&c.action==="sell")return nativeGroupSale(state,c.id,c.amount);
   if(state.moneyUnit==="JPY"&&(c.action==="loan"||c.action==="repay"))
     return yenGroupLoan(state,c.id,c.action,c.amount);

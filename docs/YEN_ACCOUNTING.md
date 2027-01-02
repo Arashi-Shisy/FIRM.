@@ -290,8 +290,15 @@
 
 検証：候補 `cc8e5d5380264af94055c1a532b3191a79a87595`、[CI 53276022648](https://github.com/Arashi-Shisy/FIRM./actions/runs/53276022648) 全5job、重点222/222・全633/633・build・全17browser・旧全30状態SHA一致（除外0）。
 
-## B3-2e3a1：円新法人slotと実home参照の移動（候補）
+## B3-2e3a1：円新法人slotと実home参照の移動（検証済み）
 
 - 明示円世界で無資本・無資産・無負債・人員/組織/実運営なしの未上場空slotを挿入する検証境界。未公表のnominal1創業者取引単位・財布0円のみ所有正本に置き、実創業/CEO/資本/公開/売上履歴は作らない。NPCの既存ID不変、home IDだけ旧末尾から新末尾へ。
 - 既存shiftHomeの契約/取引先/市場/製品Ref/人員assignments/news/株主/連結loan・basis・move remapを原本から隔離したcopy上で適用。円固有の同週退出pending・過去連結reportの親ID、homeデスクの明示会社/backup/trade参照も移動。全旧会社IDの範囲と新slotへの誤参照を前後検査（-1内部sentinelとSKU/人員idは別）。実製造者の安定home/firm:nラベル、採算・セグメント実額/業種指数の安定構成キーを変えない。実元帳・既存stock（株主/参照IDのみ移動）・既存財布/乱数一致、重複/不正ref/旧単位は拒否、原本不変。
 - 旧直接shiftHome/incorporateへの円流入は明示guard。空slotは一般ゲームの創業/設立ではなく次の実資本接続用の合成検証。実法人設立・人員/組織/資産移管、吸収・閉鎖、人材・市場戦略を伴うNPC新規創業は後段。既存NPC起業/経済調整を変えずCodex統合境界を保持。
+
+検証：候補 `88ff94299898cae0442ff9cf1a4c28405227bd20`、[CI 53277166205](https://github.com/Arashi-Shisy/FIRM./actions/runs/53277166205) 全5job、重点224/224・全635/635・build・全17browser・旧全30状態SHA一致（除外0）。
+
+## B3-2e3a2a：実円現金出資と内部CEO1名で子会社設立（候補）
+
+- 明示JPY groupAction.reorganize establishの実完全支配経路の親会社、実出資余力、実内部社員本人を選んだ1personのみ接続。広い組織/資産/契約配分・外部候補・吸収は別工程。実旧部署/ユニット配置の解除、実雇用法人/CEO・経歴及び既存給与/品目経験を維持、虚構の過去勤務や同週就労履歴を追加しない。兼務/重複配置/出向/不明な所属は原子拒否。
+- 円空slot→親Cash/Securities実全額、子は実資本金のopening Book、100取引単位すべて親保有・原価＝実出資、取得時純資産＝実出資・goodwill0。非上場参考価格は従来資本金/100の円丸め（下限1）・実公開quote/実約定なし。新設期初cashは取得cashとして親ICFと相殺するので、別の内部capital週累積は加えない。実総cash保存、既存元帳・取得basisの鏡像監査、実設立/CEO事実、同じ実取得週からの連結CF整合を確認。NPC経営・外部CEO採用などの給与条件/市場統合は別境界。一般円world未開放。
