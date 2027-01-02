@@ -902,7 +902,7 @@ test("円実グループ貸付・分割返済・最終残額、実財布/Loan/Se
   assert.deepEqual(done.economy.firms[1].book.balance,q.economy.firms[1].book.balance);
   assert.equal(done.economy.firms[1].book.internalDebt,0);auditYenGroupBasis(done);
 });
-test("円内部金融の少数株主保護・外部/停止・貸付/返済不足・overflow・未接続出資を原子拒否",()=>{
+test("円内部金融の少数株主保護・外部/停止・貸付/返済不足・overflowを原子拒否",()=>{
   const g=acquisitionFixture(),major=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6}),
     full=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
   const command=(g,action,amount,id=1)=>groupAction(g,{type:"groupAction",action,id,amount});
@@ -911,11 +911,53 @@ test("円内部金融の少数株主保護・外部/停止・貸付/返済不足
   unchanged(full,()=>command(full,"loan",501),/資金不足/);
   unchanged(full,()=>command(full,"loan",1.1),/金額/);
   unchanged(full,()=>command(full,"repay",1),/貸付残高/);
-  unchanged(full,()=>command(full,"fund",1),/未接続/);
+  unchanged(full,()=>command(full,"mode",1),/未接続/);
   const q=command(full,"loan",1);
   unchanged(q,()=>command(q,"repay",2),/貸付残高/);
   const overflow=structuredClone(full);overflow.group.capital=MAX_MONEY;
   unchanged(overflow,()=>command(overflow,"loan",1),/安全/);
   full.economy.firms[1].book.failed=1;
   unchanged(full,()=>command(full,"loan",1),/完全支配/);
+});
+
+test("円完全子会社への実内部出資：全払込額301円と最低1単位、実Book/basis/内部CFのみ増加",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  const original=structuredClone(q.group.basis[1]),before=JSON.stringify(q),cash=totalCash(q);
+  const fund=(g,amount)=>groupAction(g,{type:"groupAction",action:"fund",id:1,amount});
+  const a=fund(q,301),x=a.economy.exchange[1];
+  assert.equal(JSON.stringify(q),before);assert.equal(totalCash(a),cash);
+  assert.equal(x.issued,11);assert.equal(x.holders[2].qty,11);assert.equal(x.holders[2].cost,1501);
+  assert.equal(x.quoteWeek,undefined);assert.deepEqual(x.bars,[]);
+  assert.equal(a.cash,q.cash-301);assert.equal(a.book.balance[A.Securities],q.book.balance[A.Securities]+301);
+  assert.equal(a.economy.firms[1].book.balance[A.Cash],q.economy.firms[1].book.balance[A.Cash]+301);
+  assert.equal(a.economy.firms[1].book.balance[A.Capital],q.economy.firms[1].book.balance[A.Capital]-301);
+  assert.equal(a.group.capital,301);assert.deepEqual(a.group.basis[1],{...original,cost:1501});auditYenGroupBasis(a);
+  const b=fund(a,1);assert.equal(b.economy.exchange[1].issued,12);assert.equal(b.group.capital,302);
+  assert.equal(b.group.basis[1].cost,1502);assert.equal(totalCash(b),cash);auditYenGroupBasis(b);
+  unchanged(b,()=>fund(b,199),/出資余力/);
+});
+test("円上場内部出資は現株価・実足不変、現在資本snapshotの実週と総合/業種指数を中立化",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:120,qty:10,minimum:10});
+  const x=q.economy.exchange[1];x.listed=true;x.quoteWeek=1;
+  indexReady(q);recordBoth(q);q.week=15;
+  const prior=JSON.stringify(q),old=q.economy.stockIndex.divisor,cap=indexCapital(q).cap;
+  const r=groupAction(q,{type:"groupAction",action:"fund",id:1,amount:301}),after=r.economy.exchange[1];
+  assert.equal(JSON.stringify(q),prior);assert.equal(after.quoteWeek,15);assert.equal(after.price,x.price);
+  assert.deepEqual(after.bars,x.bars);assert.equal(after.adjustment,301);
+  near(indexCapital(r).cap/r.economy.stockIndex.divisor,cap/old);
+  recordBoth(r);near(broad(r).value,100);near(sector(r).points.at(-1).value,100);
+});
+test("円監督下の非上場少数株主付き子会社に実総額配当：実親6割・外部創業者4割、同じpayout履歴",()=>{
+  const g=acquisitionFixture(),q=stockOrder(g,{type:"acquire",target:1,price:200,qty:6,minimum:6});profit(q,1,100);
+  const before=JSON.stringify(q),cash=totalCash(q),b=q.group.basis[1];
+  const command=(amount)=>groupAction(q,{type:"groupAction",action:"dividend",id:1,amount});
+  const r=command(100),x=r.economy.exchange[1];
+  assert.equal(JSON.stringify(q),before);assert.equal(totalCash(r),cash);
+  assert.equal(r.cash,q.cash+60);assert.equal(r.group.income,60);assert.equal(x.founderCash,q.economy.exchange[1].founderCash+40);
+  assert.equal(x.holders[2].income,60);assert.equal(x.payouts.at(-1).amount,100);
+  assert.equal(x.quoteWeek,undefined);assert.deepEqual(x.bars,[]);assert.deepEqual(r.group.basis[1],b);
+  assert.equal(r.group.capital,undefined);auditYenGroupBasis(r);
+  unchanged(q,()=>command(11),/倍数/);unchanged(q,()=>command(110),/剰余金/);
+  unchanged(q,()=>groupAction(q,{type:"groupAction",action:"fund",id:1,amount:10}),/完全支配/);
+  q.group.income=MAX_MONEY;unchanged(q,()=>command(10),/安全/);
 });
