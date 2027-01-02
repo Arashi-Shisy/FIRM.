@@ -1,3 +1,5 @@
+import type { YenObservationPatch } from "./yenTradeObservations";
+import type { YenSaleObservation } from "./yenTransactions";
 import type { Game, Task, Unit, Item } from "./types";
 import { isTrade } from "./types";
 import { lines } from "./portfolio";
@@ -278,6 +280,31 @@ export function recordProfitSale(
       ? { wholesaleQty: qty, wholesaleSales: sales, wholesaleCost: cost }
       : { retailQty: qty, retailSales: sales, retailCost: cost },
   );
+}
+// Prepare only the affected SKU flow. Neither the WeakMap nor the source
+// row may be written until all parties and observers have passed validation.
+export function prepareProfitYenSale(
+  g: Game, event: YenSaleObservation,
+): YenObservationPatch | undefined {
+  if (g.moneyUnit !== "JPY" || g.book?.moneyUnit !== "JPY") throw Error("円会計の採算観測ではありません");
+  const c = captures.get(g);
+  if (!c) return;
+  if (c.week !== g.week) throw Error("採算の観測週が不一致です");
+  const key = itemTarget(event.sku), prior = c.flows[key];
+  const previous = { ...prior }, draft: ProductFlows = { [key]: { ...prior } };
+  recordProfitFlow(draft, key, event.channel === "wholesale"
+    ? { wholesaleQty: event.quantity, wholesaleSales: event.amount, wholesaleCost: event.cost }
+    : { retailQty: event.quantity, retailSales: event.amount, retailCost: event.cost });
+  return {
+    check() {
+      if (captures.get(g) !== c || c.week !== g.week ||
+          c.flows[key] !== prior ||
+          Object.keys(prior ?? {}).length !== Object.keys(previous).length ||
+          Object.entries(previous).some(([k, v]) => prior?.[k as keyof typeof previous] !== v))
+        throw Error("採算の取引観測計画が古くなりました");
+    },
+    apply() { if (draft[key]) c.flows[key] = draft[key]; },
+  };
 }
 export function recordProfitMaterial(
   g: Game,

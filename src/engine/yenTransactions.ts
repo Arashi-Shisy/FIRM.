@@ -1,3 +1,4 @@
+import { prepareYenTradeObservations, type YenTradeObservationContext } from "./yenTradeObservations";
 import { A, carrying, playerPost, receiveExactTotal, sell } from "./accounting";
 import { sliceQuality, sliceRange, stockSlices, type StockSlice } from "./inventoryLots";
 import type { Manufacturer } from "./companySegments";
@@ -46,6 +47,8 @@ interface YenTradeOptions {
   exactSlices?: readonly StockSlice[];
   /** Common event-level observation, preflighted before any posting commits. */
   previousObservation?: YenObservationTotals;
+  /** Explicit fixture only; production market observers are not connected. */
+  observations?: YenTradeObservationContext;
   /** Optional caller-owned aggregate; return a new value only on success. */
   previous?: YenTradeTotals;
 }
@@ -195,7 +198,7 @@ function observation(
  */
 export function transactJPY({
   seller, buyer, quantity, unitPrice, credit = false, filter, previous,
-  exactSlices, previousObservation,
+  exactSlices, previousObservation, observations,
 }: YenTradeOptions) {
   if (nonnegative(quantity) < 1 || nonnegative(unitPrice) < 1)
     throw Error("取引単価または数量が不正です");
@@ -264,6 +267,10 @@ export function transactJPY({
     if (origins.length) addLots(to.item, origins);
     carrying(to.item, "JPY");
   }
+  // All observer plans are prepared against live original owners before any
+  // ledger/physical draft is applied. No external callback participates.
+  const plan = observations ? prepareYenTradeObservations(seller, buyer, event, observations) : undefined;
+  plan?.commit();
   commit(seller, from);
   if (buyer && to) commit(buyer, to);
   return { quantity, unitPrice, amount, cost, quality, origins, totals, event, observed };
