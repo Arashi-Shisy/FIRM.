@@ -3,6 +3,8 @@ import type { Game, Item, Task, Unit } from "./types";
 import { field, skill, materials } from "./catalog";
 import { throughput } from "./design";
 import { A, playerPost, type Book } from "./accounting";
+import { convertMoney, resolveMoneyUnit, type MoneyUnit } from "./money";
+import { installYenFacility, disposeYenFacility, yenEquipmentSummary } from "./yenEquipment";
 
 export type Facility = [
   value: number,
@@ -28,7 +30,9 @@ export function operatingCost(p: Item) {
   if (p.mat) return Math.max(1, Math.min(4, Math.floor(p.price * 0.5)));
   return field(p) === "自動車" ? 4 : field(p) === "家電" ? 2 : 1;
 }
-export function packageFor(key: string, large = false) {
+export function packageFor(key: string, large = false, moneyUnit?: MoneyUnit) {
+  const yen = resolveMoneyUnit(moneyUnit) === "JPY";
+  const native = (n: number) => yen ? convertMoney(n, "legacy-man", "JPY") : n;
   const store = key === retail,
     heavy = key.startsWith("自動車");
   const base = store ? 52 : heavy ? 130 : key.endsWith("生産設備") ? 78 : 104;
@@ -36,15 +40,15 @@ export function packageFor(key: string, large = false) {
   return {
     key,
     capacity: large ? 30 : 10,
-    cost,
+    cost: native(cost),
     // Routine servicing and fixed overhead, even when idle or fully depreciated.
     // Use the standard facility package, not its carrying value.
     // Store overhead also covers rent and fixed premises costs.
-    fee: store
+    fee: native(store
       ? large
         ? 3
         : 1
-      : Math.max(large ? 2 : 1, Math.round(cost / 70)),
+      : Math.max(large ? 2 : 1, Math.round(cost / 70))),
     life: large ? 208 : 104,
     used: 0,
   };
@@ -52,6 +56,7 @@ export function packageFor(key: string, large = false) {
 // Align loaded equipment to the current maintenance schedule. No new asset,
 // charge, depreciation or history is created during migration.
 export function migrateFacilityFees(b?: Book) {
+  if (resolveMoneyUnit(b?.moneyUnit) === "JPY") throw Error("円設備の旧維持費移行は未接続です");
   for (const [, , s] of b?.equipment ?? [])
     if (s) s.fee = packageFor(s.key, s.capacity > 10).fee;
 }
@@ -95,6 +100,7 @@ export function holdings(b?: Book) {
   return groups;
 }
 export function upkeep(b?: Book) {
+  if (b && resolveMoneyUnit(b.moneyUnit) === "JPY") return yenEquipmentSummary(b).fee;
   return b?.equipment.reduce((n, lot) => n + (lot[2]?.fee ?? 0), 0) ?? 0;
 }
 export type LineSize = NonNullable<Unit["facilityLine"]>;
@@ -183,6 +189,8 @@ export function configureFacilityLine(
   size: LineSize | null,
   buy = false,
 ) {
+  if (resolveMoneyUnit(g.moneyUnit) === "JPY" || resolveMoneyUnit(g.book?.moneyUnit) === "JPY")
+    throw Error("円設備の専用ライン設定は未接続です");
   if (!u || (u.role !== 1 && u.role !== 3))
     throw Error("生産または小売ユニットを指定してください");
   if (size === null) {
@@ -290,6 +298,8 @@ export function requirement(g: Game, key: string, except?: Unit) {
   );
 }
 export function install(g: Game, key: string, large = false) {
+  if (resolveMoneyUnit(g.moneyUnit) === "JPY" || resolveMoneyUnit(g.book?.moneyUnit) === "JPY")
+    return installYenFacility(g, key, large);
   const s = packageFor(key, large);
   if (key !== retail && !g.items.some((p) => facility(p) === key))
     throw Error("投資対象を確認してください");
@@ -308,6 +318,8 @@ export function dispose(
   large = false,
   selected?: number,
 ) {
+  if (resolveMoneyUnit(g.moneyUnit) === "JPY" || resolveMoneyUnit(g.book?.moneyUnit) === "JPY")
+    return disposeYenFacility(g, key, large, selected);
   const b = g.book!;
   const i =
     selected ??
@@ -323,6 +335,8 @@ export function dispose(
 // Old lots keep their carrying amounts and remaining lives. Existing operations
 // without a booked asset are treated as fully depreciated at conversion.
 export function fitOpening(g: Game, seed = false) {
+  if (resolveMoneyUnit(g.moneyUnit) === "JPY" || resolveMoneyUnit(g.book?.moneyUnit) === "JPY")
+    throw Error("円設備の初期移行は未接続です");
   const b = g.book!;
   if (seed) {
     const specs = g.units.flatMap((u) => {

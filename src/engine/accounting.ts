@@ -26,6 +26,7 @@ import {
   subtractMoney,
   type MoneyUnit,
 } from "./money";
+import { yenFacilityDepreciation } from "./yenFacilityMath";
 import { operatingForecast } from "./operatingForecast";
 
 // Signed trial balance in the book's native unit. Missing marker is legacy 万円.
@@ -161,7 +162,7 @@ export function playerBook(g: Game) {
     1000 + g.economy.proceeds,
   );
 }
-type Posting = readonly [dr: A, cr: A, amount: number];
+export type Posting = readonly [dr: A, cr: A, amount: number];
 function validAccount(a: A) {
   return Number.isSafeInteger(a) && a >= 0 && a < A.Count;
 }
@@ -186,8 +187,8 @@ function preflightJPY(b: Book, entries: readonly Posting[]) {
   if (!balanced(b.balance) || !balanced(b.delta))
     throw Error("貸借残高の不一致");
   const balance = b.balance.slice(), delta = b.delta.slice();
-  let acquired = nonnegativeMoney(b.equipmentCash?.pending.acquired ?? 0);
-  let sold = nonnegativeMoney(b.equipmentCash?.pending.sold ?? 0);
+  let acquired = b.equipmentCash ? nonnegativeMoney(b.equipmentCash.pending.acquired) : 0;
+  let sold = b.equipmentCash ? nonnegativeMoney(b.equipmentCash.pending.sold) : 0;
   for (const [dr, cr, amount] of entries) {
     if (!validAccount(dr) || !validAccount(cr) || dr === cr)
       throw Error("仕訳勘定が不正です");
@@ -234,19 +235,22 @@ export function post(b: Book, dr: A, cr: A, n: number) {
   b.delta[dr] += n;
   b.delta[cr] -= n;
 }
+export function playerPostBatchJPY(g: Game, entries: readonly Posting[]) {
+  if (gameMoneyUnit(g) !== "JPY" || !g.book)
+    throw Error("円会計帳簿がありません");
+  const b = g.book;
+  const next = preflightJPY(b, entries);
+  const debt = nonnegativeMoney(
+    subtractMoney(-next.balance[A.Loan], nonnegativeMoney(b.internalDebt ?? 0)),
+  );
+  commitJPY(b, entries, next);
+  g.cash = next.balance[A.Cash];
+  g.debt = debt;
+}
 export function playerPost(g: Game, dr: A, cr: A, n: number) {
   const unit = gameMoneyUnit(g);
   if (unit === "JPY") {
-    const b = g.book;
-    if (!b) throw Error("円会計帳簿がありません");
-    const entries: Posting[] = [[dr, cr, n]];
-    const next = preflightJPY(b, entries);
-    const debt = nonnegativeMoney(
-      subtractMoney(-next.balance[A.Loan], nonnegativeMoney(b.internalDebt ?? 0)),
-    );
-    commitJPY(b, entries, next);
-    g.cash = next.balance[A.Cash];
-    g.debt = debt;
+    playerPostBatchJPY(g, [[dr, cr, n]]);
     return;
   }
   const b = (g.book ??= playerBook(g));
@@ -535,7 +539,9 @@ function append(
     last[A.Count + 1] = week;
   }
 }
-export function facilityDepreciation(lot: Facility) {
+export function facilityDepreciation(lot: Facility, moneyUnit?: MoneyUnit) {
+  if (resolveMoneyUnit(moneyUnit) === "JPY")
+    return yenFacilityDepreciation(lot[0], lot[1], lot[2]?.cost, lot[2]?.life);
   if (!lot[1]) return 0;
   const s = lot[2];
   return s && s.life !== 260

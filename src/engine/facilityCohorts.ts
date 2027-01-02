@@ -2,9 +2,11 @@ import { A, type Book } from "./accounting";
 import { economyScale } from "./fieldStaff";
 import { facility, packageFor, retail } from "./facilities";
 import type { Game, Item, Unit } from "./types";
+import { resolveMoneyUnit, type MoneyUnit } from "./money";
+import { yenFacilityDepreciation } from "./yenFacilityMath";
 
 /** A physical batch, not a product or a labor capacity multiplier.
- * Financial fields are whole 万円 until the separate currency migration. */
+ * Financial fields use the owning book's native currency (legacy 万円 by default). */
 export interface FacilityCohortSpec {
   key: string;
   kind: "production" | "retail";
@@ -76,8 +78,9 @@ export function aggregateFacilityPackage(
   key: string,
   acquiredWeek: number,
   large = false,
+  moneyUnit?: MoneyUnit,
 ): FacilityCohortSpec {
-  const s = packageFor(key, large);
+  const s = packageFor(key, large, moneyUnit);
   const spec: FacilityCohortSpec = {
     key,
     kind: key === retail ? "retail" : "production",
@@ -476,14 +479,17 @@ export function auditFacilityCohortWorld(g: Game) {
 
 /** Proposed accounting delta for one elapsed operating week. This is intentionally
  * not connected to closeBook. The integration caller must enforce one close per week. */
-export function depreciateFacilityCohorts(cohorts: FacilityCohorts) {
+export function depreciateFacilityCohorts(cohorts: FacilityCohorts, moneyUnit?: MoneyUnit) {
+  const yen = resolveMoneyUnit(moneyUnit) === "JPY";
   aggregateFacilityTotals(cohorts);
   let charge = 0;
   const next = cohorts.map((c) => {
     if (!c.remaining) return c;
     // Each identical physical asset depreciates with the same whole-万円 rounding.
     // Consume the final residual rather than leaving an unusable balance.
-    const perAsset = Math.round(c.unitValue / c.remaining);
+    const perAsset = yen
+      ? yenFacilityDepreciation(c.unitValue, c.remaining, c.unitCost, c.life)
+      : Math.round(c.unitValue / c.remaining);
     charge = sum([charge, multiply(c.count, perAsset)]);
     return {
       ...c,
