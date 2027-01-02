@@ -1,0 +1,77 @@
+name: B3-2e3a2a isolated yen cash subsidiary verification
+on: push
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e329ee3f98bf104bef5bc5abc7ded2e109cc975
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node --import tsx --test tests/money.test.js tests/yen-accounting.test.js tests/yen-transactions.test.js tests/yen-live-trades.test.js tests/yen-payroll.test.js tests/yen-equipment.test.js tests/yen-closing.test.js tests/yen-cash-plan.test.js tests/yen-statements.test.js tests/yen-public-financials.test.js tests/yen-public-outlook.test.js tests/yen-stock-pricing.test.js tests/yen-company-valuation.test.js tests/yen-equity-trade.test.js tests/capital-foundation.test.js tests/capital-integration.test.js tests/stock-pricing.test.js tests/stocks.test.js tests/stock-index.test.js tests/sector-index.test.js tests/guidance.test.js tests/company-segments.test.js tests/stock-outlook.test.js tests/company-comparables.test.js tests/company-scenarios.test.js tests/facility-cohorts.test.js tests/finance.test.js tests/company-financials.test.js
+      - run: npm run build
+      - run: npm test
+  legacy-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [42, 7, 2026]
+    env:
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e329ee3f98bf104bef5bc5abc7ded2e109cc975
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          ref: 88ff94299898cae0442ff9cf1a4c28405227bd20
+          path: baseline-copy
+      - run: |
+          node --import tsx --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {world as oldWorld,advance as oldAdvance,restore as oldRestore} from './baseline-copy/src/engine/index.ts';
+          import {world as newWorld,advance as newAdvance,restore as newRestore} from './src/engine/index.ts';
+          const seed=Number(process.env.SEED), hash=g=>createHash('sha256').update(JSON.stringify(g)).digest('hex');
+          function compare(a,b,label){assert.equal(a.week,b.week);const A=hash(a),B=hash(b);console.log(JSON.stringify({seed,label,week:a.week,A,B}));assert.equal(A,B,label);}
+          for(const companies of [20,500]){
+            const a=oldWorld('旧円会計一致',seed,'b3-1a',{companies}),b=newWorld('旧円会計一致',seed,'b3-1a',{companies}),initial=a.week;
+            for(let t=0;t<=13;t++){
+              if([0,1,13].includes(t)){
+                assert.equal(a.week,initial+t);assert.equal(b.week,initial+t);
+                assert.equal(Object.hasOwn(b,'moneyUnit'),false);
+                assert.equal(Object.hasOwn(b.book ?? {},'moneyUnit'),false);
+                assert.ok(b.economy.firms.every(f=>!Object.hasOwn(f.book ?? {},'moneyUnit')));
+                compare(a,b,companies+'-'+t);
+              }
+              if(t<13){oldAdvance(a);newAdvance(b);}
+            }
+            const raw=JSON.parse(JSON.stringify(a)),c=oldRestore(raw),d=newRestore(raw);
+            compare(c,d,companies+'-restore');
+            oldAdvance(c);newAdvance(d);compare(c,d,companies+'-restored-next');
+          }
+          JS
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e329ee3f98bf104bef5bc5abc7ded2e109cc975
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium --only-shell
+      - run: npm run test:browser
