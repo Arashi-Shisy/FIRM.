@@ -1,4 +1,4 @@
-import { prepareYenExecution, type YenTradeExecution } from "./yenTradeExecution";
+import { prepareYenExecution, prepareYenGroupTrade, type YenTradeExecution } from "./yenTradeExecution";
 import { prepareYenTradeObservations, type YenTradeObservationContext } from "./yenTradeObservations";
 import { A, carrying, playerPost, receiveExactTotal, sell } from "./accounting";
 import { sliceQuality, sliceRange, stockSlices, type StockSlice } from "./inventoryLots";
@@ -216,8 +216,8 @@ export function transactJPY({
     seller.item === buyer.item || buyer.item.own
   )) throw Error("取引当事者または仕入在庫が不正です");
   if (!saleable(seller.item)) throw Error("販売できない商品です");
-  if (seller.state.group || buyer?.state.group || seller.item.deferred || buyer?.item.deferred)
-    throw Error("円会計のグループ取引はまだ未接続です");
+  if (!execution && (seller.state.group || buyer?.state.group || seller.item.deferred || buyer?.item.deferred))
+    throw Error("円会計のグループ取引は実取引境界が必要です");
   const soldCategory = categorySlot(seller);
   if (buyer) {
     const boughtCategory = categorySlot(buyer);
@@ -282,6 +282,7 @@ export function transactJPY({
     : observations;
   const plan = context ? prepareYenTradeObservations(seller, buyer, event, context) : undefined;
   const extra = execution ? prepareYenExecution(execution, seller, buyer, event, credit, to?.item) : undefined;
+  const groupCommit = execution ? prepareYenGroupTrade(seller, buyer, from.item, to?.item, event, credit) : undefined;
   // All execution and observation arithmetic has passed. Market/organization/
   // ledger records are committed only within this synchronous boundary.
   plan?.commit();
@@ -305,5 +306,6 @@ export function transactJPY({
     } else commit(buyer, to);
   }
   extra?.();
+  groupCommit?.();
   return { quantity, unitPrice, amount, cost, quality, origins, totals, event, observed };
 }

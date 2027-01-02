@@ -1,4 +1,4 @@
-import { addMoney, assertMoney } from "./money";
+import { addMoney, assertMoney, subtractMoney } from "./money";
 import { ownerOf } from "./portfolio";
 import { activity } from "./workforce";
 import { recordProductWork } from "./careerExperience";
@@ -68,6 +68,55 @@ function prepareFacilityUse(c: Company, usage: number, indices?: number[]) {
   return () => { for (const row of plan) row.spec.used = row.used; };
 }
 
+/**
+ * Legal-entity sale postings stay gross. Only the shared consolidation
+ * ledger tracks an intra-group sale; physical inventory carries the exact
+ * remaining deferred margin (including negative margin) until withdrawal.
+ */
+export function prepareYenGroupTrade(
+  seller: YenTradeParty,
+  buyer: YenTradeParty | undefined,
+  sellerDraft: Item,
+  buyerDraft: Item | undefined,
+  event: YenSaleObservation,
+  credit: boolean,
+) {
+  const group = seller.state.group;
+  if (buyer && buyer.state.group !== group)
+    throw Error("グループ取引の同一world参照が不一致です");
+  const sourceMargin = assertMoney(seller.item.deferred ?? 0);
+  const remainingMargin = assertMoney(sellerDraft.deferred ?? 0);
+  const removedMargin = subtractMoney(sourceMargin, remainingMargin);
+  const targetMargin = assertMoney(buyer?.item.deferred ?? 0);
+  if (!group) {
+    if (sourceMargin || remainingMargin || targetMargin)
+      throw Error("グループ外の在庫に内部未実現利益があります");
+    return;
+  }
+  if (!group.basis || typeof group.basis !== "object" || Array.isArray(group.basis))
+    throw Error("グループの所属情報が不正です");
+  const home = seller.state.companies.length;
+  const member = (id: number) => id === home || !!group.basis[id];
+  const sourceMember = member(seller.companyId), targetMember = buyer && member(buyer.companyId);
+  if ((!sourceMember && (sourceMargin || remainingMargin)) ||
+      (!targetMember && targetMargin) ||
+      (buyer && !buyer.item.qty && targetMargin) ||
+      (!sellerDraft.qty && remainingMargin))
+    throw Error("グループ外または在庫のない内部未実現利益が不正です");
+  const sales = nonnegative(group.sales), creditSales = nonnegative(group.credit);
+  if (creditSales > sales) throw Error("グループの内部掛売上が不正です");
+  if (!sourceMember || !targetMember || !buyerDraft) return;
+  // Internal inventory is acquired at the deal price in the buyer ledger.
+  // The seller's existing margin removed by this exact withdrawal is carried
+  // forward; it is never inferred from an averaged rate or sold quantity.
+  const nextMargin = addMoney(targetMargin,
+    addMoney(subtractMoney(event.amount, event.cost), removedMargin));
+  const nextSales = addMoney(sales, event.amount);
+  const nextCredit = credit ? addMoney(creditSales, event.amount) : creditSales;
+  buyerDraft.deferred = nextMargin;
+  return () => { group.sales = nextSales; group.credit = nextCredit; };
+}
+
 /** Extra live-trade observations, prepared before the book/stock draft is
  * committed. None of these functions changes monetary or physical state
  * until the returned assignment is called. */
@@ -101,7 +150,8 @@ export function prepareYenExecution(
         ? { products: event.parts.flatMap((part) => part.ref ? [{ ref: { ...part.ref }, qty: part.quantity }] : []) }
         : {}),
     };
-    if (!Array.isArray(g.economy.trades)) throw Error("実取引履歴が不正です");
+    if (!Array.isArray(g.economy.trades) || g.economy.trades.length >= 0xffffffff)
+      throw Error("実取引履歴が不正または上限です");
     // target is the isolated receipt draft. Never write the shared catalogue.
     target.supplier = c.id;
     return () => {

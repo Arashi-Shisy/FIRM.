@@ -55,7 +55,7 @@ test("実卸売は買手のみ共有catalogueを私有化し、売手/買手/履
   assert.equal(s.book.segments.current.pending,600);assert.equal(b.book.segments,undefined);
 });
 
-test("実卸売の資金不足・買手帳簿overflow・異なる法人ID/所属・group未接続は全状態不変",()=>{
+test("実卸売の資金不足・買手帳簿overflow・異なる法人ID/所属・group参照不一致は全状態不変",()=>{
   const f=fixture(3,5,299),{seller,buyer,other,catalog,trades}=f;
   const su=seller.state.units[0],bu=buyer.state.units[0];
   const snapshot=()=>JSON.stringify([seller,buyer,other,trades]);
@@ -122,4 +122,97 @@ test("未開通円世界のclearMarketsは実取引以外の市場処理に入�
   const {seller}=fixture(), before=JSON.stringify(seller.state);
   assert.throws(()=>clearMarkets(seller.state,1,[seller]),/円会計のゲーム実行/);
   assert.equal(JSON.stringify(seller.state),before);
+});
+
+const attachGroup=(f,ids=[0,1],sales=0,credit=0)=>{
+  const group={basis:Object.fromEntries(ids.map(id=>[id,{}])),sales,credit,loans:[],moves:[],rows:[],income:0,previousMargin:0};
+  for(const c of [f.seller,f.buyer,f.other]) c.state.group=group;
+  return group;
+};
+const fundOther=(f,cash=1000)=>{
+  const g=f.other.state,b=openBook(cash,0,0,0,undefined,"JPY");
+  g.book=b;g.cash=cash;g.economy.firms[f.other.id].book=b;
+};
+test("円内部取引は法人売上/仕入を相殺せず、正の実未実現利益と端数を外部売却で解消",()=>{
+  const f=fixture(),{seller,buyer,other,catalog,trades}=f,g=attachGroup(f);
+  fundOther(f);
+  seller.state.items[0].deferred=2;
+  assert.equal(transfer(seller,buyer,0,2,300,true),true);
+  assert.equal(g.sales,600);assert.equal(g.credit,600);
+  assert.equal(seller.state.book.balance[A.Receivable],600);
+  assert.equal(buyer.state.book.balance[A.Payable],-600);
+  assert.equal(seller.state.items[0].book,2);assert.equal(seller.state.items[0].deferred,1);
+  assert.equal(buyer.state.items[0].book,600);assert.equal(buyer.state.items[0].deferred,598);
+  assert.equal(other.state.items[0],catalog);assert.equal(catalog.deferred,undefined);
+  assert.equal(transfer(buyer,other,0,1,400,false),true);
+  assert.equal(buyer.state.items[0].book,300);assert.equal(buyer.state.items[0].deferred,299);
+  assert.equal(other.state.items[0].book,400);assert.equal(other.state.items[0].deferred,undefined);
+  assert.equal(transfer(buyer,other,0,1,400,false),true);
+  assert.equal(buyer.state.items[0].qty,0);assert.equal(buyer.state.items[0].book,0);
+  assert.equal(buyer.state.items[0].deferred,0);
+  assert.equal(other.state.items[0].book,800);assert.equal(other.state.items[0].deferred,undefined);
+  assert.equal(g.sales,600);assert.equal(g.credit,600);assert.equal(trades.length,3);
+  assert.equal(seller.state.book.delta[A.Sales],-600);assert.equal(buyer.state.book.delta[A.Sales],-800);
+  for(const c of [seller,buyer,other])assert.equal(sum(c.state.book.balance),0n);
+});
+
+test("負の実未実現利益も同じ整数端数の原則、全量外販で残余0",()=>{
+  const f=fixture(2,601),{seller,buyer,other}=f,g=attachGroup(f);fundOther(f);
+  seller.state.items[0].deferred=-3;
+  assert.equal(transfer(seller,buyer,0,1,100,false),true);
+  assert.equal(seller.state.items[0].book,300);assert.equal(seller.state.items[0].deferred,-2);
+  assert.equal(buyer.state.items[0].deferred,-202);
+  assert.equal(transfer(seller,buyer,0,1,100,false),true);
+  assert.equal(seller.state.items[0].deferred,0);
+  assert.equal(buyer.state.items[0].book,200);assert.equal(buyer.state.items[0].deferred,-404);
+  assert.equal(g.sales,200);assert.equal(g.credit,0);
+  assert.equal(transfer(buyer,other,0,2,200,false),true);
+  assert.equal(buyer.state.items[0].deferred,0);
+  assert.equal(other.state.items[0].deferred,undefined);
+  assert.equal(g.sales,200);assert.equal(g.credit,0);
+});
+
+test("グループ所属店舗の外販でも実deferredだけ解消し、内部売上/掛残高を増やさない",()=>{
+  const f=fixture(3,5,1000,true),{seller,item}=f,g=attachGroup(f,[0,1],100,30);
+  item.deferred=4;
+  const [u,v]=seller.state.units,[part]=stockSlices(item),market={sold:0,amount:0},revenues=new Map([[u,0],[v,0]]);
+  settleYenRetail(seller,u,0,1,300,[{...part,qty:1}],revenues,market,[0]);
+  assert.equal(item.deferred,3);
+  settleYenRetail(seller,v,0,2,300,[{...part,qty:2}],revenues,market,[0]);
+  assert.equal(item.deferred,0);assert.equal(item.book,0);
+  assert.equal(g.sales,100);assert.equal(g.credit,30);
+  assert.deepEqual(market,{sold:3,amount:900});
+  assert.equal(seller.state.book.delta[A.Sales],-900);
+});
+
+test("group内部売上overflow/参照不一致/範囲外deferred/買手deferred超過で全状態不変",()=>{
+  const f=fixture(),{seller,buyer,other,catalog}=f,g=attachGroup(f,[0,1],MAX_MONEY,MAX_MONEY);
+  const su=seller.state.units[0],bu=buyer.state.units[0],snapshot=()=>JSON.stringify([seller,buyer,other]);
+  let before=snapshot();
+  assert.throws(()=>transfer(seller,buyer,0,1,300,true,su,bu),/安全/);
+  assert.equal(snapshot(),before);assert.equal(buyer.state.items[0],catalog);
+  g.sales=g.credit=0;buyer.state.group={...g};
+  before=snapshot();assert.throws(()=>transfer(seller,buyer,0,1,300,false,su,bu),/参照/);
+  assert.equal(snapshot(),before);buyer.state.group=g;
+  seller.state.items[0].deferred=2;delete g.basis[0];
+  before=snapshot();assert.throws(()=>transfer(seller,buyer,0,1,300,false,su,bu),/グループ外/);
+  assert.equal(snapshot(),before);g.basis[0]={};
+  buyer.state.items[0]={...catalog,qty:1,book:1,deferred:MAX_MONEY};
+  const newBook=openBook(1000,0,1,0,undefined,"JPY");
+  buyer.state.book=newBook;buyer.state.economy.firms[1].book=newBook;
+  before=snapshot();assert.throws(()=>transfer(seller,buyer,0,1,300,false,su,bu),/安全/);
+  assert.equal(snapshot(),before);assert.equal(other.state.items[0],catalog);
+  assert.equal(finish(seller).orgWeek.allocated.sales,0);
+  assert.equal(finish(buyer).orgWeek.allocated.purchases,0);
+});
+
+test("履歴配列上限は取引commit前に拒否、予約原本と共通catalogueも不変",()=>{
+  const f=fixture(),{seller,buyer,item,catalog,trades}=f;
+  const ref=item.origins[0], before=JSON.stringify(item);
+  trades.length=0xffffffff;
+  assert.throws(()=>transfer(seller,buyer,0,1,300,false),/履歴.*上限/);
+  assert.equal(trades.length,0xffffffff);assert.equal(JSON.stringify(item),before);
+  assert.equal(item.origins[0],ref);assert.equal(buyer.state.items[0],catalog);
+  assert.equal(seller.state.book.delta[A.Sales],0);assert.equal(buyer.state.book.delta[A.Inventory],0);
+  trades.length=0;
 });
