@@ -154,6 +154,8 @@ export interface Game {
   economyScale?: import("./fieldStaff").EconomyScale;
   /** Native-yen mass experiment: actual resident count used for final demand. */
   yenPopulation?: number;
+  /** Explicit mature-scale internal seed variant (never enables public play). */
+  yenMatureSeed?: true;
   /** Canonical world owns this finite pool. Never mutate it from a company projection. */
   fieldStaffPool?: import("./fieldStaff").FieldLaborPool;
   productProfit?: import("./productProfitCapture").ProductProfitState;

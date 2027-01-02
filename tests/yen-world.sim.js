@@ -7,11 +7,12 @@ import {
   decodeYenCheckpoint,
 } from "../src/storage/yenCheckpoint.ts";
 import { sumMoney } from "../src/engine/money.ts";
-const mass=process.argv.includes("--mass");
+const mature=process.argv.includes("--mature");
+const mass=mature||process.argv.includes("--mass");
 const seed = Number(process.argv[2] ?? 42),
   weeks = Number(process.argv[3] ?? 260);
 assert.ok(Number.isSafeInteger(weeks) && weeks > 0);
-let g = seedYenScenario(seed,mass?{population:100_000_000}:undefined),
+let g = seedYenScenario(seed,mass?{population:100_000_000,...(mature?{mature:true}:{})}:undefined),
   total = 0,
   worst = 0;
 const strategies = g.economy.firms.map((f) => {
@@ -80,6 +81,7 @@ function sample() {
       sole: sellers.filter((n) => n === 1).length,
       shortage: markets.filter((m) => m.demand > m.supply).length,
       excess: markets.filter((m) => m.demand < m.supply).length,
+      ...(mature?{absoluteDemand:markets.reduce((n,m)=>n+m.demand,0),absoluteSupply:markets.reduce((n,m)=>n+m.supply,0),maxUnits:Math.max(...live.map(f=>f.business.units.length)),namedPersonnel:g.people.length,fieldPersonnel:live.reduce((n,f)=>n+f.business.units.reduce((m,u)=>m+(u.fieldStaff?.count??0),0),0)}:{}),
       deliveries: trades.length,
       contractAmount: sumMoney(trades.map((t) => t.amount)),
     }),

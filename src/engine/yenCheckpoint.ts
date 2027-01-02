@@ -33,6 +33,7 @@ export function auditYenCheckpoint(g: Game) {
     "円保存には拡張世界の正本と乱数状態が必要です",
   );
   const mass=g.yenPopulation!==undefined;
+  check(g.yenMatureSeed===undefined||(mass&&g.yenMatureSeed===true),"円成熟世界版が不正です");
   check(!mass||(Number.isSafeInteger(g.yenPopulation)&&g.yenPopulation!>0),"円量産人口が不正です");
   const validateProfile=(p:import("./types").Item)=>{
     check(mass?p.yenMassProfile==="mass-v1":p.yenMassProfile===undefined,"円量産品目版が一致しません");

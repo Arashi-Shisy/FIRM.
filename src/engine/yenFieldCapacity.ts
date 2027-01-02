@@ -10,13 +10,17 @@ export const fieldCalibration = {
   1: { spanAtFullAbility: 20, pointsPerWorker: 1 },
   3: { spanAtFullAbility: 20, pointsPerWorker: 1 },
 } as const;
+export const matureFieldCalibration = {
+  1: { spanAtFullAbility: 30, pointsPerWorker: 10 },
+  3: { spanAtFullAbility: 30, pointsPerWorker: 4 },
+} as const;
 export function fieldSupport(
   g: Game,
   u: Unit,
   params: {
     spanAtFullAbility: number;
     pointsPerWorker: number;
-  } = fieldCalibration[u.role as 1 | 3],
+  } = (g.yenMatureSeed?matureFieldCalibration:fieldCalibration)[u.role as 1 | 3],
 ) {
   const staff = u.fieldStaff;
   if (
