@@ -283,7 +283,15 @@
 
 検証：候補 `d55ed71897fcffde77e85869f5b58bc8e22a256a`、[CI 53274687353](https://github.com/Arashi-Shisy/FIRM./actions/runs/53274687353) 全5job、重点219/219・全630/630・build・全17browser・旧全30状態SHA一致（除外0）。
 
-## B3-2e1b2b：円groupAction上場/非上場の実持株売却（候補）
+## B3-2e1b2b：円groupAction上場/非上場の実持株売却（検証済み）
 
 - 既存groupActionの実支配/監督権と実直接親会社の完全所有経路（直接viewのON/OFFとは別）で、対象配下の未精算実貸付がない場合のみ、親が自分の実保有株を外部投資家に売却。上場は現在native実quote/実取引足、非上場は公開値ではない実Book/閉鎖済み完備実績52週までの参考評価の90%を円厳密丸め・1株下限で相対売却。既存の実投資家順とmaxPositionを用いた引受枠・実財布上限、実数量と代金・原価端数を保持。
 - 直接株式取引と同じ狭いimmutable決済・支配維持（minorityCash/exitGain）・leaf単一離脱（実退出事実とCF）の共通監査を経由。非上場は株価/実quoteWeek/実市場足・指数を作らず、実owner/財布・持株記録と実ニュースだけ更新。上場/非上場の公開状態を退出根拠に記録。未対応当週活動・複数/連鎖退出・再編・同週再取得のguard継続、円world未開放。
+
+検証：候補 `cc8e5d5380264af94055c1a532b3191a79a87595`、[CI 53276022648](https://github.com/Arashi-Shisy/FIRM./actions/runs/53276022648) 全5job、重点222/222・全633/633・build・全17browser・旧全30状態SHA一致（除外0）。
+
+## B3-2e3a1：円新法人slotと実home参照の移動（候補）
+
+- 明示円世界で無資本・無資産・無負債・人員/組織/実運営なしの未上場空slotを挿入する検証境界。未公表のnominal1創業者取引単位・財布0円のみ所有正本に置き、実創業/CEO/資本/公開/売上履歴は作らない。NPCの既存ID不変、home IDだけ旧末尾から新末尾へ。
+- 既存shiftHomeの契約/取引先/市場/製品Ref/人員assignments/news/株主/連結loan・basis・move remapを原本から隔離したcopy上で適用。円固有の同週退出pending・過去連結reportの親ID、homeデスクの明示会社/backup/trade参照も移動。全旧会社IDの範囲と新slotへの誤参照を前後検査（-1内部sentinelとSKU/人員idは別）。実製造者の安定home/firm:nラベル、採算・セグメント実額/業種指数の安定構成キーを変えない。実元帳・既存stock（株主/参照IDのみ移動）・既存財布/乱数一致、重複/不正ref/旧単位は拒否、原本不変。
+- 旧直接shiftHome/incorporateへの円流入は明示guard。空slotは一般ゲームの創業/設立ではなく次の実資本接続用の合成検証。実法人設立・人員/組織/資産移管、吸収・閉鎖、人材・市場戦略を伴うNPC新規創業は後段。既存NPC起業/経済調整を変えずCodex統合境界を保持。

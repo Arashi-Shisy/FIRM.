@@ -15,6 +15,7 @@ import {captureYenGroupBasis,auditYenGroupBasis,planYenOwnershipTransfer} from "
 import {yenGroupReport} from "../src/engine/yenConsolidation.ts";
 import {syncGroup,closeGroup,standalone,absorbPeriod} from "../src/engine/consolidation.ts";
 import {groupAction,finance,directView,access} from "../src/engine/groupControl.ts";
+import {appendYenEmptyEntity,shiftHome,incorporate} from "../src/engine/startups.ts";
 import {previewReorganization} from "../src/engine/reorganization.ts";
 import { auditYenEquity, settleYenEquityTransfer } from "../src/engine/yenEquityTrade.ts";
 const company=id=>({kind:"company",id}),fund=id=>({kind:"fund",id}),founder={kind:"founder"};
@@ -1188,4 +1189,66 @@ test("円グループ売却の実親構造権限：完全所有の親会社は�
   assert.equal(q.economy.exchange[0].holders[1].qty,5);assert.equal(q.cash,b.cash);
   assert.equal(q.economy.firms[1].book.balance[A.Cash],b.economy.firms[1].book.balance[A.Cash]+r.amount);
   assert.equal(q.economy.firms[1].business.direct,false);auditYenGroupBasis(q);
+});
+
+function remapRefFixture(g){
+  const home=g.companies.length,e=g.economy;
+  g.seed=42;g.controlledId=home;g.people=[{name:"P",gender:"male",hired:true,skills:[1],salary:1}];
+  e.profiles=[{employer:null,assignments:[{company:home}],executive:undefined}];
+  g.items=[{name:"自社品",own:true,price:300,q:50,qty:1,book:300,batches:[{qty:1,manufacturer:"home",revision:{quality:50}}]}];
+  post(g.book,A.Inventory,A.Cash,300);g.cash=g.book.balance[A.Cash];
+  for(const f of e.firms){f.business??={inventory:{},groups:[]};f.business.units??=[];}
+  e.firms[0].business.inventory={0:{name:"仕入れ",price:300,q:50,qty:1,book:300,supplier:home,
+    origins:[{company:home,sku:0,qty:1,manufacturer:"home",revision:{quality:50}}]}};
+  post(e.firms[0].book,A.Inventory,A.Cash,300);
+  const sel={kind:"product",ref:{company:home,sku:0}};
+  g.units=[{name:"営業",role:2,ids:[0],task:{role:2,item:0,label:"営業",company:home,buy:false,count:1,
+    backups:[-1,home,0],selection:sel},trades:[{company:home,count:1,amount:300}]}];
+  e.firms[0].business.units=[{name:"調達",role:6,ids:[],task:{role:6,item:0,label:"調達",company:home,buy:true,count:1,selection:sel}},
+    {name:"小売",role:3,ids:[],task:{role:3,label:"小売",name:"店舗",list:[0],rate:100,selections:{0:[{kind:"maker",company:home},sel]}}}];
+  e.contracts=[{id:1,owner:home,buyer:0,seller:home,sku:0,item:0,selection:sel,price:300,count:1,term:13,credit:false,status:"active"}];
+  e.trades=[{week:1,from:g.name,to:"A",item:0,qty:1,products:[{ref:{company:home,sku:0},qty:1}],amount:300}];
+  e.markets=[{products:[{ref:{company:home,sku:0}}]}];
+  g.news=[{key:"ref-home",week:g.week,title:"参照",body:"参照",section:"企業",companies:[home,0],internal:home,
+    product:{company:home,sku:0},relations:["自社"],importance:1}];
+  e.exchange[0].capitalHistory=[{week:1,target:home,text:"参照"}];
+  return g;
+}
+test("円空法人slot挿入：実既存Book/投資家財布/保有原価/価格履歴・乱数、home参照と製造者の安定識別",()=>{
+  const g=remapRefFixture(exitFixture()),home=g.companies.length,prior=JSON.stringify(g),cash=totalCash(g);
+  const q=appendYenEmptyEntity(g,"新法人");
+  assert.equal(JSON.stringify(g),prior);assert.equal(totalCash(q),cash);assert.equal(q.seed,g.seed);
+  assert.equal(q.companies.length,home+1);assert.equal(q.controlledId,home+1);
+  assert.equal(q.economy.exchange[home].moneyUnit,"JPY");assert.equal(q.economy.exchange[home].quoteWeek,undefined);
+  assert.equal(q.economy.exchange[home].founderCash,0);assert.deepEqual(q.economy.exchange[home].bars,[]);
+  assert.ok(q.economy.firms[home].book.balance.every(v=>v===0));assert.equal(q.economy.firms[home].ceo.name,"");
+  assert.deepEqual(q.book,g.book);assert.equal(q.economy.exchange[1].holders[home+1].cost,g.economy.exchange[1].holders[home].cost);
+  assert.equal(q.economy.exchange[1].holders[home],undefined);assert.equal(q.group.basis[1].parent,home+1);
+  assert.equal(q.group.loans[0].from,home+1);assert.equal(q.units[0].task.company,home+1);
+  assert.deepEqual(q.units[0].task.backups,[-1,home+1,0]);assert.equal(q.units[0].trades[0].company,home+1);
+  assert.equal(q.economy.contracts[0].seller,home+1);assert.equal(q.economy.contracts[0].selection.ref.company,home+1);
+  assert.equal(q.economy.markets[0].products[0].ref.company,home+1);
+  assert.equal(q.economy.trades[0].products[0].ref.company,home+1);assert.equal(q.economy.profiles[0].assignments[0].company,home+1);
+  assert.equal(q.news[0].internal,home+1);assert.deepEqual(q.news[0].companies,[home+1,0]);assert.equal(q.news[0].product.company,home+1);
+  assert.equal(q.economy.exchange[0].capitalHistory[0].target,home+1);
+  const origin=q.economy.firms[0].business.inventory[0].origins[0];
+  assert.equal(origin.company,home+1);assert.equal(origin.manufacturer,"home");assert.equal(q.items[0].batches[0].manufacturer,"home");
+  assert.deepEqual(q.economy.firms[0].business.units[1].task.selections[0],[{kind:"maker",company:home+1},{kind:"product",ref:{company:home+1,sku:0}}]);
+  auditYenGroupBasis(q);
+  unchanged(g,()=>appendYenEmptyEntity(g,g.name),/会社名/);
+  unchanged(g,()=>shiftHome(g,1),/未接続/);unchanged(g,()=>incorporate(g),/未接続/);
+  const bad=structuredClone(g);bad.economy.contracts[0].owner=home+1;
+  unchanged(bad,()=>appendYenEmptyEntity(bad,"衝突"),/会社ID/);
+  const falseMaker=structuredClone(g);falseMaker.items[0].batches[0].manufacturer="firm:"+home;
+  unchanged(falseMaker,()=>appendYenEmptyEntity(falseMaker,"偽製造者"),/NPC所属/);
+});
+test("円新法人slot追加は実退出pendingと閉鎖済み退出履歴の親home IDも保持し、次実連結を確定",()=>{
+  const g=exitFixture(),q=stockOrder(g,{type:"sell",target:1,qty:6});remapRefFixture(q);
+  const old=q.companies.length,original=structuredClone(q.group.exits[0]),r=appendYenEmptyEntity(q,"新法人甲");
+  assert.deepEqual(r.group.exits[0],{...original,parent:old+1});auditYenGroupBasis(r);
+  closeGroupFixture(r,2);closeGroup(r,2);
+  assert.equal(r.group.rows[1].exits[0].parent,old+1);
+  const after=appendYenEmptyEntity(r,"新法人乙");
+  assert.deepEqual(after.group.rows[1].exits[0],{...original,parent:old+2});
+  assert.equal(r.group.rows[1].exits[0].parent,old+1);auditYenGroupBasis(after);
 });
